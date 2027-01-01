@@ -53,6 +53,7 @@ END;
 CREATE INDEX IF NOT EXISTS bySource ON notes(source);
 CREATE INDEX IF NOT EXISTS byJob ON messages(job);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT,kind TEXT,actor TEXT,at INTEGER);
+CREATE INDEX IF NOT EXISTS archive_history ON events(scope) WHERE kind='archive';
 CREATE INDEX IF NOT EXISTS byScope ON messages(scope,at);
 CREATE INDEX IF NOT EXISTS byActor ON jobs(actor,updated);
 `)

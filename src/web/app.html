@@ -154,7 +154,7 @@
             }
             @for(m of here.members;track m.id){
               <div class="row"><span>{{m.name}}<small>{{m.role}}</small></span>
-              @if(here.role==='owner' && m.id!==me.id){
+              @if(here.role==='owner' && !here.archived && m.id!==me.id){
                 <button class="pill" (click)="act('role',{person:m.id,role:m.role==='editor'?'viewer':'editor'})">Make {{m.role==='editor'?'Viewer':'Editor'}}</button>
                 <button class="pill" (click)="act('role',{person:m.id,role:'remove'})">Remove</button>
               }</div>
@@ -185,13 +185,19 @@
                 <label>Rename<input class="field" [(ngModel)]="name" [placeholder]="here.name"></label>
                 <button class="pill" (click)="act('rename',{name})">Rename space</button>
               }
-              <button class="pill" (click)="act('archive')">{{here.archived?'Restore':'Archive'}}</button>
+              @if(here.archived){
+                <p class="sub">This Space is read-only. Restoring it leaves old invitations and pending approvals canceled.</p>
+                <button class="pill" (click)="act('unarchive')">Restore</button>
+              }@else{
+                <p class="sub">Archiving keeps shared history, stops pending work and cancels invitation links.</p>
+                <button class="pill" (click)="act('archive')">Archive</button>
+              }
             }@else{<button class="pill" (click)="act('leave')">Leave space</button>}
           }
           @case('models'){
             <p>Local Ollama · {{here.model||'No model connected'}}</p>
             <p class="sub">Messages and authorized documents are processed on the host Mac. Costs depend on the owner’s rates.</p>
-            @if(here.role==='owner'){
+            @if(here.role==='owner'&&!here.archived){
               @if(here.budget;as budget){
                 <section class="allowance">
                   <h3>Today · {{personal?'Personal':here.name}}</h3>
@@ -231,7 +237,7 @@
               <p style="overflow-wrap:anywhere">{{n.body}}</p>
               <div class="acts">
                 <button class="pill" (click)="lookup(n)">History</button>
-                @if(here.role!=='viewer'){
+                @if(here.role!=='viewer'&&!here.archived){
                   <button class="pill" (click)="memoryState={edit:n};note=n.body">Correct</button>
                   <button class="pill" (click)="memoryState.forget=n">Forget</button>
                 }
@@ -243,7 +249,7 @@
               }
             }
             }
-            @if(here.role!=='viewer'&&!memoryState.results){
+            @if(here.role!=='viewer'&&!here.archived&&!memoryState.results){
               <label>{{memoryState.edit?'Correct decision':'New decision'}}<textarea class="field" [(ngModel)]="note" maxlength="2000"></textarea></label>
               <button class="pill go" [disabled]="!note.trim()" (click)="saveDecision()">{{memoryState.edit?'Save correction':'Remember'}}</button>
               @if(memoryState.edit){<button class="pill" (click)="memoryState={};note=''">Cancel</button>}
@@ -258,7 +264,7 @@
                 <button class="pill go" (click)="act('resolve',{id:c.id,base:conflict(c)?.head})">Apply to current revision</button>
               </section>
             }
-            @if(here.role!=='viewer'){<button class="row" (click)="edit()"><tr-icon name="plus"/>New document</button>}
+            @if(here.role!=='viewer'&&!here.archived){<button class="row" (click)="edit()"><tr-icon name="plus"/>New document</button>}
             <span role="status">{{receipt}}</span>
             @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}} @if(!doc && d.editors?.length){ · {{editingLabel(d.editors)}}}</small></span></button>}
           }

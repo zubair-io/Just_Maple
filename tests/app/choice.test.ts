@@ -57,10 +57,20 @@ test('an old name asks once, even after reconnect, and a lost grant cannot silen
   expect(choice.slot).toBe('source')
   expect(choice.options[0].name).toBe('Forest')
   const bound = { ...req, bindings: { source: choice.options[1] } }
-  command(actor, { scope: duplicate, key: id(), action: 'archive' })
+  command(actor, {
+    scope: duplicate,
+    key: id(),
+    action: 'archive',
+    epoch: one('SELECT epoch FROM spaces WHERE id=?', duplicate).epoch,
+  })
   expect(() => command(actor, bound)).toThrow()
   expect(one('SELECT 1 FROM commands WHERE id=?', req.key)).toBeNull()
-  command(actor, { scope: duplicate, key: id(), action: 'archive' })
+  command(actor, {
+    scope: duplicate,
+    key: id(),
+    action: 'unarchive',
+    epoch: one('SELECT epoch FROM spaces WHERE id=?', duplicate).epoch,
+  })
   expect(() => command(actor, bound)).toThrow()
 })
 

@@ -49,8 +49,8 @@ test('session revocation, passkey removal, policy changes and expiry invalidate 
     if (reason === 'session') run('DELETE FROM sessions WHERE id=?', session)
     if (reason === 'key') run('DELETE FROM credentials WHERE id=?', credential)
     if (reason === 'archive') {
-      call(owner, space, 'archive')
-      call(owner, space, 'archive')
+      call(owner, space, 'archive', { epoch: 1 })
+      call(owner, space, 'unarchive', { epoch: 2 })
     }
     if (reason === 'leave') call(editor, space, 'leave')
     if (reason === 'expiry') run('UPDATE offers SET expires=0 WHERE id=?', offer)

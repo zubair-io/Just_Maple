@@ -485,7 +485,13 @@ class JustMaple extends DocumentEditor {
   }
   async act(action: string, args: any = {}, after?: (r: any) => void) {
     await this.attempt(async () => {
-      const r = await api('command', { key: crypto.randomUUID(), scope: this.here.id, action, ...args })
+      const r = await api('command', {
+        key: crypto.randomUUID(),
+        scope: this.here.id,
+        epoch: this.here.epoch,
+        action,
+        ...args,
+      })
       await this.refresh()
       after?.(r)
     })
