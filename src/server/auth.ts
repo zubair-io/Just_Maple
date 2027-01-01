@@ -50,6 +50,15 @@ function createSession(person: string, credential: string, label: string) {
   run('INSERT INTO clients VALUES(?,?,?,?)', hash(token), id(), label, Date.now())
   return Response.json({}, { headers: { 'Set-Cookie': cookie(token), 'Cache-Control': 'no-store' } })
 }
+db.exec(`CREATE TABLE IF NOT EXISTS draft_keys(
+ session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, material BLOB NOT NULL)`)
+export function draftKey(me: any) {
+  const current = one('SELECT material FROM draft_keys WHERE session=?', me.session)
+  if (current) return Buffer.from(current.material).toString('base64')
+  const material = crypto.getRandomValues(new Uint8Array(32))
+  run('INSERT INTO draft_keys VALUES(?,?)', me.session, material)
+  return Buffer.from(material).toString('base64')
+}
 export function devices(me: any) {
   return all(
     'SELECT c.handle,c.label,c.created,s.expires,s.id=? AS current FROM sessions s JOIN clients c ON s.id=c.session WHERE s.person=? AND s.expires>? ORDER BY s.expires DESC',

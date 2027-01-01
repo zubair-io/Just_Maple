@@ -37,6 +37,17 @@
       }
     </div>
   </div></div>
+} @else if(offline && here){
+  <div class="body">
+    <div class="pn isnav wide" style="flex:1">
+      <div class="in"><div class="navp">
+        <h2 class="big">Private draft</h2>
+        <p>Keep writing here. You can send after reconnecting.</p>
+        <p class="sub">Last connected {{date(lastVerified)}}</p>
+      </div></div>
+      <tr-composer audience="Only you" [draft]="drafts[me.id]||''" (draftChange)="editDraft(me.id,$event)" [disabled]="true"/>
+    </div>
+  </div>
 } @else if(here){
   <div class="body">
   @if(page==='home'){
@@ -51,7 +62,7 @@
           @if(here.messages.length){<button class="last" (click)="go('chat')"><small>Last in your conversation</small><span>{{here.messages.at(-1).text}}</span></button>}
         </div>
       </div></div>
-      <tr-composer audience="Only you" hint="Ask, or type @ for a space" [draft]="drafts[draftKey]||''" (draftChange)="drafts[draftKey]=$event" [disabled]="offline" (send)="send($event)"/>
+      <tr-composer audience="Only you" hint="Ask, or type @ for a space" [draft]="drafts[draftKey]||''" (draftChange)="editDraft(draftKey,$event)" [disabled]="offline" (send)="send($event)"/>
     </div>
   } @else {
     @if(width>=700){
@@ -293,7 +304,7 @@
         @if(page==='chat'){
           @for(audienceKey of [draftKey];track audienceKey){
           <tr-composer [audience]="audience" [privateMode]="personal||here.role==='viewer'" [disabled]="offline||here.archived"
-            [draft]="drafts[draftKey]||''" (draftChange)="drafts[draftKey]=$event" [hint]="personal?'Ask, or type @ for a space':'Message '+here.name" (send)="send($event)">
+            [draft]="drafts[draftKey]||''" (draftChange)="editDraft(draftKey,$event)" [hint]="personal?'Ask, or type @ for a space':'Message '+here.name" (send)="send($event)">
             @if(!personal&&here.role!=='viewer'){<button type="button" (click)="privately()">Ask privately</button>}
             @if(reply){<button type="button" (click)="reply=null">Cancel</button>}
           </tr-composer>

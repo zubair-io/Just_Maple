@@ -9,7 +9,8 @@ const browser = await chromium.launch(
 const errors = []
 const authenticators = new WeakMap()
 async function person(width) {
-  const page = await browser.newPage({ viewport: { width, height: 852 }, colorScheme: 'dark' })
+  const context = await browser.newContext({ viewport: { width, height: 852 }, colorScheme: 'dark' })
+  const page = await context.newPage()
   page.setDefaultTimeout(6500)
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
@@ -105,6 +106,8 @@ try {
   assert.equal(await a.locator('textarea').inputValue(), '')
   await shot(a, 'home')
   await shot(b, 'phone')
+  if (process.env.JM_OFFLINE === '1')
+    await (await import('./reconnect.mjs')).draftTrial({ b, nav, click, see, shot })
   for (const width of [320, 393, 820, 1280, 1512]) {
     await a.setViewportSize({ width, height: 852 })
     await a.emulateMedia({ colorScheme: 'light' })
@@ -330,7 +333,9 @@ try {
   }
   await nav(a, 'Notebooks')
   await option(a, 'People')
-  await click(a, 'Remove')
+  if (process.env.JM_OFFLINE === '1')
+    await (await import('./reconnect.mjs')).revokeOffline({ a, b, nav, click, see })
+  else await click(a, 'Remove')
   await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
   await option(a, 'Signed-in devices')
@@ -378,9 +383,16 @@ try {
   ]) {
     console.error(
       label,
-      (await p.locator('body').innerText()).slice(-580).replace(/#invite=\S+/g, '[hidden]'),
+      (
+        await p
+          .locator('body')
+          .innerText()
+          .catch(() => 'Page unavailable')
+      )
+        .slice(-580)
+        .replace(/#invite=\S+/g, '[hidden]'),
     )
-    await shot(p, 'failure-' + label)
+    await shot(p, 'failure-' + label).catch(() => {})
   }
   throw e
 } finally {
