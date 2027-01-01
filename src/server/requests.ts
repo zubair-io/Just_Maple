@@ -1,3 +1,4 @@
+import { recognizes } from './reads'
 // Keep exact UTF-8 offsets in the original message. Exclude quoted regions
 // before matching Space names, including commands inside pasted Markdown.
 type Kind = 'quoted' | 'guarded' | 'review' | 'transfer' | 'count' | 'question' | 'remember' | 'separator'
@@ -9,12 +10,15 @@ function classify(text: string): Kind {
   if (!/[\p{L}\p{N}]/u.test(clause)) return 'separator'
   if (
     deny.test(clause) &&
-    /\b(review|audit|share|save|add|transfer|put|send|copy|count|how many|remember|find gaps)\b/i.test(clause)
+    (recognizes(clause) ||
+      /\b(review|audit|share|save|add|transfer|put|send|copy|count|how many|remember|find gaps)\b/i.test(
+        clause,
+      ))
   )
     return 'guarded'
   if (/^(review|audit|find gaps|find missing tests)\b/i.test(clause)) return 'review'
   if (/^(put|save|share|copy|transfer|send|add)\b/i.test(clause)) return 'transfer'
-  if (/^(count|how many)\b/i.test(clause) && /\b(documents?|docs?)\b/i.test(clause)) return 'count'
+  if (recognizes(clause)) return 'count'
   if (/^remember\s+/i.test(clause)) return 'remember'
   return 'question'
 }
