@@ -1,0 +1,96 @@
+import { test, expect } from 'bun:test'
+import './home'
+const { id, run, one, hash, documentHeads } = await import('../../src/server/store')
+const { command } = await import('../../src/server/api')
+const { execute } = await import('../../src/server/inference')
+const actor = id()
+run('INSERT INTO people VALUES(?,?,1,?)', actor, 'Reader', 'fixture')
+function call(scope: string, action: string, props: any = {}): any {
+  return command(actor, { scope, action, key: id(), ...props })
+}
+const space = call(actor, 'create', { name: 'Archive' }).id
+call(space, 'model', { model: 'fixture' })
+const body = Array.from(
+  { length: 420 },
+  (_, i) =>
+    '## Requirement ' + i + ' 🌳\n\nMembers can open the shared notebook and identify the author.\n\n',
+).join('')
+const doc = call(space, 'save', { base: 0, title: 'Requirements', body }).id
+const job = (key: string) => one('SELECT * FROM jobs WHERE id=?', key)
+async function trial(fn: (key: string, seen: string[]) => Promise<void>) {
+  const old = globalThis.fetch,
+    seen: string[] = []
+  globalThis.fetch = (async (_: unknown, init: any) => {
+    const request = JSON.parse(init.body)
+    const input = JSON.parse(request.messages[1].content)
+    const text = input.documents[0].body
+    seen.push(text)
+    const quote = text.match(/Requirement \d+ 🌳/)?.[0] || text.trim().slice(0, 18)
+    const content = JSON.stringify({ findings: [{ quote, item: 'Verify ' + quote }] })
+    return Response.json({
+      usage: { prompt_tokens: 91, completion_tokens: 9 },
+      choices: [{ message: { content } }],
+    })
+  }) as any
+  try {
+    await fn(call(actor, 'ask', { text: 'Review Archive requirements' }).job, seen)
+  } finally {
+    globalThis.fetch = old
+  }
+}
+test('large review checkpoints across dispatches and accounts for every byte once', async () => {
+  await trial(async (key, seen) => {
+    await execute(key, 1)
+    expect(job(key).state).toBe('queued')
+    expect(job(key).findings).toBeNull()
+    await execute(key, 1)
+    expect(seen.length).toBe(1)
+    for (let i = 0; i < 30 && job(key).state === 'queued'; i++) await execute(key, job(key).generation)
+    const done = job(key)
+    expect(done.state).toBe('ready')
+    expect(one('SELECT 1 FROM review_parts WHERE job=?', key)).toBeNull()
+    expect(seen.join('')).toBe(body)
+    const usage = JSON.parse(done.usage)
+    expect(usage.input).toBe(seen.length * 91)
+    expect(usage.output).toBe(seen.length * 9)
+    expect(usage.coverage.length).toBe(seen.length)
+    expect(usage.coverage.at(-1).end).toBe(Buffer.byteLength(body))
+    for (const [i, f] of JSON.parse(done.findings).entries()) {
+      expect(f.anchor).toBe(i + 1)
+      expect(f.digest).toBe(hash(body))
+      expect(Buffer.from(body).subarray(f.start, f.end).toString()).toBe(f.quote)
+    }
+  })
+})
+test('stop discards partial quotations and fences the next generation', async () => {
+  await trial(async (key, seen) => {
+    await execute(key, 1)
+    const generation = job(key).generation
+    call(actor, 'stop', { id: key })
+    await execute(key, generation)
+    expect(job(key).state).toBe('cancelled')
+    expect(one('SELECT 1 FROM review_parts WHERE job=?', key)).toBeNull()
+    expect(seen).toHaveLength(1)
+  })
+})
+test('corrupt checkpoint cannot become evidence or trigger a new call', async () => {
+  await trial(async (key, seen) => {
+    await execute(key, 1)
+    run("UPDATE review_parts SET evidence=json_set(evidence,'$[0].start',-1) WHERE job=?", key)
+    await execute(key, job(key).generation)
+    expect(job(key).state).toBe('blocked')
+    expect(job(key).findings).toBeNull()
+    expect(seen).toHaveLength(1)
+  })
+})
+test('revision changes stop a partial review before dispatching the next section', async () => {
+  await trial(async (key, seen) => {
+    await execute(key, 1)
+    const base = documentHeads(space)[0].head
+    call(space, 'save', { base, id: doc, body: 'Edited' })
+    await execute(key, job(key).generation)
+    expect(job(key).state).toBe('blocked')
+    expect(job(key).findings).toBeNull()
+    expect(seen).toHaveLength(1)
+  })
+})

@@ -17,13 +17,25 @@ for (const actor of [a, b]) run('INSERT INTO people VALUES(?,?,1,?)', actor, act
 function call(actor: string, scope: string, action: string, data: any = {}): any {
   return command(actor, { key: id(), scope, action, ...data })
 }
+const long = process.env.JM_LONG_REVIEW === '1'
+const text = Array.from(
+  { length: 210 },
+  (_, i) =>
+    '## Notebook ' +
+    i +
+    '\n\nOnly editors may change notebook ' +
+    i +
+    '. Viewers can read the latest version. Private drafts remain private.\n\n',
+).join('')
 const space = call(a, a, 'create', { name: 'Workshop' }).id
 run("INSERT INTO members VALUES(?,?,'editor')", space, b)
 call(a, space, 'model', { model })
 call(a, space, 'save', {
   base: 0,
   title: 'Notes',
-  body: 'Editors can change a note. Owners can revoke access. Viewers can read the current revision. Reconnecting users catch up after a network failure. Private drafts never enter shared history.',
+  body: long
+    ? text
+    : 'Editors can change a note. Owners can revoke access. Viewers can read the current revision. Reconnecting users catch up after a network failure. Private drafts never enter shared history.',
 })
 const until = async (check: () => boolean, timeout = 120000) => {
   const start = Date.now()
@@ -32,11 +44,13 @@ const until = async (check: () => boolean, timeout = 120000) => {
     await Bun.sleep(30)
   }
 }
-const server = Bun.spawn(['bun', 'src/server/main.ts'], {
-  env: { ...process.env },
-  stdout: 'ignore',
-  stderr: 'inherit',
-})
+const launch = () =>
+  Bun.spawn(['bun', 'src/server/main.ts'], {
+    env: { ...process.env },
+    stdout: 'ignore',
+    stderr: 'inherit',
+  })
+let server = launch()
 let worker
 try {
   await until(() => existsSync(process.env.JM_DATA + '/worker.json'), 4000)
@@ -66,12 +80,35 @@ try {
   call(b, b, 'stop', { id: mixed.job })
   assert.equal(one('SELECT state FROM jobs WHERE id=?', mixed.job).state, 'cancelled')
   assert.equal(one('SELECT 1 FROM calls WHERE job=?', mixed.job), null)
+  if (long) {
+    await until(() => !!one('SELECT 1 FROM review_parts WHERE job=? AND ordinal=0', review), 30000)
+    assert.equal(one('SELECT 1 FROM calls WHERE slot IS NOT NULL'), null)
+    server.kill('SIGKILL')
+    await server.exited
+    server = launch()
+    console.log('Restarted the API after the first checkpoint')
+  }
   await until(() => !one("SELECT 1 FROM jobs WHERE state IN ('queued','running')"))
   const rows = all(
     `SELECT j.kind,j.state,c.started-j.created waitMs,c.finished-j.created resultMs,c.actual tokens FROM jobs j JOIN calls c ON c.job=j.id ORDER BY c.rowid`,
   )
   console.log({ readsMs: reads, rows })
-  assert.equal(rows.length, questions.length + 1)
+  const completed = one('SELECT * FROM jobs WHERE id=?', review)
+  assert.equal(completed.state, 'ready', completed.detail)
+  const coverage = JSON.parse(completed.usage).coverage
+  assert.equal(rows.length, questions.length + coverage.length)
+  if (long) {
+    assert.ok(coverage.length > 3)
+    assert.equal(coverage.at(-1).end, Buffer.byteLength(text))
+    assert.equal(coverage[0].start, 0)
+    for (let i = 1; i < coverage.length; i++) assert.equal(coverage[i].start, coverage[i - 1].end)
+    assert.deepEqual(
+      rows.slice(1, 4).map((r) => r.kind),
+      ['answer', 'answer', 'answer'],
+    )
+    for (const finding of JSON.parse(completed.findings))
+      assert.equal(Buffer.from(text).subarray(finding.start, finding.end).toString(), finding.quote)
+  }
   const expected = [/\b(7|seven)\b/i, /\byellow\b/i, /\bparis\b/i]
   questions.forEach((job, i) =>
     assert.match(one('SELECT detail FROM jobs WHERE id=?', job).detail, expected[i]),
@@ -81,7 +118,7 @@ try {
   assert.equal(one('SELECT 1 FROM calls a JOIN calls b ON b.rowid>a.rowid WHERE b.started<a.finished'), null)
   assert.ok(reads < 2000)
   assert.ok(
-    rows.slice(1).every((row) => row.waitMs <= 10000),
+    rows.filter((row) => row.kind === 'answer').every((row) => row.waitMs <= 10000),
     'Interactive start exceeded 10 seconds',
   )
 } finally {
