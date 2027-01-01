@@ -1,9 +1,10 @@
+import { transport } from './providers'
 import { expireReviews } from './review-decisions'
 import { planReview, publishAttempt } from './sections'
 import { pick, reserve, finish } from './scheduler'
 import { search, reference, excerpt } from './memory'
 import { db, all, one, run, event, requireThat, id, Problem } from './store'
-import { controllers, valid, loadInputs, modelBase, verifyFindings } from './work'
+import { controllers, valid, loadInputs, verifyFindings } from './work'
 
 export function reconcile() {
   const expired = Date.now() - 150000
@@ -117,15 +118,19 @@ export async function execute(key: string, generation: number) {
       )
     reserve(j, attempt, payload)
     started = Date.now()
-    const r = await fetch(modelBase + '/chat/completions', {
+    const provider = transport(j.source)
+    const r = await fetch(provider.endpoint + '/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(provider.authorization ? { Authorization: provider.authorization } : {}),
+      },
       redirect: 'error',
       body: payload,
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]),
     })
     if (!r.ok) received = true
-    requireThat(r.ok, 'Local inference failed (' + r.status + ')', 503)
+    requireThat(r.ok, 'Model provider failed (' + r.status + ')', 503)
     const data: any = await r.json()
     received = true
     receipt = data.usage
@@ -151,7 +156,7 @@ export async function execute(key: string, generation: number) {
       output: data.usage?.completion_tokens,
       sources,
       outdated: Array.isArray(referencedResult) && referencedResult.some((f) => f.outdated),
-      provider: 'Local Ollama',
+      provider: provider.authorization ? 'Connected provider' : 'Local Ollama',
       model: j.model,
     }
     db.transaction(() => {

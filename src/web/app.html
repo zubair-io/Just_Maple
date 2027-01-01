@@ -377,9 +377,10 @@
             }@else{<button class="pill" (click)="act('leave')">Leave space</button>}
           }
           @case('models'){
-            <p>Local Ollama · {{here.model||'No model connected'}}</p>
-            <p class="sub">Messages and authorized documents are processed on the host Mac. Costs depend on the owner’s rates.</p>
+            <p>{{here.connection?.configured ? here.connection.endpoint : here.provider}} · {{here.model||'No model connected'}}</p>
+            <p class="sub">Authorized messages and documents go to this connection. The Space Owner controls its allowance.</p>
             @if(here.role==='owner'&&!here.archived){
+              <jm-provider [scope]="here.id" [endpoint]="here.connection?.endpoint||''" [configured]="!!here.connection?.configured" (changed)="models=$event;refresh(true)" />
               @if(here.budget;as budget){
                 <section class="allowance">
                   <h3>Today · {{personal?'Personal':here.name}}</h3>

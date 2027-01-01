@@ -23,6 +23,11 @@ class Resume(unittest.TestCase):
             CREATE TABLE checklist_checks(job);
         """)
 
+    def test_remote_provider_never_resumes_after_restore(self):
+        self.db.execute("CREATE TABLE provider_connections(scope TEXT)")
+        self.db.execute("INSERT INTO provider_connections VALUES ('s')")
+        self.assertEqual(plan_resume(self.db, True), [])
+
     def test_opt_in_required(self):
         self.assertEqual(plan_resume(self.db, False), [])
 

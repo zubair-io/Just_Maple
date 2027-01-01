@@ -115,6 +115,7 @@ async function journey() {
   if (['save-before', 'save-after'].includes(process.env.JM_CRASH))
     return (await import('./crash.mjs')).saveTrial({ a, b, nav, option, field, click, see })
   if (process.env.JM_CRASH) return (await import('./crash.mjs')).trial({ a, b, nav, option, send })
+  if (process.env.JM_PROVIDER === '1') return (await import('./provider.mjs')).trial({ a, b, nav, option, click, field, see, send })
   if (process.env.JM_REFERENCE === '1') return (await import('./reference.mjs')).trial({ a, b, nav, click, see, send })
   if (process.env.JM_DENIAL === '1') return (await import('./denial.mjs')).trial(a, b)
   if (process.env.JM_LOAD) return (await import('./load.mjs')).trial([a, b], model)

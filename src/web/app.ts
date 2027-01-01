@@ -4,6 +4,7 @@ import { Purge } from './purge'
 import { Why } from './why'
 import { describeChoice, spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
 import { Live, readState } from './live'
+import { Provider } from './provider'
 import { Spending } from './spending'
 import { Changes } from './changes'
 import { DatePipe, NgTemplateOutlet } from '@angular/common'
@@ -16,7 +17,6 @@ import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
-
 @Component({
   selector: 'jm-app',
   imports: [
@@ -27,6 +27,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
     NgTemplateOutlet,
     Why,
     Spending,
+    Provider,
     Changes,
     DatePipe,
     Verdict,
@@ -477,7 +478,7 @@ class JustMaple extends DocumentEditor {
     this.problem = ''
     if (page === 'models')
       this.attempt(async () => {
-        this.models = await api('catalog')
+        this.models = await api('catalog', { scope: this.here.id })
       })
   }
   open(key: string) {
