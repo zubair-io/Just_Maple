@@ -97,6 +97,13 @@ class Supervisor:
             journal = Path(self.env["JM_RECOVERY_JOURNAL"])
             if not journal.is_absolute() or journal.resolve().is_relative_to(home.resolve()):
                 raise RuntimeError("Keep the recovery journal at an absolute path outside JM_DATA")
+        if not os.access(home, os.W_OK | os.X_OK):
+            raise RuntimeError("JM_DATA is not writable by this service account; check restored mount ownership and mode")
+        if self.external:
+            if not os.access(journal.parent, os.W_OK | os.X_OK):
+                raise RuntimeError("Recovery journal directory is not writable; check restored mount ownership and mode")
+            if journal.exists() and not os.access(journal, os.W_OK):
+                raise RuntimeError("Recovery journal is not writable by this service account")
         if not self.external:
             port = int(self.env.get("JM_TEMPORAL_PORT", "17233"))
             self.env["JM_TEMPORAL"] = f"127.0.0.1:{port}"
