@@ -10,6 +10,14 @@ This is a loopback engineering preview. Only use disposable data. The real two-p
 4. Have the Editor change the checklist. Select only some findings and inspect the audience before sharing. Resolve the conflict in Notebooks. Confirm that the two edits coexist and only the selected text crossed the boundary.
 5. Reload each browser, inspect the latest revision, then remove the Editor. Their open document must close. A removed person cannot read the document through the API.
 
+## Interrupted enrollment
+
+The host key starts a five-minute window in one browser. If the passkey prompt closes, retry there with the key. A fresh attempt replaces the earlier one. Other browsers must wait for expiry. An API restart drops incomplete attempts. The host key itself remains valid while the home is empty, so keep it local. A passkey saved by the OS before cancellation may need to be removed from the password manager.
+
+The server commits the new account, credential and browser session together after a successful assertion. An invited person still needs Owner confirmation. If two people claim one link, the first successful assertion reserves it. The other receives an error and no account. Ask the Owner to revoke an unexpected claim and issue a fresh link.
+
+Run `JM_ENROLL=1 JM_WORDS=1 tools/trial.sh` for the disposable three-browser test. It checks SQLite between prompts, tries a second setup, tests cross-browser submission and replay, then holds one invite assertion until the other person claims the link. The isolated Bun test advances time to cover cancellation and expiry.
+
 ## Repeatable trial
 
 Run tools/trial.sh with the development Temporal service running on port 17233 and local Ollama serving a model. The default model is muse-glimmer-1.5:30b-nvfp4. Set JM_MODEL for another installed model that supports JSON output. Set CHROME_BIN to a Chromium executable if Chrome is unavailable. The trial creates an isolated test database, temporary worker and virtual passkeys in two Chromium contexts. It deliberately kills only its own disposable Bun process. There is no backup or reset of a real account.

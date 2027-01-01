@@ -94,6 +94,7 @@ class JustMaple extends DocumentEditor {
     this.allowance = null
   }
   name = ''
+  inviteUnavailable = false
   setup = ''
   query = ''
   link = ''
@@ -305,7 +306,8 @@ class JustMaple extends DocumentEditor {
     try {
       await fn()
     } catch (e: any) {
-      this.problem = e.message
+      if (this.invite && e.status === 410) this.inviteUnavailable = true
+      else this.problem = e.message
     } finally {
       this.cd.markForCheck()
     }
@@ -409,6 +411,7 @@ class JustMaple extends DocumentEditor {
   async login(register: boolean) {
     this.busy = true
     await this.attempt(async () => {
+      let challenge
       if (register) {
         const r = await api('auth/begin', {
           kind: 'register',
@@ -417,9 +420,9 @@ class JustMaple extends DocumentEditor {
           invite: this.invite,
         })
         const response = await startRegistration({ optionsJSON: r.options })
-        await api('auth/finish', { key: r.key, response, invite: this.invite })
+        challenge = await api('auth/finish', { key: r.key, response, invite: this.invite })
       }
-      const r = await api('auth/begin', { kind: 'login', invite: this.invite })
+      const r = challenge ?? (await api('auth/begin', { kind: 'login', invite: this.invite }))
       const response = await startAuthentication({ optionsJSON: r.options })
       await api('auth/finish', { key: r.key, response, invite: this.invite })
       this.invite = ''
