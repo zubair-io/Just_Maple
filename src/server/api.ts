@@ -11,7 +11,7 @@ import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
 import { restore } from './revisions'
 import { balance, queueDetail, measuredModels } from './scheduler'
-import { suppress } from './memory'
+import { reference, suppress } from './memory'
 import {
   access,
   all,
@@ -28,7 +28,7 @@ import {
   word,
   origin,
 } from './store'
-import { ask, applyPatch, decline, share, stop, controllers } from './work'
+import { ask, checkReader, applyPatch, decline, share, stop, controllers } from './work'
 import { reconcile } from './inference'
 
 const publicPeople = (space: string) =>
@@ -406,7 +406,20 @@ export function command(actor: string, b: any) {
       access(actor, b.scope)
       requireThat(digest === old.hash, 'Command ID reused', 409)
       requireThat(!['invite', 'share', 'resolve'].includes(b.action), 'Already applied. Refresh status.', 409)
-      return JSON.parse(old.result)
+      const receipt = JSON.parse(old.result)
+      // A personal Space may still exist after its reader grant was revoked.
+      // Never acknowledge a hidden result or re-run the original operation.
+      if (b.action === 'ask') {
+        if (b.reply) reference(actor, b.scope, b.reply)
+        if (receipt.job)
+          requireThat(
+            !one('SELECT 1 FROM suppressed WHERE job=?', receipt.job),
+            'That result is no longer available.',
+            409,
+          )
+        checkReader(actor, b)
+      }
+      return receipt
     }
     const result = change(actor, b)
     run(

@@ -43,6 +43,16 @@ export function valid(j: any) {
     requireThat(t.epoch === j.targetEpoch && s.role === 'owner', 'Review sharing permissions again', 409)
   }
 }
+// Recheck a private reader on first delivery and on an idempotent retry.
+// A returning member needs a fresh grant even when an old client omitted its epoch.
+export function checkReader(actor: string, b: any) {
+  if (!b.reader) return
+  const source = access(actor, b.reader)
+  requireThat(!source.archived)
+  if (b.readerEpoch !== undefined || one('SELECT 1 FROM former_members WHERE space=? AND person=?', b.reader, actor))
+    requireThat(source.epoch === b.readerEpoch, 'Reader permissions changed.', 409)
+}
+
 export function ask(actor: string, b: any) {
   const text = word(b.text, 262144),
     scope = b.scope || actor
@@ -51,12 +61,7 @@ export function ask(actor: string, b: any) {
   if (b.person) requireThat(b.person === actor, 'Account changed. Check the message.', 409)
   if (!personal && b.epoch !== undefined)
     requireThat(here.epoch === b.epoch, 'Space changed. Check the audience before resending.', 409)
-  if (
-    b.reader &&
-    (b.readerEpoch !== undefined ||
-      one('SELECT 1 FROM former_members WHERE space=? AND person=?', b.reader, actor))
-  )
-    requireThat(access(actor, b.reader).epoch === b.readerEpoch, 'Reader permissions changed.', 409)
+  checkReader(actor, b)
   if (personal && !b.reply) {
     const proposal = requestNarrowing(actor, text, b.reader)
     if (proposal) return proposal
