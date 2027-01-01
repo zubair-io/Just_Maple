@@ -201,7 +201,7 @@
                       @if(j.state==='waiting'&&j.actor===me.id){
                         <p>Only the checked items go to {{label(j.target)}} ({{audienceOf(j.target)}}). They remain visible to future members. Source quotes stay private.</p>
                         <div class="acts"><button class="pill go" (click)="share(j)">Share selected with {{label(j.target)}}</button>
-                        <button class="pill" (click)="act('stop',{id:j.id})">Keep private</button></div>
+                        <button class="pill" (click)="act('decline',{id:j.id,generation:j.generation})">Keep private</button></div>
                       }
                     }
                     @if(j.usage){
@@ -231,16 +231,31 @@
     }
     @if(doc){
       <tr-panel class="doc wide act" [heading]="doc.title||'New document'" [detail]="doc.head?'Revision '+doc.version:here.name">
-        <button tools aria-label="Close document" (click)="doc=null"><tr-icon name="x"/></button>
+        <button tools aria-label="Close document" (click)="closeDocument()"><tr-icon name="x"/></button>
         @if(!doc.id){<input class="field" aria-label="Title" placeholder="Title" [(ngModel)]="doc.title">}
         @if(clash){<p class="amber">Changed elsewhere. Compare your draft below.</p><p class="plain">{{clash.body}}</p>
           <button class="pill" (click)="doc.head=clash.head;clash=null">Use current base for my draft</button>}
-        <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'" [(ngModel)]="doc.body"></textarea>
-        <div class="acts">
-          @if(doc.version>1){<button class="pill" (click)="edit(doc.id,doc.version-1)">Earlier</button>}
-          @if(doc.version < doc.head){<button class="pill" (click)="edit(doc.id)">Latest</button>}
-          @if(here.role!=='viewer'&&!clash){<button class="pill go" (click)="save()">{{doc.version < doc.head?'Restore as new revision':'Save document'}}</button>}
-        </div>
+        @if(doc.author){
+          <p class="sub">{{doc.author}} @if(doc.at){ · {{date(doc.at)}}}
+          @if(doc.restored){ · Restored from revision {{doc.restored}}}</p>
+        }
+        <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'||here.archived||doc.historical||doc.saving" [(ngModel)]="doc.body"></textarea>
+        @if(doc.compare;as latest){
+          <p>Current revision {{latest.head}} · {{latest.author}}</p>
+          <pre class="revision">{{latest.body}}</pre>
+          <p>Restoring revision {{doc.version}} creates revision {{latest.head+1}}. All earlier versions stay available.</p>
+          <div class="acts"><button class="pill go" [disabled]="doc.saving" (click)="save()">Confirm restore</button>
+            <button class="pill" (click)="doc.compare=null">Cancel</button></div>
+        }@else{
+          <div class="acts">
+            @if(doc.version>1){<button class="pill" [disabled]="doc.body!==doc.initial||doc.saving" (click)="edit(doc.id,doc.version-1)">Earlier</button>}
+            @if(doc.historical){<button class="pill" (click)="edit(doc.id)">Latest</button>}
+            @if(here.role!=='viewer'&&!here.archived&&!clash){
+              @if(doc.historical){<button class="pill go" (click)="compare()">Restore as new revision</button>}
+              @else{<button class="pill go" [disabled]="doc.saving" (click)="save()">Save document</button>}
+            }
+          </div>
+        }
       </tr-panel>
     }
   }

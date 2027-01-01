@@ -1,10 +1,11 @@
+import { revision } from './revisions'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync } from 'node:fs'
 import { auth, who } from './auth'
 import { command, snapshot } from './api'
 import { catalog } from './work'
-import { access, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
+import { word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 const port = Number(process.env.PORT || 4381)
 const workerFile = dir + '/worker.json'
@@ -60,14 +61,7 @@ async function handle(req: Request) {
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)
   if (path === '/catalog') return json(await catalog())
-  if (path === '/doc') {
-    const doc = one('SELECT * FROM documents WHERE id=?', b.id)
-    requireThat(doc)
-    access(me.id, doc.space)
-    const revision = one('SELECT * FROM revisions WHERE doc=? AND version=?', doc.id, b.version || doc.head)
-    requireThat(revision)
-    return json({ ...doc, ...revision })
-  }
+  if (path === '/doc') return json(revision(me.id, b.id, b.version))
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))
   requireThat(path === '/command')

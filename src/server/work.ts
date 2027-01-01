@@ -1,9 +1,9 @@
+import { recordApproval, prepareCheck } from './checklist'
 import { reference, excerpt } from './memory'
 import {
   access,
   all,
   append,
-  db,
   documentHeads,
   event,
   hash,
@@ -198,7 +198,10 @@ export function verifyFindings(data: any, docs: any[]) {
     const d = docs.find((d) => d.body.includes(quote))
     requireThat(d && !seen.has(item), 'Missing exact quote or duplicate finding', 409)
     seen.add(item)
-    return { anchor: i + 1, item, quote, document: d.id, revision: d.head }
+    const start = Buffer.byteLength(d.body.slice(0, d.body.indexOf(quote)))
+    const end = start + Buffer.byteLength(quote)
+    requireThat(Buffer.from(d.body).subarray(start, end).equals(Buffer.from(quote)))
+    return { anchor: i + 1, item, quote, document: d.id, revision: d.head, start, end, digest: hash(d.body) }
   })
   requireThat(
     docs.every((d) => checked.some((f: any) => f.document === d.id)),
@@ -220,10 +223,37 @@ export function loadInputs(j: any) {
   )
   return heads
 }
+export function decline(actor: string, b: any) {
+  const j = one(
+    "SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND state='waiting' AND generation=?",
+    b.id,
+    actor,
+    b.scope,
+    b.generation,
+  )
+  requireThat(
+    j?.target && j.findings && !j.selected && now() - j.updated < 86400000,
+    'Decision expired or already used',
+    409,
+  )
+  valid(j)
+  run(
+    `UPDATE jobs SET state='partial',target=NULL,targetEpoch=NULL,doc=NULL,base=NULL,updated=?,
+ detail='Review kept private. No items shared.' WHERE id=?`,
+    now(),
+    j.id,
+  )
+  event(actor, j.scope, 'declined')
+  return { state: 'partial' }
+}
 export function share(actor: string, b: any) {
   const j = one('SELECT * FROM jobs WHERE actor=? AND id=?', actor, b.id)
   requireThat(
-    j?.state === 'waiting' && j.generation === b.generation && j.target && now() - j.updated < 86400000,
+    j?.state === 'waiting' &&
+      j.scope === b.scope &&
+      j.generation === b.generation &&
+      j.target &&
+      now() - j.updated < 86400000,
     'Approval expired or already used',
     409,
   )
@@ -234,6 +264,7 @@ export function share(actor: string, b: any) {
     .filter((f: any) => b.anchors.includes(f.anchor))
     .map((f: any) => ({ anchor: id(), item: f.item }))
   requireThat(selected.length && selected.length === b.anchors.length, 'Choose findings', 400)
+  recordApproval(j, b.anchors, selected)
   run(
     "UPDATE jobs SET selected=?,state='disclosed',detail='Shared selected items',updated=? WHERE id=?",
     JSON.stringify(selected),
@@ -254,26 +285,13 @@ export function applyPatch(actor: string, b: any, first = false) {
     run("UPDATE jobs SET state='conflict',detail='Resolve edit',updated=? WHERE id=?", now(), j.id)
     return { conflict: true }
   }
+  const verify = prepareCheck(actor, j.id, base)
   const previous = one('SELECT body FROM revisions WHERE doc=? AND version=?', j.doc, base)?.body || ''
   const items = JSON.parse(j.selected)
   const patch = items.map((f: any) => '- [ ] ' + f.item).join('\n')
   const body = (previous ? previous + '\n\n' : '') + patch
   const version = save(actor, j.target, j.doc, base, 'Acceptance checklist', body, j.id)
-  const observed = one('SELECT * FROM revisions WHERE operation=?', j.id)
-  requireThat(
-    observed.doc === j.doc && observed.version === base + 1 && observed.body === body,
-    'Save check failed',
-    409,
-  )
-  const receipt = {
-    doc: j.doc,
-    version,
-    base,
-    actor,
-    requester: j.actor,
-    count: items.length,
-    digest: hash(body),
-  }
+  const receipt = verify()
   const detail = items.length + ' of ' + items.length + ' approved items saved · revision ' + version
   run(
     "UPDATE jobs SET state='verified',receipt=?,detail=?,updated=? WHERE id=?",

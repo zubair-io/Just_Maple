@@ -1,3 +1,4 @@
+import { restore } from './revisions'
 import { balance, queueDetail } from './scheduler'
 import { suppress } from './memory'
 import {
@@ -16,7 +17,7 @@ import {
   word,
   origin,
 } from './store'
-import { ask, applyPatch, share, stop, controllers } from './work'
+import { ask, applyPatch, decline, share, stop, controllers } from './work'
 import { reconcile } from './inference'
 
 const publicPeople = (space: string) =>
@@ -142,6 +143,7 @@ function change(actor: string, b: any) {
     stop(actor, b.id)
     return {}
   }
+  if (b.action === 'decline') return decline(actor, b)
   if (b.action === 'share') return share(actor, b)
   if (b.action === 'resolve') return applyPatch(actor, b)
   if (b.action === 'note') {
@@ -203,6 +205,7 @@ function change(actor: string, b: any) {
     return {}
   }
   requireThat(scope !== actor)
+  if (b.action === 'restore') return restore(actor, b)
   if (b.action === 'save') {
     const key = b.id || id()
     const version = save(actor, scope, key, b.base, b.title, b.body, id())
