@@ -1,3 +1,4 @@
+import { requestStatus } from './status'
 import { refs } from './space-choice'
 import { parseRequest } from './requests'
 import { recordApproval, prepareCheck } from './checklist'
@@ -67,15 +68,7 @@ export function ask(actor: string, b: any) {
     return { message }
   }
   if (!b.reply && /^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
-    const jobs = all(
-      'SELECT state,kind FROM jobs WHERE actor=? AND scope=? AND (source=? OR source IN (SELECT space FROM members WHERE person=?)) ORDER BY updated DESC LIMIT 5',
-      actor,
-      scope,
-      actor,
-      actor,
-    )
-    const answer = jobs.map((j) => j.kind + ' · ' + j.state).join('\n') || 'No recent work here.'
-    return { message: append(actor, scope, text, null, answer) }
+    return requestStatus(actor, scope, text)
   }
   const review = !b.reply && !!plan.review
   const count = !b.reply && !!plan.count

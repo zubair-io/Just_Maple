@@ -238,7 +238,7 @@
           @case('docs'){
             @for(c of here.conflicts;track c.id){
               <section class="card"><h3>Resolve edit · revision {{conflict(c)?.head}}</h3>
-                <p>Keep the current document and append these approved items.</p>
+                <p>{{c.requester}} requested these additions {{c.base ? 'to revision '+c.base : 'in a new checklist'}}. Keep the current document and append the approved items.</p>
                 @for(f of c.selected;track f.anchor){<p>+ {{f.item}}</p>}
                 <button class="pill" (click)="edit(c.doc)">Compare</button>
                 <button class="pill go" (click)="act('resolve',{id:c.id,base:conflict(c)?.head})">Apply to current revision</button>
@@ -267,6 +267,19 @@
               @for(m of here.messages;track m.id){
                 <article class="msg person" [class.mine]="m.actor===me.id"><small class="who">{{m.name}}</small><div class="says">{{m.text}}</div></article>
                 @if(m.answer){<p class="result">{{m.answer}}</p>}
+                @if(m.status){
+                  <section class="result" aria-label="Work status">
+                    <small class="sub">Status at {{m.at | date:'short'}}</small>
+                    @for(item of m.status;track item.id){
+                      <p>{{item.title}}.</p>
+                      <p>{{item.detail}}</p>
+                      @if(item.judgment){<p class="sub">{{item.judgment}}</p>}
+                      @if(item.link;as link){
+                        <button class="pill" [disabled]="offline" (click)="go('docs',link.scope);edit(link.doc,link.version)">Open revision {{link.version}}</button>
+                      }
+                    }@empty{<p>These results are no longer available here.</p>}
+                  </section>
+                }
                 @if(job(m.job);as j){
                   <div class="result" aria-live="polite">
                     <small class="sub">Just Maple · {{j.state==='verified'?'checklist save verified':j.state}}</small>

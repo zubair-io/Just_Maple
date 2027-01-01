@@ -72,7 +72,7 @@ async function createSpace(name, icon, body, title) {
   await see(a, 'Revision 1')
   await click(a, 'Nav')
 }
-try {
+async function journey() {
   await a.goto(url)
   await field(a, 'Your name', 'Zubair')
   await field(a, 'Host setup key', process.env.JM_SETUP || readFileSync('.local/setup', 'utf8'))
@@ -88,6 +88,13 @@ try {
   )
   await createSpace('Notebooks', 'flag', 'Original heading', 'Acceptance checklist')
   await nav(a, 'Notebooks')
+  if (process.env.JM_RETURN) {
+    await option(a, 'Documents')
+    await a.getByText('Acceptance checklist').first().click()
+    await field(a, 'Document text', 'Prepared before sharing')
+    await click(a, 'Save document')
+    await see(a, 'Revision 2')
+  }
   await option(a, 'People')
   await a.getByLabel('Role', { exact: true }).selectOption('editor')
   await click(a, 'Create link')
@@ -167,7 +174,7 @@ try {
   await b.getByText('Acceptance checklist').first().click()
   await field(b, 'Document text', 'Alex edit')
   await click(b, 'Save document')
-  await see(b, 'Revision 2')
+  await see(b, process.env.JM_RETURN ? 'Revision 3' : 'Revision 2')
   await see(a, 'Share selected with Notebooks', 145000)
   const checks = a.getByRole('checkbox')
   console.log('Muse findings', await checks.count())
@@ -187,6 +194,18 @@ try {
   await click(a, 'Share selected with Notebooks')
   await see(b, 'Resolve edit')
   await shot(b, 'conflict')
+  if (process.env.JM_RETURN)
+    return (await import('./return-status.mjs')).returning({
+      a,
+      b,
+      approved,
+      click,
+      see,
+      send,
+      shot,
+      url,
+      errors,
+    })
   await click(b, 'Apply to current revision')
   await see(b, 'Revision 3')
   await see(a, '3 of 3 approved items saved')
@@ -396,6 +415,10 @@ try {
   console.log('Backup sign-in preserved identity. Removed key lost its session.')
   assert.deepEqual(errors, [])
   console.log('PASS: selective transfer, preserved edit, verified revision, reload and revocation')
+}
+try {
+  await journey()
+  assert.deepEqual(errors, [])
 } catch (e) {
   for (const [p, label] of [
     [a, 'desktop'],

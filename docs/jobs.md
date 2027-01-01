@@ -168,3 +168,11 @@ Open **Conclusions** or **Answer** beneath a result. Add a reason and choose **N
 Check a saved checklist separately. A successful write confirms the approved text reached that revision. A later edit leaves the earlier judgment attached to its original revision. A new generation starts with no judgments. Reviews alone never authorize sharing, trigger a correction or change the verification result.
 
 With the local Temporal service running, build the client and run `JM_JUDGMENTS=1 tools/trial.sh`. The two-browser trial records a negative private review, accepts a different artifact, restarts Bun, changes the document and checks that the acceptance stays historical. It also exercises shared review, withdrawal and revocation. The deterministic case in `tests/app/judgments.test.ts` pairs a correct quotation with the opposite conclusion.
+
+### Return after a shared edit
+
+Run `JM_RETURN=1 tools/trial.sh` after building the web client with the local Temporal service and Ollama running. This is a separate ending to the two-browser journey. The owner prepares revision 2 and approves three items. Alex saves revision 3, sees the requester and the approved additions, and applies them while the owner's browser is closed. The test checks the entire revision 4, makes one later edit, kills the disposable API and opens a new owner page in the same signed-in browser context.
+
+Ask “Where are we?” for the five most recently updated requests you made in this conversation. No provider call is required. Each response records the request IDs, generations and execution states at that time. The app resolves the visible requests again within the current conversation window and checks access to both Spaces. A request that leaves that window or loses authorization can disappear from the reply. An older response retains its execution state. Names, review decisions and the latest document head reflect current records.
+
+The link to a verified checklist opens the exact revision, even after later edits. The server checks the operation, generation, author, requester, original verification record and stored content digest before offering the link. Use **Latest** to compare a historical copy with the current revision. Source quotes and other private context stay out of the editor's conflict panel.

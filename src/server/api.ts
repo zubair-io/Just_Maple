@@ -1,3 +1,4 @@
+import { withStatus } from './status'
 import { assessments, judge } from './judgments'
 import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
@@ -51,7 +52,7 @@ export function snapshot(me: any) {
       editors: editing.get(d.id) || [],
     }))
     const messages = all(
-      `SELECT m.*,p.name,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
+      `SELECT m.*,p.name,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
       s.id,
     )
       .reverse()
@@ -76,7 +77,10 @@ export function snapshot(me: any) {
       }))
     const conflicts =
       !s.archived && s.role !== 'viewer'
-        ? all("SELECT id,selected,doc,base FROM jobs WHERE target=? AND state='conflict'", s.id).map((j) => ({
+        ? all(
+            "SELECT j.id,j.selected,j.doc,j.base,p.name requester FROM jobs j JOIN people p ON p.id=j.actor WHERE j.target=? AND j.state='conflict'",
+            s.id,
+          ).map((j) => ({
             ...j,
             selected: JSON.parse(j.selected),
           }))
@@ -88,7 +92,7 @@ export function snapshot(me: any) {
       members,
       invitations,
       docs,
-      messages,
+      messages: withStatus(messages, jobs, list),
       notes,
       jobs,
       conflicts,
