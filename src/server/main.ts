@@ -1,6 +1,6 @@
 // Acquire before importing the store, migrating data or publishing the worker endpoint.
 import './host-lease'
-import { attention, dispatch, subscribe, unsubscribe } from './notifications'
+import { attention, macAlerts, dispatch, subscribe, unsubscribe } from './notifications'
 import { dueEstimate, estimate } from './spending'
 import { events, stateFor, closeStreams } from './live'
 import { SpaceChoice } from './space-choice'
@@ -120,6 +120,7 @@ async function handle(req: Request) {
     return json(me ? stateFor(me, b?.cursor) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me, req)
   requireThat(me?.active, 'Sign in again', 401)
+  if (path === '/mac-alerts') return json(macAlerts(me, b))
   if (pulse) {
     requireThat(
       one(

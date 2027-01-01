@@ -124,7 +124,7 @@ In the browser open Options → Signed-in devices. Choose another session and co
 Run the local preview and build the trial from the repository root on a Mac with Xcode. The trial uses synthetic accounts and a separate disposable home.
 
 ```sh
-xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift tests/NativeTrial.swift -o .local/native-trial
+xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift src/apple/JustMaple/MacReviewAlerts.swift tests/NativeTrial.swift -o .local/native-trial
 JM_NATIVE=1 tools/trial.sh
 ```
 
@@ -357,3 +357,27 @@ Chrome receives the test receipt through its debugging protocol. The test
 checks the service worker's notification API call, a simulated click, current
 access, stale receipt rejection and opt-out. It cannot establish lock-screen
 presentation, delivery through a live push service or native Mac delivery.
+
+## Return from a Mac review notification
+
+In the signed Mac preview, use Options → Signed-in devices → Mac review
+alerts. Confirm for this window and allow macOS notifications. Use the same
+control to turn them off. The nonpersistent WebView owns the session. While
+the window remains signed in and the Mac is awake, it checks every 15
+seconds, including in the background. Quitting or closing the window ends
+delivery. This channel does not use APNs or store a login outside WebKit.
+
+A notice reads “Just Maple needs your attention”. Only a random receipt
+identifies the notice to macOS. Opening it rechecks both Spaces and the
+current session, then refreshes Work. An open document stays in place to
+protect unsaved edits. The server reserves one alert per review and one
+during its final hour. Missing an alert never approves anything.
+
+Build the Angular app and compile the native trial above. Run
+`JM_MAC_ALERTS=1 tools/trial.sh` with local Muse. The trial starts a real
+review, signs in an isolated WKWebView via the virtual passkey handoff,
+captures its settings screen and exercises denial, opt-in, duplicate polls,
+return to Work, remote sign-out and a stale click. The Swift test constructs
+the actual notification request but substitutes the OS permission and
+delivery calls. Check the banner and a physical click separately on a signed
+Mac. The release iPhone Simulator smoke test checks only the pinned home.

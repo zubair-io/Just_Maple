@@ -1,7 +1,7 @@
 import { Alerts } from './notifications'
 import { Purge } from './purge'
 import { Why } from './why'
-import { spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
+import { describeChoice, spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
 import { Live, readState } from './live'
 import { Spending } from './spending'
 import { Changes } from './changes'
@@ -80,6 +80,7 @@ class JustMaple extends DocumentEditor {
     this.busy = false
     this.cd.markForCheck()
   }
+  macShell = navigator.userAgent.includes('JustMapleMac')
   shell = navigator.userAgent.includes('JustMapleNative')
   returnToApp = ''
   homeOrigin = location.origin
@@ -231,14 +232,7 @@ class JustMaple extends DocumentEditor {
     return this.spaces.find((s) => s.id === id)
   }
   decisionDetail(id: string) {
-    const space = this.choiceSpace(id)
-    if (!space) return ''
-    const others = space.members.filter((m: any) => m.id !== this.me.id).map((m: any) => m.name)
-    return [
-      others.length ? 'With ' + others.join(', ') : 'Only you',
-      space.docs[0]?.title || 'No documents',
-      id.slice(0, 6),
-    ].join(' · ')
+    return describeChoice(this.choiceSpace(id),this.me.id,id)
   }
   choose(item: PendingChoice, index: number) {
     try {
@@ -318,6 +312,11 @@ class JustMaple extends DocumentEditor {
     } finally {
       this.cd.markForCheck()
     }
+  }
+  @HostListener('window:maple-review') openReview() {
+    if (this.doc) { this.problem = 'Finish editing, then open Work to review.'; return }
+    this.openAttention = true
+    void this.refresh()
   }
   async refresh(delta = false) {
     const n = ++this.seq

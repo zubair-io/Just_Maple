@@ -120,3 +120,13 @@ export function groupDecisions(alerts: Decision[]) {
   }
   return groups
 }
+
+export function describeChoice(space: any, actor: string, id: string) {
+  if (!space) return ''
+  const others = space.members.filter((m: any) => m.id !== actor).map((m: any) => m.name)
+  return [
+    others.length ? 'With ' + others.join(', ') : 'Only you',
+    space.docs[0]?.title || 'No documents',
+    id.slice(0, 6),
+  ].join(' · ')
+}
