@@ -1,4 +1,4 @@
-import { Component, input, OnInit, output } from '@angular/core'
+import { ChangeDetectorRef, Component, inject, input, OnInit, output } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { api } from './delivery'
 import { Provider } from './provider'
@@ -62,6 +62,7 @@ import { Provider } from './provider'
   `,
 })
 export class ModelOnboarding implements OnInit {
+  private cd = inject(ChangeDetectorRef)
   scope = input.required<string>()
   endpoint = input<string>('')
   configured = input<boolean>(false)
@@ -98,6 +99,7 @@ export class ModelOnboarding implements OnInit {
       this.providerError = error instanceof Error ? error.message : 'Could not load models.'
     } finally {
       this.loadingModels = false
+      this.cd.markForCheck()
     }
   }
   onConnected(models: string[]) {
@@ -105,6 +107,7 @@ export class ModelOnboarding implements OnInit {
     this.providerError = models.length ? '' : 'This provider returned no available models.'
     this.showProvider = false
     this.limitSaved = false
+    this.cd.markForCheck()
   }
   async saveLimit() {
     if (!this.validLimit) return
@@ -117,6 +120,7 @@ export class ModelOnboarding implements OnInit {
       this.error = error instanceof Error ? error.message : 'Could not set the limit.'
     } finally {
       this.busy = false
+      this.cd.markForCheck()
     }
   }
   async choose(model: string) {
@@ -130,6 +134,7 @@ export class ModelOnboarding implements OnInit {
       this.error = error instanceof Error ? error.message : 'Could not select the model.'
     } finally {
       this.busy = false
+      this.cd.markForCheck()
     }
   }
   async skip() {
@@ -142,6 +147,7 @@ export class ModelOnboarding implements OnInit {
       this.error = error instanceof Error ? error.message : 'Could not continue.'
     } finally {
       this.busy = false
+      this.cd.markForCheck()
     }
   }
 }

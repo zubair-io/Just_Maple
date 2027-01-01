@@ -76,12 +76,22 @@ async function journey() {
   await a.goto(url)
   await see(a, 'Your Space starts here')
   await shot(a, 'signup')
+  if (process.env.JM_ONBOARDING === '1') {
+    let catalogAttempts = 0
+    await a.route('**/catalog', (route) => route.fulfill(
+      catalogAttempts++ === 0
+        ? { status: 503, json: { error: 'Catalog trial failure' } }
+        : { json: [] },
+    ))
+  }
   const enrollment = process.env.JM_ENROLL === '1' ? await import('./enrollment.mjs') : undefined
   const verifyEnrollment = await enrollment?.enrollment(a, b, url)
   await field(a, 'Your name', 'Zubair')
   await click(a, 'Create account with passkey')
   await see(a, 'Zubair’s Space')
   await see(a, 'Connect your model')
+  if (process.env.JM_ONBOARDING === '1')
+    return (await import('./onboarding.mjs')).trial({ a, click, field, see })
   await shot(a, 'onboarding-desktop')
   await click(a, 'Continue without a model')
   await verifyEnrollment?.()
