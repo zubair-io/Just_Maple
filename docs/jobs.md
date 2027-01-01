@@ -21,9 +21,17 @@ The test records screenshots under .local/evidence and exits nonzero if an asser
 | Join | Independent passkey assertions, role-bound claim and owner confirmation |
 | Continue talking | Count appears while the request is open and status resolves from records |
 | Select findings | A real model returns distinct items citing exact text. No forced success on malformed data |
-| Collaborate | Conflict surfaces. A separate Editor preserves revision 2 and appends one approved item to revision 3 |
+| Collaborate | Conflict surfaces. A separate Editor preserves revision 2 and appends exactly three approved items in order to revision 3 |
 | Recover | The API process dies after the save. The same browser session can reopen revision 3 after restart |
+| Restore | An Editor compares revision 2 with 3 and restores 2 as revision 4. Revision 3 is still readable |
+| Decline | A second review stays private, the requester can reuse its findings and the destination remains at revision 4 |
 | Remove | Editor loses the Space in both UI and state response |
+
+## Revision and sharing checks
+
+Earlier revisions open read-only. Restore compares the selected revision to the latest one. Confirmation copies the server's stored text into a new revision, including leading spaces and trailing newlines. If another edit lands during confirmation the requester must compare again. Restoring never changes prior history. The app cannot reconstruct whitespace trimmed by earlier versions.
+
+Keep private declines the proposed transfer while preserving the review. Approval records the ordered item digests, new destination anchors, membership, generation, model and permission versions before applying changes. The verifier reads the resulting revision independently, checks the preserved prefix and each checklist line and records a receipt in the write transaction. Failure rolls the write back. A conflict created before these approval records existed needs a fresh review. Matching a source quote checks its presence, not the quality of the recommendation.
 
 ## Conversation continuity
 

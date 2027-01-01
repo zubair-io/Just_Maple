@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS members(space TEXT,person TEXT,role TEXT,PRIMARY KEY(
 CREATE TABLE IF NOT EXISTS invitations(id TEXT PRIMARY KEY,digest TEXT UNIQUE,space TEXT,owner TEXT,role TEXT,expires INTEGER,claimant TEXT);
 CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,space TEXT,title TEXT,head INTEGER);
 CREATE TABLE IF NOT EXISTS revisions(doc TEXT,version INTEGER,body TEXT,actor TEXT,operation TEXT UNIQUE,PRIMARY KEY(doc,version));
+CREATE TABLE IF NOT EXISTS revision_info(doc TEXT,version INTEGER,at INTEGER,restored INTEGER,PRIMARY KEY(doc,version));
+CREATE TRIGGER IF NOT EXISTS record_version AFTER INSERT ON revisions BEGIN
+ INSERT INTO revision_info VALUES(new.doc,new.version,unixepoch()*1000,NULL);
+END;
 CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,scope TEXT,actor TEXT,text TEXT,answer TEXT,job TEXT,protected TEXT,at INTEGER);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,actor TEXT,scope TEXT,source TEXT,target TEXT,kind TEXT,prompt TEXT,state TEXT,
   generation INTEGER,created INTEGER,updated INTEGER,detail TEXT,model TEXT,epoch INTEGER,targetEpoch INTEGER,
@@ -146,7 +150,8 @@ export function save(
     409,
   )
   if (!current) run('INSERT INTO documents VALUES(?,?,?,0)', doc, space, word(title))
-  run('INSERT INTO revisions VALUES(?,?,?,?,?)', doc, base + 1, word(body, 2097152), actor, operation)
+  word(body, 2097152)
+  run('INSERT INTO revisions VALUES(?,?,?,?,?)', doc, base + 1, body, actor, operation)
   run('UPDATE documents SET head=head+1 WHERE id=? AND head=?', doc, base)
   event(actor, space, 'revision')
   return base + 1

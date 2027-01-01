@@ -78,7 +78,7 @@ export function suppress(note: string) {
 }
 export function reference(actor: string, scope: string, key: string) {
   const job = one(
-    `SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND state IN ('ready','verified','waiting')
+    `SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND state IN ('ready','verified','waiting','partial')
     AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=jobs.id)`,
     key,
     actor,

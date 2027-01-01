@@ -46,6 +46,7 @@ class JustMaple {
   busy = false
   doc: any = null
   clash: any = null
+  private docRequest = 0
   reply: any = null
   models: string[] = []
   drafts: Record<string, string> = {}
@@ -211,7 +212,7 @@ class JustMaple {
     this.width = innerWidth
   }
   @HostListener('window:keydown.escape') escape() {
-    if (this.doc) this.doc = null
+    if (this.doc) this.closeDocument()
     else this.go('home')
   }
   async attempt(fn: () => Promise<void>) {
@@ -299,6 +300,7 @@ class JustMaple {
     location.reload()
   }
   go(page: string, scope = this.here?.id) {
+    this.docRequest++
     this.active = page === 'home' ? this.me.id : scope
     this.page = page
     this.doc = null
@@ -390,22 +392,51 @@ class JustMaple {
   async copy() {
     await this.attempt(() => navigator.clipboard.writeText(this.link))
   }
+  closeDocument() {
+    this.docRequest++
+    this.doc = null
+    this.clash = null
+  }
   edit(id?: string, version?: number) {
+    const request = ++this.docRequest
+    const scope = this.here.id
     this.attempt(async () => {
-      const scope = this.here.id
       const d = id ? await api('doc', { id, version }) : { title: '', body: '', head: 0 }
-      if (scope === this.here.id) {
-        this.doc = d
+      if (request === this.docRequest && scope === this.here?.id && this.page === 'docs') {
+        this.doc = { ...d, initial: d.body, historical: d.version < d.head }
         this.clash = null
       }
     })
   }
-  save() {
-    const { id, title, head, body } = this.doc
-    this.act('save', { id, title, base: head, body }, () => (this.doc = null)).then(() => {
-      if (this.problem.includes('Document changed'))
-        this.attempt(async () => (this.clash = await api('doc', { id })))
+  compare() {
+    const doc = this.doc
+    this.attempt(async () => {
+      const latest = await api('doc', { id: doc.id })
+      if (doc === this.doc) doc.compare = latest
     })
+  }
+  async save() {
+    const doc = this.doc
+    if (doc.saving) return
+    doc.saving = true
+    const { id, title, head, body, historical, version } = doc
+    const args = historical ? { id, from: version, base: doc.compare.head } : { id, title, base: head, body }
+    await this.act(historical ? 'restore' : 'save', args, () => {
+      if (this.doc === doc) {
+        if (historical) this.edit(id)
+        else this.closeDocument()
+      }
+    })
+    doc.saving = false
+    if (this.doc === doc && this.problem.includes('Document changed')) {
+      if (historical) doc.compare = null
+      else
+        this.attempt(async () => {
+          const current = await api('doc', { id })
+          if (this.doc === doc) this.clash = current
+        })
+    }
+    this.cd.markForCheck()
   }
   conflict(c: any) {
     return this.here.docs.find((d: any) => d.id === c.doc)
