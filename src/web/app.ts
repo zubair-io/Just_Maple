@@ -1,4 +1,6 @@
-import {Spending} from './spending'
+import { alertsFor } from './alerts'
+import { Live, readState } from './live'
+import { Spending } from './spending'
 import { Changes } from './changes'
 import { DatePipe } from '@angular/common'
 import { Verdict } from './verdict'
@@ -164,36 +166,7 @@ class JustMaple extends DocumentEditor {
             .join(', ')
   }
   get alerts() {
-    return this.spaces.flatMap((s) => [
-      ...(s.id === this.me.id && this.decisions.length
-        ? [{ scope: s.id, label: 'Choose a Space', detail: 'Private request', page: 'chat' }]
-        : []),
-      ...(s.transfer?.recipient === this.me.id
-        ? [{ scope: s.id, label: 'Review ownership offer', detail: s.name, page: 'people' }]
-        : []),
-      ...s.jobs
-        .filter((j: any) => ['waiting', 'blocked'].includes(j.state) && j.actor === this.me.id)
-        .map((j: any) => ({
-          scope: s.id,
-          label: j.state === 'waiting' ? 'Review ' + j.findings.length + ' findings' : 'Check blocked work',
-          detail: j.detail,
-          page: 'chat',
-        })),
-      ...s.invitations
-        .filter((i: any) => i.claimant)
-        .map((i: any) => ({
-          scope: s.id,
-          label: 'Confirm ' + i.name,
-          detail: 'Requested ' + i.role,
-          page: 'people',
-        })),
-      ...s.conflicts.map(() => ({
-        scope: s.id,
-        label: 'Resolve edit',
-        detail: 'Acceptance checklist',
-        page: 'docs',
-      })),
-    ])
+    return alertsFor(this.spaces, this.me?.id, this.decisions.length > 0)
   }
   get stops(): Stop[] {
     const limit = this.width < 700 ? 4 : 8
@@ -279,7 +252,7 @@ class JustMaple extends DocumentEditor {
     if (!result || currentDevice(this.state) !== device) return
     if (result.pending) {
       if (!this.decisions.some((d) => d.key === key)) this.decisions.push(result.pending)
-    } else if (result.sent) await this.refresh()
+    } else if (result.sent) await this.refresh(true)
     else if (result.error) {
       this.decisions = this.decisions.filter((d) => d.key !== key)
       this.problem = result.error
@@ -293,22 +266,25 @@ class JustMaple extends DocumentEditor {
     this.cd.markForCheck()
   }
   @HostListener('window:pagehide') hideEditor() {
+    this.live.pause()
     this.stopPresence()
   }
   @HostListener('document:visibilitychange') visibility() {
-    if (document.hidden) this.stopPresence()
+    if (document.hidden) this.hideEditor()
     else void this.refresh()
   }
+  private live = new Live(
+    (delta) => this.refresh(delta),
+    () => this.fetching,
+  )
   constructor() {
     super()
     if (this.invite || this.native) history.replaceState(null, '', '/')
     this.refresh()
-    setInterval(() => {
-      if (!this.fetching && !document.hidden && this.me) this.refresh()
-    }, 850)
   }
   @HostListener('window:offline') disconnected() {
     this.seq++
+    this.live.pause()
     this.offline = true
     this.stopPresence()
   }
@@ -332,11 +308,11 @@ class JustMaple extends DocumentEditor {
       this.cd.markForCheck()
     }
   }
-  async refresh() {
+  async refresh(delta = false) {
     const n = ++this.seq
     this.fetching = true
     try {
-      const state = await api('state')
+      const state = await readState(delta ? this.state : undefined)
       if (n !== this.seq) return
       const old = this.here
       const device = currentDevice(state)
@@ -423,6 +399,7 @@ class JustMaple extends DocumentEditor {
       if (n === this.seq) this.offline = true
     } finally {
       if (n === this.seq || this.offline) this.fetching = false
+      if (n === this.seq) this.live.sync(this.state, this.offline)
       this.syncPresence()
       this.cd.markForCheck()
     }
