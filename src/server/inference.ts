@@ -75,10 +75,12 @@ export async function execute(key: string, generation: number) {
     const context = JSON.stringify({
       request: j.prompt,
       quoted,
-      documents,
-      history,
-      notes,
-      retrieved,
+      // Keep internal references in evidence and receipts. Only the fields
+      // that help answer the question need to occupy the shared model slot.
+      documents: documents.map(({ title, body, head }) => ({ title, body, head })),
+      history: history.map(({ text, answer }) => ({ text, answer: answer ?? undefined })),
+      notes: notes.map(({ body, version }) => ({ body, version })),
+      retrieved: retrieved.map(({ text, recorded, space }) => ({ text, recorded, space })),
       referencedResult,
     })
     requireThat(context.length < 24000, 'Context needs smaller sections. No partial review was sent.', 409)
@@ -90,7 +92,7 @@ export async function execute(key: string, generation: number) {
       (review
         ? ' Return JSON only: {"findings":[{"quote":"verbatim substring of the document","item":"one concrete missing acceptance test"}]}. Include at least one finding for each document. Copy quotes exactly, including case. Make each item distinct, plain text and one line.' +
           (plan && plan.parts.length > 1
-            ? ' Return only the most important one or two findings for this section.'
+            ? ' Return the single highest-risk missing test for this section. Quote a short exact phrase. Write one concrete test in 15 words or fewer.'
             : ' Cover each distinct testable requirement in the document with its own finding, up to 16. Do not combine separate requirements into a single test. Prioritize the highest risks if there are more. Do not invent requirements or pad the list.')
         : j.source === j.actor && !ref
           ? ' Answer briefly in plain text. Use your general knowledge for ordinary factual questions and reasoning. For personal facts, decisions, live information or work status rely only on supplied evidence and admit missing information.'

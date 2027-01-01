@@ -43,7 +43,7 @@ async function trial(fn: (key: string, seen: string[], instructions: string[]) =
 test('large review checkpoints across dispatches and accounts for every byte once', async () => {
   await trial(async (key, seen, instructions) => {
     await execute(key, 1)
-    expect(instructions[0]).toContain('one or two findings for this section')
+    expect(instructions[0]).toContain('single highest-risk missing test for this section')
     expect(instructions[0]).not.toContain('each distinct testable requirement')
     expect(job(key).state).toBe('queued')
     expect(job(key).findings).toBeNull()
@@ -54,6 +54,7 @@ test('large review checkpoints across dispatches and accounts for every byte onc
     expect(done.state).toBe('ready')
     expect(one('SELECT 1 FROM review_parts WHERE job=?', key)).toBeNull()
     expect(seen.join('')).toBe(body)
+    expect(seen.every((s) => Buffer.byteLength(JSON.stringify(s)) - 2 <= 1700)).toBe(true)
     const usage = JSON.parse(done.usage)
     expect(usage.input).toBe(seen.length * 91)
     expect(usage.output).toBe(seen.length * 9)
@@ -140,8 +141,41 @@ test('whole-document review asks for distinct coverage without padding a short s
   await trial(async (key, seen, instructions) => {
     await execute(key, 1)
     expect(instructions[0]).toContain('each distinct testable requirement')
-    expect(instructions[0]).not.toContain('one or two findings for this section')
+    expect(instructions[0]).not.toContain('single highest-risk missing test for this section')
     expect(seen).toEqual(['Members may edit.'])
     expect(JSON.parse(job(key).findings)).toHaveLength(1)
   })
+})
+
+test('an existing 5000-byte checkpoint keeps its exact boundaries across a worker upgrade', async () => {
+  const { planReview } = await import('../../src/server/sections')
+  const j = { id: id(), actor, source: space, prompt: 'Review Archive' }
+  const text = 'x'.repeat(5000) + 'tail'
+  const digest = hash(text)
+  const source = { id: doc, head: 1, title: 'Archive', body: text }
+  const parts = [0, 5000].map((start) => ({
+    document: doc,
+    revision: 1,
+    digest,
+    start,
+    end: start === 0 ? 5000 : 5004,
+    index: start,
+    length: start === 0 ? 5000 : 4,
+  }))
+  const manifest = hash(JSON.stringify([actor, space, j.prompt, parts]))
+  const quote = {
+    anchor: 1,
+    item: 'Verify x',
+    quote: 'x',
+    document: doc,
+    revision: 1,
+    start: 0,
+    end: 1,
+    digest,
+  }
+  run('INSERT INTO review_parts VALUES(?,?,?,?,?,?)', j.id, 0, 1, manifest, JSON.stringify([quote]), '{}')
+  const resumed = planReview(j, [source])
+  expect(resumed.manifest).toBe(manifest)
+  expect(resumed.input.body).toBe('tail')
+  expect(() => planReview(j, [{ ...source, body: text + 'edited' }])).toThrow('inputs changed')
 })
