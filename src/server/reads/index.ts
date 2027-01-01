@@ -1,8 +1,9 @@
+import { words } from './words'
 import { access, db, run, requireThat } from '../store'
 import { type CheckedRead, clean } from './contract'
 import { documents } from './documents'
 
-const registered: readonly CheckedRead[] = [documents]
+const registered: readonly CheckedRead[] = [documents, words]
 export const recognizes = (clause: string) => registered.some((read) => read.matches(clause))
 
 db.exec(`
