@@ -26,6 +26,7 @@ jobs:
       - run: npm run build
       - run: npx tsc -p tsconfig.server.json
       - run: npm test
+      - run: npm run test:replay
   native:
     runs-on: macos-latest
     name: Apple sign-in

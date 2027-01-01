@@ -1,5 +1,6 @@
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client'
 import { NativeConnection, Worker } from '@temporalio/worker'
+import { preflight } from './replay.mjs'
 import { Context } from '@temporalio/activity'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -17,10 +18,20 @@ async function internal(path, body = {}) {
   if (!r.ok) throw Error('Server unavailable')
   return r.json()
 }
+const workflowsPath = fileURLToPath(new URL('workflows.cjs', import.meta.url))
+try {
+  const count = await preflight(client, queue, workflowsPath)
+  if (count) console.log('Replayed active workflows before polling:', count)
+} catch {
+  await client.connection.close()
+  throw Error(
+    'Workflow upgrade check failed. Check Temporal visibility and drain with the previous compatible worker.',
+  )
+}
 const worker = await Worker.create({
   connection: await NativeConnection.connect({ address }),
   taskQueue: queue,
-  workflowsPath: fileURLToPath(new URL('workflows.cjs', import.meta.url)),
+  workflowsPath,
   activities: {
     async estimate(attempt) {
       await internal('estimate', { attempt })
