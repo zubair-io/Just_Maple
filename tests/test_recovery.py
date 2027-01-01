@@ -84,6 +84,19 @@ class Recovery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(self.db, {**self.start, key: "wrong"}, self.head)
 
+    def test_private_reads_survive_replay_once(self):
+        self.db.executescript("""
+            CREATE TABLE viewer_reads(attempt PRIMARY KEY,scope,person,period);
+            CREATE TABLE viewer_limits(scope PRIMARY KEY,ceiling);
+        """)
+        for _ in range(2):
+            replay(self.db, "viewer_limits.update", {"scope": "s", "ceiling": 0})
+            replay(self.db, "viewer_reads.insert", {
+                "attempt": "r", "scope": "s", "person": "a", "period": "2027-01-01"
+            })
+        self.assertEqual(self.db.execute("SELECT * FROM viewer_limits").fetchall(), [("s", 0)])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM viewer_reads").fetchone(), (1,))
+
     def test_no_regrant_or_key_resurrection(self):
         verify(
             self.db, self.start, self.head, lambda kind, row: replay(self.db, kind, row)

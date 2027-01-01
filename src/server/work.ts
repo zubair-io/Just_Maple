@@ -49,7 +49,11 @@ export function ask(actor: string, b: any) {
   if (b.person) requireThat(b.person === actor, 'Account changed. Check the message.', 409)
   if (!personal && b.epoch !== undefined)
     requireThat(here.epoch === b.epoch, 'Space changed. Check the audience before resending.', 409)
-  if (b.reader && b.readerEpoch !== undefined)
+  if (
+    b.reader &&
+    (b.readerEpoch !== undefined ||
+      one('SELECT 1 FROM former_members WHERE space=? AND person=?', b.reader, actor))
+  )
     requireThat(access(actor, b.reader).epoch === b.readerEpoch, 'Reader permissions changed.', 409)
   const plan = parseRequest(text)
   const clarify = (

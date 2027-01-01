@@ -1,3 +1,4 @@
+import { reserveViewer } from './viewer'
 import { hold, receipt } from './spending'
 import { all, db, one, run, requireThat } from './store'
 
@@ -61,6 +62,7 @@ export function reserve(j: any, attempt: string, payload: string) {
       'Slot unavailable',
       409,
     )
+    reserveViewer(j, attempt, now)
     hold(j.source, j.model, attempt, period(now), ceiling - 4096, 4096)
     run(
       `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot)

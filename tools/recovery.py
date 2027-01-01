@@ -199,6 +199,10 @@ def replay(db, kind, row):
     elif table == "settlements":
         # The journal retains the accounting facts without private free text.
         sql("INSERT OR REPLACE INTO settlements VALUES(:attempt,:version,:kind,:amount,:delta,:at,:actor,NULL,NULL)", row)
+    elif table == "viewer_reads":
+        sql("INSERT OR IGNORE INTO viewer_reads VALUES(:attempt,:scope,:person,:period)", row)
+    elif table == "viewer_limits":
+        sql("INSERT OR REPLACE INTO viewer_limits VALUES(:scope,:ceiling)", row)
     elif table == "allowances":
         sql("INSERT OR REPLACE INTO allowances VALUES(:scope,:ceiling)", row)
     elif table not in {"jobs", "notes", "people", "messages", "revisions"}:

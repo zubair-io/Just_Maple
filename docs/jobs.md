@@ -267,3 +267,11 @@ The server compares the stored receipt to the independent checklist check and ha
 For verified checklist transfers, `GET /work/{id}/why` requires the requester and current membership of both Spaces. `GET /messages/{id}/why` uses the audience of the message. The receiving Space gets only the destination explanation, even for a person who can see both sides. No model call is needed. A removed member cannot retrieve the explanation.
 
 Run `JM_WHY=1 JM_OFFLINE=1 tools/trial.sh` on a disposable home with local Muse. The trial checks both screens, the destination response fields, rejection of a request for the private job, and loss of access after removal.
+
+## Viewer access during active work
+
+In Models, the Owner can set 0–20 private model reads per Viewer per UTC day. The default is 20. A read also needs enough Space budget. A follow-up that calls the model spends a read. Search and opening a document stay available. Leaving and rejoining cannot reset the counter.
+
+This applies two earlier lessons. Paper Aero showed why a model answer alone cannot establish success. A late Editor answer must still match the active generation before it can enter shared history. Pi Roam informed the separation between execution and durable state. SQLite records one debit per accepted provider attempt alongside the Space reservation. Retrying a rejected reservation consumes no read. Temporal can redeliver work without issuing a fresh grant.
+
+Run `JM_VIEWER=1 tools/trial.sh` against local Muse. The disposable host delays delivery of the first real response while the Owner changes the other member’s role. The phone-sized browser then asks privately, reaches the limit, searches, opens the read-only document, leaves and rejoins with the same passkey. The trial checks shared history, private results, the old write and the remaining quota. This is automated coverage with two browser contexts. It does not measure two people using physical devices.
