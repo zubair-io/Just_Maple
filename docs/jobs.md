@@ -457,3 +457,16 @@ The browser test resends the same command twice after restart. Both users
 must see revision 2 and SQLite must contain just one new revision and one
 command receipt. These tests do not simulate disk failure during a write
 or interrupt a model request whose outcome is unknown.
+
+### Lose access during a private follow-up
+
+Run JM_REFERENCE=1 tools/trial.sh with local Muse and Temporal. An Editor
+opens a private change list, asks about a specific revision and starts
+another draft. The Owner removes the Editor while the result is visible.
+
+The trial checks live sync, reload and readmission with the same passkey.
+The personal conversation must lose the preview and follow-up controls.
+Both the original commands and newly keyed follow-ups must be refused,
+including a request carrying only the old result ID. The authorized retry
+before removal must still return the same job. Expect two jobs total
+(the change list and the explanation) and exactly one metered model call.
