@@ -12,36 +12,39 @@ const space = call(actor, 'create', { name: 'Archive' }).id
 call(space, 'model', { model: 'fixture' })
 const body = Array.from(
   { length: 420 },
-  (_, i) =>
-    '## Requirement ' + i + ' 🌳\n\nMembers can open the shared notebook and identify the author.\n\n',
+  (_, i) => '## Requirement ' + i + ' 🌳\n\nMembers can open the shared notebook and identify the author.\n\n',
 ).join('')
 const doc = call(space, 'save', { base: 0, title: 'Requirements', body }).id
 const job = (key: string) => one('SELECT * FROM jobs WHERE id=?', key)
-async function trial(fn: (key: string, seen: string[], instructions: string[]) => Promise<void>) {
+async function trial(fn: (key: string, seen: string[], instructions: string[], formats: unknown[]) => Promise<void>) {
   const instructions: string[] = []
+  const formats: unknown[] = []
   const old = globalThis.fetch,
     seen: string[] = []
   globalThis.fetch = (async (_: unknown, init: any) => {
     const request = JSON.parse(init.body)
     instructions.push(request.messages[0].content)
+    formats.push(request.response_format)
     const input = JSON.parse(request.messages[1].content)
     const text = input.documents[0].body
     seen.push(text)
     const quote = text.match(/Requirement \d+ 🌳/)?.[0] || text.trim().slice(0, 18)
-    const content = JSON.stringify({ findings: [{ quote, item: 'Verify ' + quote }] })
+    const content = JSON.stringify({
+      findings: [{ quote, item: 'Verify ' + quote }],
+    })
     return Response.json({
       usage: { prompt_tokens: 91, completion_tokens: 9 },
       choices: [{ message: { content } }],
     })
   }) as any
   try {
-    await fn(call(actor, 'ask', { text: 'Review Archive requirements' }).job, seen, instructions)
+    await fn(call(actor, 'ask', { text: 'Review Archive requirements' }).job, seen, instructions, formats)
   } finally {
     globalThis.fetch = old
   }
 }
 test('large review checkpoints across dispatches and accounts for every byte once', async () => {
-  await trial(async (key, seen, instructions) => {
+  await trial(async (key, seen, instructions, formats) => {
     await execute(key, 1)
     expect(instructions[0]).toContain('single highest-risk missing test for this section')
     expect(instructions[0]).not.toContain('each distinct testable requirement')
@@ -49,12 +52,13 @@ test('large review checkpoints across dispatches and accounts for every byte onc
     expect(job(key).findings).toBeNull()
     await execute(key, 1)
     expect(seen.length).toBe(1)
-    for (let i = 0; i < 100 && job(key).state === 'queued'; i++) await execute(key, job(key).generation)
+    for (let i = 0; i < 200 && job(key).state === 'queued'; i++) await execute(key, job(key).generation)
     const done = job(key)
     expect(done.state).toBe('ready')
     expect(one('SELECT 1 FROM review_parts WHERE job=?', key)).toBeNull()
     expect(seen.join('')).toBe(body)
-    expect(seen.every((s) => Buffer.byteLength(JSON.stringify(s)) - 2 <= 1200)).toBe(true)
+    expect(formats.every((format) => format === undefined)).toBe(true)
+    expect(seen.every((s) => Buffer.byteLength(JSON.stringify(s)) - 2 <= 500)).toBe(true)
     const usage = JSON.parse(done.usage)
     expect(usage.input).toBe(seen.length * 91)
     expect(usage.output).toBe(seen.length * 9)
@@ -67,6 +71,53 @@ test('large review checkpoints across dispatches and accounts for every byte onc
     }
   })
 })
+test('an invalid model quote is charged and retried once without losing review coverage', async () => {
+  const old = globalThis.fetch
+  let valid = false
+  globalThis.fetch = (async (_: unknown, init: any) => {
+    const input = JSON.parse(JSON.parse(init.body).messages[1].content)
+    const quote = valid ? input.documents[0].body.match(/Requirement \d+ 🌳/)?.[0] : 'not in the document'
+    return Response.json({
+      usage: { prompt_tokens: 91, completion_tokens: 9 },
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              findings: [{ quote, item: 'Check author access' }],
+            }),
+          },
+        },
+      ],
+    })
+  }) as any
+  try {
+    const key = call(actor, 'ask', { text: 'Review Archive requirements' }).job
+    await execute(key, 1)
+    expect(job(key).state).toBe('queued')
+    expect(job(key).generation).toBe(2)
+    expect(one('SELECT COUNT(*) n FROM review_parts WHERE job=?', key).n).toBe(0)
+    expect(one('SELECT actual,slot FROM calls WHERE job=?', key)).toEqual({
+      actual: 100,
+      slot: null,
+    })
+    valid = true
+    await execute(key, 2)
+    expect(job(key).state).toBe('queued')
+    expect(one('SELECT COUNT(*) n FROM review_parts WHERE job=?', key).n).toBe(1)
+
+    valid = false
+    const failed = call(actor, 'ask', {
+      text: 'Review Archive requirements',
+    }).job
+    await execute(failed, 1)
+    await execute(failed, 2)
+    expect(job(failed).state).toBe('blocked')
+    expect(job(failed).detail).toContain('two invalid review sections')
+    expect(one('SELECT COUNT(*) n FROM calls WHERE job=?', failed).n).toBe(2)
+  } finally {
+    globalThis.fetch = old
+  }
+})
 test('model changes keep verified sections and fence the previous dispatch', async () => {
   await trial(async (key, seen) => {
     await execute(key, 1)
@@ -75,7 +126,7 @@ test('model changes keep verified sections and fence the previous dispatch', asy
     expect(job(key).state).toBe('queued')
     await execute(key, previous)
     expect(seen.length).toBe(1)
-    for (let i = 0; i < 100 && job(key).state === 'queued'; i++) await execute(key, job(key).generation)
+    for (let i = 0; i < 200 && job(key).state === 'queued'; i++) await execute(key, job(key).generation)
     expect(job(key).state).toBe('ready')
     expect(seen.join('')).toBe(body)
     const usage = JSON.parse(job(key).usage)
@@ -147,35 +198,36 @@ test('whole-document review asks for distinct coverage without padding a short s
   })
 })
 
-test('an existing 5000-byte checkpoint keeps its exact boundaries across a worker upgrade', async () => {
-  const { planReview } = await import('../../src/server/sections')
-  const j = { id: id(), actor, source: space, prompt: 'Review Archive' }
-  const text = 'x'.repeat(5000) + 'tail'
-  const digest = hash(text)
-  const source = { id: doc, head: 1, title: 'Archive', body: text }
-  const parts = [0, 5000].map((start) => ({
-    document: doc,
-    revision: 1,
-    digest,
-    start,
-    end: start === 0 ? 5000 : 5004,
-    index: start,
-    length: start === 0 ? 5000 : 4,
-  }))
-  const manifest = hash(JSON.stringify([actor, space, j.prompt, parts]))
-  const quote = {
-    anchor: 1,
-    item: 'Verify x',
-    quote: 'x',
-    document: doc,
-    revision: 1,
-    start: 0,
-    end: 1,
-    digest,
-  }
-  run('INSERT INTO review_parts VALUES(?,?,?,?,?,?)', j.id, 0, 1, manifest, JSON.stringify([quote]), '{}')
-  const resumed = planReview(j, [source])
-  expect(resumed.manifest).toBe(manifest)
-  expect(resumed.input.body).toBe('tail')
-  expect(() => planReview(j, [{ ...source, body: text + 'edited' }])).toThrow('inputs changed')
-})
+for (const limit of [400, 700, 1200, 5000])
+  test(`an existing ${limit}-byte checkpoint keeps its boundaries`, async () => {
+    const { planReview } = await import('../../src/server/sections')
+    const j = { id: id(), actor, source: space, prompt: 'Review Archive' }
+    const text = 'x'.repeat(limit) + 'tail'
+    const digest = hash(text)
+    const source = { id: doc, head: 1, title: 'Archive', body: text }
+    const parts = [0, limit].map((start) => ({
+      document: doc,
+      revision: 1,
+      digest,
+      start,
+      end: start === 0 ? limit : limit + 4,
+      index: start,
+      length: start === 0 ? limit : 4,
+    }))
+    const manifest = hash(JSON.stringify([actor, space, j.prompt, parts]))
+    const quote = {
+      anchor: 1,
+      item: 'Verify x',
+      quote: 'x',
+      document: doc,
+      revision: 1,
+      start: 0,
+      end: 1,
+      digest,
+    }
+    run('INSERT INTO review_parts VALUES(?,?,?,?,?,?)', j.id, 0, 1, manifest, JSON.stringify([quote]), '{}')
+    const resumed = planReview(j, [source])
+    expect(resumed.manifest).toBe(manifest)
+    expect(resumed.input.body).toBe('tail')
+    expect(() => planReview(j, [{ ...source, body: text + 'edited' }])).toThrow('inputs changed')
+  })

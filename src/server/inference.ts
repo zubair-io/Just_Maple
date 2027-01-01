@@ -33,11 +33,18 @@ export async function execute(key: string, generation: number) {
   controllers.set(key, abort)
   let received = false,
     receipt: any,
-    started = 0
+    started = 0,
+    invalidReview = false,
+    phase = 'preparing the request'
   try {
     valid(j)
     const review = j.kind === 'review'
-    const originals = loadInputs(j).map((d) => ({ id: d.id, title: d.title, body: d.body, head: d.head }))
+    const originals = loadInputs(j).map((d) => ({
+      id: d.id,
+      title: d.title,
+      body: d.body,
+      head: d.head,
+    }))
     const plan = review ? planReview(j, originals) : null
     const documents = plan ? [plan.input] : originals
     const { reply: ref, quoted } = JSON.parse(j.inputs)
@@ -55,9 +62,7 @@ export async function execute(key: string, generation: number) {
             key,
           ).reverse()
     const notes =
-      ref || review
-        ? []
-        : all('SELECT id,version,body FROM notes WHERE scope=? AND body IS NOT NULL', j.source)
+      ref || review ? [] : all('SELECT id,version,body FROM notes WHERE scope=? AND body IS NOT NULL', j.source)
     const retrieved =
       ref || review
         ? []
@@ -65,7 +70,11 @@ export async function execute(key: string, generation: number) {
             .filter((r) => r.kind === 'message' && !history.some((m) => m.id === r.id))
             .slice(0, 5)
     const sources = [
-      ...originals.map((d) => ({ kind: 'document', id: d.id, version: d.head })),
+      ...originals.map((d) => ({
+        kind: 'document',
+        id: d.id,
+        version: d.head,
+      })),
       ...notes.map((n) => ({ kind: 'decision', id: n.id, version: n.version })),
       ...history.map((m) => ({ kind: 'turn', id: m.job || m.id, version: 1 })),
       ...retrieved.map((r) => ({ kind: 'message', id: r.id, version: 1 })),
@@ -78,10 +87,21 @@ export async function execute(key: string, generation: number) {
       quoted,
       // Keep internal references in evidence and receipts. Only the fields
       // that help answer the question need to occupy the shared model slot.
-      documents: documents.map(({ title, body, head }) => ({ title, body, head })),
-      history: history.map(({ text, answer }) => ({ text, answer: answer ?? undefined })),
+      documents: documents.map(({ title, body, head }) => ({
+        title,
+        body,
+        head,
+      })),
+      history: history.map(({ text, answer }) => ({
+        text,
+        answer: answer ?? undefined,
+      })),
       notes: notes.map(({ body, version }) => ({ body, version })),
-      retrieved: retrieved.map(({ text, recorded, space }) => ({ text, recorded, space })),
+      retrieved: retrieved.map(({ text, recorded, space }) => ({
+        text,
+        recorded,
+        space,
+      })),
       referencedResult,
     })
     requireThat(context.length < 24000, 'Context needs smaller sections. No partial review was sent.', 409)
@@ -107,7 +127,10 @@ export async function execute(key: string, generation: number) {
         { role: 'system', content: system },
         { role: 'user', content: context },
       ],
-      ...(review ? { response_format: { type: 'json_object' } } : {}),
+      // Ollama's JSON grammar path has failed after many short review calls.
+      // Sectioned reviews validate exact quotes before saving and retry an
+      // invalid reply once, so use the ordinary completion path for them.
+      ...(review && (!plan || plan.parts.length === 1) ? { response_format: { type: 'json_object' } } : {}),
     })
     if (plan && plan.parts.length > 1)
       run(
@@ -119,10 +142,12 @@ export async function execute(key: string, generation: number) {
     reserve(j, attempt, payload)
     started = Date.now()
     const provider = transport(j.source)
+    phase = 'calling the model'
     const r = await fetch(provider.endpoint + '/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Connection: 'close',
         ...(provider.authorization ? { Authorization: provider.authorization } : {}),
       },
       redirect: 'error',
@@ -131,25 +156,25 @@ export async function execute(key: string, generation: number) {
     })
     if (!r.ok) received = true
     requireThat(r.ok, 'Model provider failed (' + r.status + ')', 503)
+    phase = 'checking the model response'
+    invalidReview = review
     const data: any = await r.json()
     received = true
     receipt = data.usage
     // Never parse a cancelled result into findings, evidence or a next step.
     // The finally block still charges usage to the original reservation.
     if (
-      !one(
-        "SELECT 1 FROM jobs WHERE id=? AND attempt=? AND generation=? AND state='running'",
-        key,
-        attempt,
-        generation,
-      )
+      !one("SELECT 1 FROM jobs WHERE id=? AND attempt=? AND generation=? AND state='running'", key, attempt, generation)
     )
       return
     const answer = data.choices?.[0]?.message?.content?.trim()
-    requireThat(answer && data.choices[0].finish_reason !== 'length', 'No complete answer returned', 409)
+    requireThat(answer && data.choices?.[0]?.finish_reason !== 'length', 'No complete answer returned', 409)
+    invalidReview = false
     valid(j)
     loadInputs(j)
+    invalidReview = review
     const findings = review ? verifyFindings(JSON.parse(answer), documents) : null
+    invalidReview = false
     const usage = {
       elapsed: Date.now() - started,
       input: data.usage?.prompt_tokens,
@@ -159,19 +184,44 @@ export async function execute(key: string, generation: number) {
       provider: provider.authorization ? 'Connected provider' : 'Local Ollama',
       model: j.model,
     }
+    phase = 'saving the verified result'
     db.transaction(() => {
       publishAttempt(j, attempt, plan, findings, usage, answer)
       finish(attempt, received, receipt)
     }).immediate()
     started = 0
   } catch (e) {
-    run(
-      "UPDATE jobs SET state='blocked',detail=?,updated=? WHERE id=? AND attempt=? AND state='running'",
-      e instanceof Problem ? e.message : 'Local answer interrupted or invalid. Review before retrying.',
-      Date.now(),
-      key,
-      attempt,
-    )
+    if (!(e instanceof Problem))
+      console.error('Inference failed', phase, e instanceof Error ? e.name : 'Unknown',
+        e instanceof Error && 'cause' in e && typeof e.cause === 'object' && e.cause !== null && 'code' in e.cause
+          ? String(e.cause.code)
+          : '')
+    if (invalidReview && received && j.kind === 'review') {
+      finish(attempt, true, receipt)
+      started = 0
+      const checked = one('SELECT COUNT(*) n FROM review_parts WHERE job=?', key).n
+      const dispatched = one('SELECT COUNT(*) n FROM calls WHERE job=?', key).n
+      const retry = dispatched - checked < 2
+      run(
+        `UPDATE jobs SET state=?,generation=generation+?,attempt=NULL,detail=?,updated=?
+         WHERE id=? AND attempt=? AND state='running'`,
+        retry ? 'queued' : 'blocked',
+        retry ? 1 : 0,
+        retry
+          ? 'Model returned an invalid review section. Retrying once.'
+          : 'Model returned two invalid review sections. Check the model or retry the review.',
+        Date.now(),
+        key,
+        attempt,
+      )
+    } else
+      run(
+        "UPDATE jobs SET state='blocked',detail=?,updated=? WHERE id=? AND attempt=? AND state='running'",
+        e instanceof Problem ? e.message : 'Local answer interrupted during ' + phase + '. Review before retrying.',
+        Date.now(),
+        key,
+        attempt,
+      )
   } finally {
     if (started) finish(attempt, received, receipt)
     controllers.delete(key)
