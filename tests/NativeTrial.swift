@@ -42,11 +42,13 @@ import UserNotifications
         let notices = TrialNotices()
         let alerts = MacReviewAlerts(view: view, home: home, notices: notices)
         func check(_ signedIn: Bool) async throws {
-            let target = signedIn ? "Zubair’s Space" : "Sign in with a passkey"
+            let target = signedIn ? "Zubair’s Space" :
+                "Open this address in your browser to create an account or sign in with a passkey."
             for _ in 0..<100 {
                 try await Task.sleep(for: .milliseconds(150))
                 let text = try? await view.evaluateJavaScript("document.body.innerText") as? String
                 if text?.contains(target) == true {
+                    if !signedIn && text?.contains("Zubair’s Space") == true { exit(7) }
                     let visible = try await view.evaluateJavaScript("document.cookie") as? String
                     guard visible == "" else { exit(5) }
                     if exerciseAlerts && signedIn {
