@@ -58,7 +58,7 @@ test('large review checkpoints across dispatches and accounts for every byte onc
     expect(one('SELECT 1 FROM review_parts WHERE job=?', key)).toBeNull()
     expect(seen.join('')).toBe(body)
     expect(formats.every((format) => format === undefined)).toBe(true)
-    expect(seen.every((s) => Buffer.byteLength(JSON.stringify(s)) - 2 <= 500)).toBe(true)
+    expect(seen.every((s) => Buffer.byteLength(JSON.stringify(s)) - 2 <= 400)).toBe(true)
     const usage = JSON.parse(done.usage)
     expect(usage.input).toBe(seen.length * 91)
     expect(usage.output).toBe(seen.length * 9)
@@ -189,16 +189,17 @@ test('revision changes stop a partial review before dispatching the next section
 test('whole-document review asks for distinct coverage without padding a short source', async () => {
   const base = documentHeads(space)[0].head
   call(space, 'save', { base, id: doc, body: 'Members may edit.' })
-  await trial(async (key, seen, instructions) => {
+  await trial(async (key, seen, instructions, formats) => {
     await execute(key, 1)
     expect(instructions[0]).toContain('each distinct testable requirement')
     expect(instructions[0]).not.toContain('single highest-risk missing test for this section')
     expect(seen).toEqual(['Members may edit.'])
+    expect(formats).toEqual([{ type: 'json_object' }])
     expect(JSON.parse(job(key).findings)).toHaveLength(1)
   })
 })
 
-for (const limit of [400, 700, 1200, 5000])
+for (const limit of [400, 500, 700, 1200, 5000])
   test(`an existing ${limit}-byte checkpoint keeps its boundaries`, async () => {
     const { planReview } = await import('../../src/server/sections')
     const j = { id: id(), actor, source: space, prompt: 'Review Archive' }

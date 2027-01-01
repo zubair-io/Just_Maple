@@ -57,13 +57,13 @@ export function planReview(j: any, docs: Document[]) {
   const remaining = 23000 - Buffer.byteLength(JSON.stringify(j.prompt))
   requireThat(remaining >= 2048, 'Shorten the review instruction. No text was omitted.', 409)
   // Yield sooner on a shared endpoint. A stored checkpoint pins its original
-  // partition, including reviews begun with either earlier byte limit.
+  // partition, including reviews begun with earlier byte limits.
   const partition = (limit: number) => docs.flatMap((doc) => sections(doc, Math.min(limit, remaining - 1024)))
   const fingerprint = (parts: Part[]) => hash(JSON.stringify([j.actor, j.source, j.prompt, parts]))
-  let parts = partition(500)
+  let parts = partition(400)
   const previous = all('SELECT * FROM review_parts WHERE job=? ORDER BY ordinal', j.id)
   if (previous.length && previous[0].manifest !== fingerprint(parts)) {
-    for (const oldLimit of [400, 700, 1200, 5000]) {
+    for (const oldLimit of [500, 700, 1200, 5000]) {
       const candidate = partition(oldLimit)
       if (previous[0].manifest === fingerprint(candidate)) {
         parts = candidate

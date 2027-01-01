@@ -47,8 +47,11 @@ export async function trial(pages, model) {
   const get = (sql, ...args) => db.prepare(sql).get(...args)
   const rows = (sql, ...args) => db.prepare(sql).all(...args)
   const job = (id) => get('SELECT * FROM jobs WHERE id=?', id)
-  const people = rows('SELECT id FROM people ORDER BY rowid').map((p) => p.id)
   const space = get("SELECT * FROM spaces WHERE name='Notebooks'")
+  const people = rows(
+    "SELECT person id FROM members WHERE space=? ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END",
+    space.id,
+  ).map((p) => p.id)
   const epoch = () => get('SELECT epoch FROM spaces WHERE id=?', space.id).epoch
   const doc = get('SELECT * FROM documents WHERE space=?', space.id)
   const acks = [],
@@ -85,6 +88,26 @@ export async function trial(pages, model) {
       assert.equal(j.state, 'ready', j.detail)
       return j
     })
+  const reviewDone = async (id) => {
+    const overall = Date.now() + 600000
+    let progress = -1
+    let stalled = Date.now() + 45000
+    while (Date.now() < overall) {
+      const j = job(id)
+      if (!['queued', 'running'].includes(j.state)) {
+        assert.equal(j.state, 'ready', j.detail)
+        return j
+      }
+      const checked = get('SELECT COUNT(*) n FROM review_parts WHERE job=?', id).n
+      if (checked > progress) {
+        progress = checked
+        stalled = Date.now() + 45000
+      }
+      if (Date.now() >= stalled) throw Error('Review made no checkpoint for 45 seconds')
+      await delay(100)
+    }
+    throw Error('Review did not finish in ten minutes')
+  }
   try {
     assert.equal(people.length, 2)
     assert.equal(get('SELECT COUNT(*) n FROM members WHERE space=?', space.id).n, 2)
@@ -114,7 +137,7 @@ export async function trial(pages, model) {
     let review,
       finished = 0
     async function verify() {
-      const j = await complete(review)
+      const j = await reviewDone(review)
       const coverage = JSON.parse(j.usage).coverage
       const calls = rows('SELECT * FROM calls WHERE job=? ORDER BY rowid', review)
       assert.ok(coverage.length > 3)
