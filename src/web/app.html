@@ -3,6 +3,22 @@
     <button (click)="problem='';refresh()">{{offline?'Retry':'Dismiss'}}</button></div>
 }
 @if(!state){<div class="join">Connecting to Just Maple…</div>}
+@else if(native){
+  <div class="join"><div>
+    <h1>Sign in to Just Maple</h1>
+    <p class="sub">{{homeOrigin}}</p>
+    <p>Continue only if you started this sign-in from the Apple app on this device.</p>
+    @if(returnToApp){<button class="pill go" (click)="resumeNative()">Return to Just Maple</button>}
+    @else{<button class="pill go" [disabled]="busy" (click)="verifyClient()">Verify with a passkey</button>}
+  </div></div>
+}
+@else if(!me && shell){
+  <div class="join"><div>
+    <h1>Just Maple</h1><p class="sub">{{homeOrigin}}</p>
+    @if(state.setup){<p>Open this address in your browser to set up your first passkey.</p>}
+    @else{<a class="pill go" href="/native-signin">Sign in with a passkey</a>}
+  </div></div>
+}
 @else if(!me || state.pending || invite){
   <div class="join"><div>
     <div><h1>Just Maple</h1><p class="sub">{{state.pending?'Waiting for owner approval':invite?'You’ve been invited':state.setup?'Set up your personal Space':'Welcome back'}}</p></div>
@@ -54,7 +70,17 @@
           @case('options'){
             <tr-line [stops]="menu" [compact]="true" label="Space options" (choose)="go($event)"/>
             <button class="row" (click)="go('all')">All spaces</button>
+            <button class="row" (click)="go('devices',me.id)">Signed-in devices</button>
             <button class="row" (click)="logout()">Sign out</button>
+          }
+          @case('devices'){
+            <p class="sub">Signing out a session stops its access. A saved passkey can still sign in again.</p>
+            @if(shell){<p>Open this home in a browser to verify a passkey and sign out another session.</p>}
+            @for(d of state.devices;track d.handle){
+              <div class="row"><span>{{d.label}}{{d.current?' · This device':''}}<small>{{date(d.created)}} · Expires {{date(d.expires)}}</small></span>
+                @if(!d.current&&!shell){<button class="pill" [disabled]="busy" (click)="verifyClient(d.handle)">Sign out session</button>}
+              </div>
+            }
           }
           @case('new'){
             <label>Space name<input class="field" [(ngModel)]="name" maxlength="60"></label>

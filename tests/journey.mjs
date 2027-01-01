@@ -76,6 +76,7 @@ try {
   await click(a, 'Create passkey')
   await see(a, 'Zubair’s Space')
   console.log('Owner passkey registered and asserted')
+  if (process.env.JM_NATIVE === '1') await (await import('./native-journey.mjs')).nativeJourney(a, url)
   await createSpace(
     'Maple',
     'bulb',

@@ -2,7 +2,7 @@ import { revision } from './revisions'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync } from 'node:fs'
-import { auth, who } from './auth'
+import { auth, who, devices } from './auth'
 import { command, snapshot } from './api'
 import { catalog } from './work'
 import { word, dir, one, origin, Problem, requireThat, secret, id } from './store'
@@ -57,7 +57,9 @@ async function handle(req: Request) {
   const b: any = await req.json()
   const me = who(req)
   if (path === '/state')
-    return json(me ? snapshot(me) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
+    return json(
+      me ? { ...snapshot(me), devices: devices(me) } : { setup: !one('SELECT 1 FROM people WHERE active=1') },
+    )
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)
   if (path === '/catalog') return json(await catalog())
