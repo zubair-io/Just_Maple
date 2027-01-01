@@ -11,7 +11,7 @@ import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, devices, draftKey } from './auth'
 import { command, snapshot } from './api'
-import { catalog } from './work'
+import { catalog, controllers } from './work'
 import { word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 const port = Number(process.env.PORT || 4381)
@@ -106,7 +106,7 @@ async function handle(req: Request) {
     )
   return json(command(me.id, b))
 }
-Bun.serve({
+const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
   maxRequestBodySize: 3000000,
@@ -131,4 +131,12 @@ const staging = workerFile + '.' + id()
 writeFileSync(staging, JSON.stringify({ ...worker, port }), { mode: 0o600, flag: 'wx' })
 renameSync(staging, workerFile)
 recover()
+function shutdown() {
+  const drained = server.stop(false)
+  for (const controller of controllers.values()) controller.abort()
+  void drained.then(() => process.exit(0))
+}
+process.once('SIGTERM', shutdown)
+process.once('SIGINT', shutdown)
+if (process.env.JM_START_ID) writeFileSync(dir + '/api.ready', process.env.JM_START_ID, { mode: 0o600 })
 console.log('Just Maple listening on', origin)

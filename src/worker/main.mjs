@@ -3,7 +3,7 @@ import { NativeConnection, Worker } from '@temporalio/worker'
 import { Context } from '@temporalio/activity'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 const dir = process.env.JM_DATA || '.local/home'
 const { token, queue, port } = JSON.parse(readFileSync(dir + '/worker.json', 'utf8'))
 const address = process.env.JM_TEMPORAL || '127.0.0.1:7233'
@@ -36,9 +36,14 @@ const worker = await Worker.create({
 })
 let done = false
 async function dispatch() {
+  let announced = false
   while (!done) {
     try {
       const item = await internal('next')
+      if (!announced && process.env.JM_START_ID && worker.getState() === 'RUNNING') {
+        writeFileSync(dir + '/worker.ready', process.env.JM_START_ID, { mode: 0o600 })
+        announced = true
+      }
       if (!item) {
         await delay(700)
         continue
