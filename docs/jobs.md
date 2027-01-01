@@ -132,3 +132,9 @@ Save in one window while the other still has a draft. In the other window, choos
 Run `JM_EDITING=1 tools/trial.sh` to check reading, the heartbeat, two simultaneous edits, comparison and a manually combined revision. The test reopens the resulting document from the other account and checks its exact text. The server tests cover expiry, delayed signals, multiple tabs and access changes.
 
 As with disconnected workers, presence only indicates recent contact. A saved revision is evidence of a change. Transient editor signals stay out of the durable activity log, agent context and Temporal history.
+
+### Share a long Markdown document
+
+In the intended Space, open Documents and choose New document. Check the Space under the title before saving. Fold document shows a short excerpt. Expand document brings back the whole source for editing. Only Save document writes a revision.
+
+Run `JM_MARKDOWN=1 tools/trial.sh` to insert a long multiline string into the phone-sized editor and compare the text on desktop under a different account. The test covers headings, indented lists, trailing spaces, fenced code, Unicode and literal HTML containing an instruction. It checks document and job counts in every accessible Space. This exercises browser text insertion, not a physical phone's clipboard or rich-text conversion.

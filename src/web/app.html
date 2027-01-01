@@ -314,7 +314,7 @@
       </tr-panel>
     }
     @if(doc){
-      <tr-panel class="doc wide act" [heading]="doc.title||'New document'" [detail]="doc.head?'Revision '+doc.version:here.name">
+      <tr-panel class="doc wide act" [heading]="doc.title||'New document'" [detail]="doc.head?'Revision '+doc.version+' · '+here.name:here.name+(here.members.length>1?' · Shared document':' · Only you')">
         <button tools aria-label="Close document" (click)="closeDocument()"><tr-icon name="x"/></button>
         @if(!doc.id){<input class="field" aria-label="Title" placeholder="Title" [(ngModel)]="doc.title">}
         @if(!doc.historical && liveDocument?.editors?.length){
@@ -338,7 +338,17 @@
           <p class="sub">{{doc.author}} @if(doc.at){ · {{date(doc.at)}}}
           @if(doc.restored){ · Restored from revision {{doc.restored}}}</p>
         }
-        <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'||here.archived||doc.historical||doc.saving" [ngModel]="doc.body" (ngModelChange)="changeBody($event)"></textarea>
+        @if(doc.body.length>1200 || doc.body.split('\n',17).length>16){
+          <div class="acts">
+            <button class="pill" [attr.aria-expanded]="!doc.folded" (click)="doc.folded=!doc.folded">{{doc.folded?'Expand':'Fold'}} document</button>
+            @if(doc.folded){<span class="sub">{{doc.body.split('\n').length}} lines</span>}
+          </div>
+        }
+        @if(doc.folded){
+          <pre class="revision">{{doc.body.slice(0,240).split('\n',6).join('\n')}}…</pre>
+        }@else{
+          <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'||here.archived||doc.historical||doc.saving" [ngModel]="doc.body" (ngModelChange)="changeBody($event)"></textarea>
+        }
         @if(doc.compare;as latest){
           <p>Current revision {{latest.head}} · {{latest.author}}</p>
           <pre class="revision">{{latest.body}}</pre>
