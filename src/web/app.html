@@ -69,12 +69,33 @@
             <button class="row" (click)="go('new')"><tr-icon name="plus"/> New space</button>
           }
           @case('people'){
+            @if(here.transfer;as t){
+              <div class="card">
+                <h3>{{t.recipient===me.id?'Become Owner of '+here.name+'?':'Waiting for '+t.name}}</h3>
+                <p>The current Owner becomes an Editor. Pending work stops and invitation links expire. The new Owner must reconnect a model.</p>
+                <p class="sub">Both people verify with a passkey within five minutes.</p>
+                <div class="acts">
+                  @if(t.recipient===me.id){
+                    <button class="pill go" (click)="ownership(me.id,t.id)">Accept ownership</button>
+                  }
+                  <button class="pill" (click)="act('withdraw',{id:t.id})">{{t.recipient===me.id?'Decline offer':'Cancel offer'}}</button>
+                </div>
+              </div>
+            }
             @for(m of here.members;track m.id){
               <div class="row"><span>{{m.name}}<small>{{m.role}}</small></span>
               @if(here.role==='owner' && m.id!==me.id){
                 <button class="pill" (click)="act('role',{person:m.id,role:m.role==='editor'?'viewer':'editor'})">Make {{m.role==='editor'?'Viewer':'Editor'}}</button>
                 <button class="pill" (click)="act('role',{person:m.id,role:'remove'})">Remove</button>
               }</div>
+              @if(here.role==='owner' && !here.archived && !here.transfer && m.role==='editor'){
+                <details class="card">
+                  <summary>Transfer ownership to {{m.name}}</summary>
+                  <p>Check their account ID first. {{m.id}}</p>
+                  <p>You’ll become an Editor if they accept within five minutes. Work pauses, links expire and they’ll need to reconnect the model. Both of you must verify with passkeys.</p>
+                  <button class="pill" (click)="ownership(m.id)">Offer ownership to {{m.name}}</button>
+                </details>
+              }
             }
             @if(here.role==='owner'){
               @for(i of here.invitations;track i.id){

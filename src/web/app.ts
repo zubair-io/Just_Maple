@@ -108,6 +108,9 @@ class JustMaple {
   }
   get alerts() {
     return this.spaces.flatMap((s) => [
+      ...(s.transfer?.recipient === this.me.id
+        ? [{ scope: s.id, label: 'Review ownership offer', detail: s.name, page: 'people' }]
+        : []),
       ...s.jobs
         .filter((j: any) => ['waiting', 'blocked'].includes(j.state) && j.actor === this.me.id)
         .map((j: any) => ({
@@ -257,7 +260,8 @@ class JustMaple {
         void this.deliver(key)
       }
       if (old && (!this.spaces.some((s) => s.id === old.id) || this.here?.role !== old.role)) {
-        this.go('home')
+        const keepPeople = this.page === 'people' && this.spaces.some((s) => s.id === old.id)
+        this.go(keepPeople ? 'people' : 'home', old.id)
         delete this.drafts[old.id]
         this.problem = 'Access changed. Your Spaces have been refreshed.'
       }
@@ -322,6 +326,16 @@ class JustMaple {
   open(key: string) {
     if (key === 'new' || key === 'all') return this.go(key)
     this.go(this.alerts.find((a) => a.scope === key)?.page || 'chat', key)
+  }
+  async ownership(recipient: string, offer?: string) {
+    const { id: scope, epoch } = this.here
+    await this.attempt(async () => {
+      const { key, options } = await api('transfer/begin', { scope, epoch, recipient, offer })
+      const response = await startAuthentication({ optionsJSON: options })
+      await api('transfer/finish', { key, response })
+      this.link = ''
+      await this.refresh()
+    })
   }
   async act(action: string, args: any = {}, after?: (r: any) => void) {
     await this.attempt(async () => {

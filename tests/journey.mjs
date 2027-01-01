@@ -95,6 +95,8 @@ try {
   await click(a, 'Confirm Alex')
   await see(b, 'Alex’s Space')
   console.log('Second passkey authenticated and Editor admitted')
+  if (process.env.JM_TRANSFER === '1')
+    await (await import('./ownership.mjs')).ownership({ a, b, click, see, nav, option, shot, model })
   await click(a, 'Nav')
   await see(a, 'Zubair’s Space')
   assert.equal(await a.locator('textarea').inputValue(), '')

@@ -1,3 +1,4 @@
+import { offerFor } from './ownership'
 import { restore } from './revisions'
 import { balance, queueDetail } from './scheduler'
 import { suppress } from './memory'
@@ -75,6 +76,7 @@ export function snapshot(me: any) {
         : []
     return {
       ...s,
+      transfer: offerFor(s.id, actor),
       budget: s.role === 'owner' ? balance(s.id) : null,
       members,
       invitations,
@@ -87,7 +89,7 @@ export function snapshot(me: any) {
   })
   return { person, sections }
 }
-function invalidate(scope: string) {
+export function invalidate(scope: string) {
   run('UPDATE spaces SET epoch=epoch+1 WHERE id=?', scope)
   for (const j of all(
     "SELECT id FROM jobs WHERE (source=? OR target=?) AND state IN ('running','queued','waiting','conflict')",
@@ -210,6 +212,15 @@ function change(actor: string, b: any) {
     const key = b.id || id()
     const version = save(actor, scope, key, b.base, b.title, b.body, id())
     return { id: key, version }
+  }
+  if (b.action === 'withdraw') {
+    requireThat(
+      run('DELETE FROM offers WHERE id=? AND space=? AND ? IN (owner,recipient)', word(b.id), scope, actor)
+        .changes,
+      'Offer no longer available',
+      409,
+    )
+    return {}
   }
   if (b.action === 'leave') {
     requireThat(s.role !== 'owner', 'Transfer ownership before leaving', 409)
