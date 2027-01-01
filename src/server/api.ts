@@ -302,6 +302,9 @@ function change(actor: string, b: any) {
   }
   if (b.action === 'model') {
     access(actor, scope, 'owner')
+    if (binding(scope).configured)
+      requireThat(one('SELECT ceiling FROM allowances WHERE scope=?', scope)?.ceiling !== undefined,
+        'Set a daily token limit before selecting this provider.', 409)
     if (s.model === b.model) return {}
     const model = word(b.model, 160)
     if (actor === scope) run('UPDATE people SET model=? WHERE id=?', model, actor)

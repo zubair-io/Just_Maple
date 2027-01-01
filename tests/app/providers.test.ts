@@ -45,6 +45,10 @@ test('owned connection is sealed, scoped and idempotent across model changes', a
     expect(JSON.stringify(snapshot({ id: owner, active: 1 }))).not.toContain(secret)
     expect(readFileSync(dir + '/app.sqlite').includes(Buffer.from(secret))).toBe(false)
     expect(await models(space, editor)).toEqual(['test-model'])
+    expect(() => command(owner, { key: id(), scope: space, action: 'model', model: 'test-model' })).toThrow(
+      'daily token limit',
+    )
+    command(owner, { key: id(), scope: space, action: 'allowance', limit: 100000 })
     command(owner, { key: id(), scope: space, action: 'model', model: 'test-model' })
     const drop = { key: id(), scope: space }
     expect(() => disconnect(editor, space, drop, () => invalidate(space))).toThrow()
