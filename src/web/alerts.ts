@@ -17,7 +17,7 @@ export function alertsFor(spaces: any[], actor: string, choices: { key: string }
       unique.set(id, { id, scope: s.id, label, page, expires, created })
     }
     const r = s.recovery
-    if (r?.id && (s.role === 'owner' || (r.editor === actor && r.canClaim)))
+    if (r?.id && (s.role === 'owner' || (s.role === 'editor' && r.editor === actor)))
       add('recover-' + r.id, 'Owner access lost', 'people', r.expires)
     if (s.archived) continue
     if (s.id === actor) {
