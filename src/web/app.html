@@ -274,14 +274,14 @@
             }
           }
           @case('notes'){
-            <p class="sub">{{personal?'Only you':'Visible to everyone here'}}</p>
+            <p class="sub">{{personal?'Only you':'Search is private. Decisions are shared with this Space.'}}</p>
             <form class="recall" (ngSubmit)="lookup()">
               <label>Search this Space<input class="field" name="query" maxlength="200" [(ngModel)]="query"></label>
               <button class="pill" [disabled]="!query.trim()">Search</button>
             </form>
             @if(memoryState.results;as rows){
               @for(r of rows; track $index){
-                <p class="sub">{{memoryState.history?r.name+' · '+date(r.at):r.kind}} · v{{r.version}}</p>
+                <p class="sub">{{memoryState.history?r.name+' · '+date(r.at):r.kind}} · v{{r.version}}@if(!memoryState.history && r.recorded){ · {{date(r.recorded)}}}</p>
                 <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{r.body||r.text}}</p>
               }@empty{<p>No matches</p>}
               <button class="pill" (click)="memoryState.results=null">Dismiss</button>
