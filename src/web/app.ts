@@ -1,3 +1,4 @@
+import {Spending} from './spending'
 import { Changes } from './changes'
 import { DatePipe } from '@angular/common'
 import { Verdict } from './verdict'
@@ -12,7 +13,7 @@ import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/
 
 @Component({
   selector: 'jm-app',
-  imports: [Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
+  imports: [Spending, Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
   templateUrl: './app.html',
   host: {
     '[class.one]': 'width<700',

@@ -17,6 +17,9 @@ const fields = {
   messages: 'id scope',
   calls: 'attempt job generation actor payer model kind started period ceiling actual finished slot cleared',
   allowances: 'scope ceiling',
+  tariffs: 'scope version model owner inputRate outputRate fixed cap',
+  charges: 'attempt scope period version maximum',
+  settlements: 'attempt version kind amount delta at actor',
 }
 type Table = keyof typeof fields
 

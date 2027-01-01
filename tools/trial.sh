@@ -13,6 +13,7 @@ cleanup() {
   kill "$server" 2>/dev/null || true
 }
 runtime=(bun)
+if [[ ${JM_SPENDING:-} == 1 ]]; then runtime+=(--preload ./tests/spending-provider.ts); fi
 if [[ ${JM_SWITCH:-} == 1 ]]; then runtime+=(--preload ./tests/switch-provider.ts); fi
 "${runtime[@]}" src/server/main.ts >"$JM_DATA/api.log" 2>&1 &
 server=$!

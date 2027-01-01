@@ -22,6 +22,9 @@ const worker = await Worker.create({
   taskQueue: queue,
   workflowsPath: fileURLToPath(new URL('workflows.cjs', import.meta.url)),
   activities: {
+    async estimate(attempt) {
+      await internal('estimate', { attempt })
+    },
     async perform(id, generation) {
       const ctx = Context.current()
       const beat = setInterval(() => ctx.heartbeat(), 10000)
@@ -39,7 +42,19 @@ async function dispatch() {
   let announced = false
   while (!done) {
     try {
-      const item = await internal('next')
+      const { job: item, estimate } = await internal('dispatch')
+      if (estimate) {
+        try {
+          await client.workflow.start('settleEstimate', {
+            taskQueue: queue,
+            workflowId: queue + '-estimate-' + estimate,
+            workflowIdReusePolicy: 'ALLOW_DUPLICATE_FAILED_ONLY',
+            args: [estimate],
+          })
+        } catch (e) {
+          if (!(e instanceof WorkflowExecutionAlreadyStartedError)) console.warn('Estimate delayed')
+        }
+      }
       if (!announced && process.env.JM_START_ID && worker.getState() === 'RUNNING') {
         writeFileSync(dir + '/worker.ready', process.env.JM_START_ID, { mode: 0o600 })
         announced = true

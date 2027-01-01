@@ -1,3 +1,4 @@
+import { dueEstimate, estimate } from './spending'
 // Acquire before importing the store, migrating data or publishing the worker endpoint.
 import './host-lease'
 import { SpaceChoice } from './space-choice'
@@ -35,7 +36,12 @@ async function handle(req: Request) {
   if (path.startsWith('/internal/')) {
     requireThat(req.headers.get('Authorization') === 'Bearer ' + worker.token && req.method === 'POST')
     if (path === '/internal/next') return json(next())
+    if (path === '/internal/dispatch') return json({ job: next(), estimate: dueEstimate() })
     const b: any = await req.json()
+    if (path === '/internal/estimate') {
+      estimate(word(b.attempt))
+      return json({})
+    }
     if (path === '/internal/closed') {
       blockClosed(b.id, b.generation)
       return json({})

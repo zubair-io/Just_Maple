@@ -1,3 +1,4 @@
+import { hold, receipt } from './spending'
 import { all, db, one, run, requireThat } from './store'
 
 // One physical Ollama endpoint across all bindings. An uncertain call can still
@@ -12,18 +13,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS singleSlot ON calls((1)) WHERE slot IS NOT NUL
 CREATE INDEX IF NOT EXISTS periodUsage ON calls(payer,period);
 CREATE INDEX IF NOT EXISTS byGrant ON calls(kind,actor,payer);
 `)
-const period = () => new Date().toISOString().slice(0, 10)
-export function balance(scope: string) {
+const period = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
+export function balance(scope: string, now = Date.now()) {
   const totals = one(
     `SELECT
  COALESCE(SUM(actual),0) actual,
  COALESCE(SUM(CASE WHEN actual IS NULL AND (finished IS NULL OR finished>?) THEN ceiling END),0) reserved,
  COALESCE(SUM(CASE WHEN actual IS NULL AND finished<=? THEN ceiling END),0) estimated
  FROM calls WHERE payer=? AND period=?`,
-    Date.now() - 900000,
-    Date.now() - 900000,
+    now - 900000,
+    now - 900000,
     scope,
-    period(),
+    period(now),
   )
   return { ...totals, limit: one('SELECT ceiling FROM allowances WHERE scope=?', scope)?.ceiling ?? null }
 }
@@ -40,7 +41,8 @@ export function slot() {
 export function reserve(j: any, attempt: string, payload: string) {
   const ceiling = Buffer.byteLength(payload) + 512 + 4096
   db.transaction(() => {
-    const b = balance(j.source)
+    const now = Date.now()
+    const b = balance(j.source, now)
     requireThat(
       b.limit === null || b.actual + b.estimated + b.reserved + ceiling <= b.limit,
       'Daily token allowance too low. This call requires a reservation of ' +
@@ -59,6 +61,7 @@ export function reserve(j: any, attempt: string, payload: string) {
       'Slot unavailable',
       409,
     )
+    hold(j.source, j.model, attempt, period(now), ceiling - 4096, 4096)
     run(
       `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot)
      VALUES(?,?,?,?,?,?,?,?,?,?,'busy')`,
@@ -69,8 +72,8 @@ export function reserve(j: any, attempt: string, payload: string) {
       j.source,
       j.model,
       j.kind,
-      Date.now(),
-      period(),
+      now,
+      period(now),
       ceiling,
     )
   }).immediate()
@@ -82,14 +85,17 @@ export function finish(attempt: string, received: boolean, usage?: any) {
     [input, output].every((n) => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(input + output)
       ? input + output
       : null
-  run(
-    `UPDATE calls SET actual=?,finished=COALESCE(finished,?),slot=CASE WHEN cleared IS NULL THEN ? ELSE NULL END
+  db.transaction(() => {
+    const changed = run(
+      `UPDATE calls SET actual=?,finished=COALESCE(finished,?),slot=CASE WHEN cleared IS NULL THEN ? ELSE NULL END
    WHERE attempt=? AND actual IS NULL`,
-    actual,
-    Date.now(),
-    received ? null : 'unknown',
-    attempt,
-  )
+      actual,
+      Date.now(),
+      received ? null : 'unknown',
+      attempt,
+    ).changes
+    if (changed && actual !== null) receipt(attempt, input, output)
+  }).immediate()
 }
 export function clearIdle(attempt: string) {
   requireThat(

@@ -182,7 +182,7 @@
           }
           @case('models'){
             <p>Local Ollama · {{here.model||'No model connected'}}</p>
-            <p class="sub">Messages and authorized documents are processed on the host Mac. Local price unavailable.</p>
+            <p class="sub">Messages and authorized documents are processed on the host Mac. Costs depend on the owner’s rates.</p>
             @if(here.role==='owner'){
               @if(here.budget;as budget){
                 <section class="allowance">
@@ -195,6 +195,11 @@
                     <button class="pill" [disabled]="allowance===null||allowance<0">Set limit</button>
                   </form>
                   <p class="sub">Zero pauses new model calls. Each request reserves input space and up to 4,096 output tokens. Missing receipts count as estimates after 15 minutes.</p>
+                  @if(here.model){
+                    @for(binding of [here.id+':'+here.model+':'+(budget.spending?.version??0)];track binding){
+                      <jm-spending [model]="here.model" [budget]="budget.spending" (save)="act($event.action,$event.args)" />
+                    }
+                  }
                 </section>
               }
               @for(m of models;track m){<button class="row" (click)="act('model',{model:m})"><tr-icon name="chip"/><span>{{m}}</span>@if(m===here.model){<tr-icon name="done"/>}</button>}
