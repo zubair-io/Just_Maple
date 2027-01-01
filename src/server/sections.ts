@@ -48,12 +48,17 @@ function sections(doc: Document, limit: number) {
 export function planReview(j: any, docs: Document[]) {
   const remaining = 23000 - Buffer.byteLength(JSON.stringify(j.prompt))
   requireThat(remaining >= 2048, 'Shorten the review instruction. No text was omitted.', 409)
-  const parts = docs.flatMap((doc) => sections(doc, Math.min(5000, remaining - 1024)))
+  // Yield sooner on a shared endpoint. A stored checkpoint pins its original
+  // partition, including reviews begun with the earlier 5000-byte limit.
+  const partition = (limit: number) => docs.flatMap((doc) => sections(doc, Math.min(limit, remaining - 1024)))
+  const fingerprint = (parts: Part[]) => hash(JSON.stringify([j.actor, j.source, j.prompt, parts]))
+  let parts = partition(1700)
   const previous = all('SELECT * FROM review_parts WHERE job=? ORDER BY ordinal', j.id)
+  if (previous.length && previous[0].manifest !== fingerprint(parts)) parts = partition(5000)
   requireThat(previous.length < parts.length, 'Review checkpoint is unavailable', 409)
   const part = parts[previous.length]
 
-  const manifest = hash(JSON.stringify([j.actor, j.source, j.prompt, parts]))
+  const manifest = fingerprint(parts)
   requireThat(
     previous.every((r, i) => r.ordinal === i && r.manifest === manifest),
     'Review inputs changed. Request a new review.',

@@ -112,6 +112,7 @@ async function journey() {
   await click(a, 'Confirm Alex')
   await see(b, 'Alex’s Space')
   console.log('Second passkey authenticated and Editor admitted')
+  if (process.env.JM_LOAD) return (await import('./load.mjs')).trial([a, b], model)
   if (process.env.JM_LOSS === '1')
     return (await import('./succession.mjs')).trial({ a, b, nav, click, see, field, option, shot, authenticators })
   if (process.env.JM_PURGE === '1')

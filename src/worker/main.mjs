@@ -28,6 +28,20 @@ try {
     'Workflow upgrade check failed. Check Temporal visibility and drain with the previous compatible worker.',
   )
 }
+// Retain the idle poll for newly queued requests, but release it promptly
+// after an activity. The server still decides which job gets the slot.
+let wake
+function untilDispatch() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resume, 700)
+    function resume() {
+      clearTimeout(timer)
+      wake = undefined
+      resolve()
+    }
+    wake = resume
+  })
+}
 const worker = await Worker.create({
   connection: await NativeConnection.connect({ address }),
   taskQueue: queue,
@@ -44,6 +58,7 @@ const worker = await Worker.create({
         if (result.defer) return 'wait'
       } finally {
         clearInterval(beat)
+        wake?.()
       }
     },
   },
@@ -71,7 +86,7 @@ async function dispatch() {
         announced = true
       }
       if (!item) {
-        await delay(700)
+        await untilDispatch()
         continue
       }
       const workflowId = queue + '-' + item.id + '-' + item.generation
@@ -90,7 +105,7 @@ async function dispatch() {
     } catch {
       await delay(2000)
     }
-    await delay(700)
+    await untilDispatch()
   }
 }
 dispatch()
