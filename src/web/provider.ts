@@ -32,10 +32,14 @@ import { api } from './delivery'
     @if (configured()) {
       <p>Connected to {{ endpoint() }}</p>
       <button class="pill" type="button" [disabled]="busy" (click)="remove()">Disconnect</button>
+      <button class="pill" type="button" [disabled]="busy" (click)="editing = !editing">
+        {{ editing ? 'Cancel change' : 'Change connection' }}
+      </button>
     } @else {
       <p>Local Ollama is available on this host.</p>
     }
-    <form (ngSubmit)="connect()">
+    @if (!configured() || editing) {
+      <form (ngSubmit)="connect()">
       <label
         >OpenAI-compatible base URL<input
           class="field"
@@ -58,13 +62,14 @@ import { api } from './delivery'
       <button class="pill" [disabled]="busy || !address || !credential">
         {{ busy ? 'Testing…' : 'Test and connect' }}
       </button>
-    </form>
+      </form>
+      <p class="sub">
+        Changing the connection clears the selected model. Choose one below after connecting.
+      </p>
+    }
     @if (error) {
       <p role="alert">{{ error }}</p>
     }
-    <p class="sub">
-      The selected model is cleared when this connection changes. Choose one below after connecting.
-    </p>
   `,
 })
 export class Provider {
@@ -76,6 +81,7 @@ export class Provider {
   credential = ''
   busy = false
   error = ''
+  editing = false
   async connect() {
     this.busy = true
     this.error = ''
@@ -87,6 +93,7 @@ export class Provider {
         credential: this.credential,
       })
       this.credential = ''
+      this.editing = false
       this.changed.emit(result.models)
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Connection failed'
@@ -101,6 +108,7 @@ export class Provider {
       await api('provider/disconnect', { key: crypto.randomUUID(), scope: this.scope() })
       this.credential = ''
       this.address = ''
+      this.editing = false
       this.changed.emit(await api('catalog', { scope: this.scope() }))
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Connection failed'
