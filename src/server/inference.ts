@@ -1,4 +1,4 @@
-import { transport } from './providers'
+import { anthropicCompatible, providerHeaders, transport } from './providers'
 import { expireReviews } from './review-decisions'
 import { planReview, publishAttempt } from './sections'
 import { pick, reserve, finish } from './scheduler'
@@ -118,10 +118,11 @@ export async function execute(key: string, generation: number) {
         : j.source === j.actor && !ref
           ? ' Answer briefly in plain text. Use your general knowledge for ordinary factual questions and reasoning. For personal facts, decisions, live information or work status rely only on supplied evidence and admit missing information.'
           : ' Answer briefly in plain text. Use only the provided information.')
+    const provider = transport(j.source)
+    const anthropic = anthropicCompatible(provider.endpoint)
     const payload = JSON.stringify({
       model: j.model,
-      temperature: 0,
-      reasoning_effort: 'low',
+      ...(!anthropic ? { temperature: 0, reasoning_effort: 'low' } : {}),
       max_tokens: 4096,
       messages: [
         { role: 'system', content: system },
@@ -130,7 +131,7 @@ export async function execute(key: string, generation: number) {
       // Ollama's JSON grammar path has failed after many short review calls.
       // Sectioned reviews validate exact quotes before saving and retry an
       // invalid reply once, so use the ordinary completion path for them.
-      ...(review && (!plan || plan.parts.length === 1) ? { response_format: { type: 'json_object' } } : {}),
+      ...(review && !anthropic && (!plan || plan.parts.length === 1) ? { response_format: { type: 'json_object' } } : {}),
     })
     if (plan && plan.parts.length > 1)
       run(
@@ -141,7 +142,6 @@ export async function execute(key: string, generation: number) {
       )
     reserve(j, attempt, payload)
     started = Date.now()
-    const provider = transport(j.source)
     phase = 'calling the model'
     const r = await fetch(provider.endpoint + '/chat/completions', {
       method: 'POST',
@@ -149,6 +149,7 @@ export async function execute(key: string, generation: number) {
         'Content-Type': 'application/json',
         Connection: 'close',
         ...(provider.authorization ? { Authorization: provider.authorization } : {}),
+        ...providerHeaders(provider.endpoint),
       },
       redirect: 'error',
       body: payload,
