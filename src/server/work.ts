@@ -1,3 +1,4 @@
+import { requestNarrowing } from './narrow'
 import { pendingDeadline } from './review-decisions'
 import { readNow } from './reads'
 import { listChanges, changeQuestion } from './changes'
@@ -56,6 +57,10 @@ export function ask(actor: string, b: any) {
       one('SELECT 1 FROM former_members WHERE space=? AND person=?', b.reader, actor))
   )
     requireThat(access(actor, b.reader).epoch === b.readerEpoch, 'Reader permissions changed.', 409)
+  if (personal && !b.reply) {
+    const proposal = requestNarrowing(actor, text, b.reader)
+    if (proposal) return proposal
+  }
   const plan = parseRequest(text)
   const clarify = (
     message = 'Which part should I work on? Please name one source Space and give the instruction directly.',

@@ -138,3 +138,56 @@ test('correction fences stale approval, preserves the chosen subset on renewal a
   expect(() => send('correct', { ...data, generation: 3, target: null })).toThrow()
   expect(current().target).toBeNull()
 })
+
+test('a chat correction offers matching reviews once, never starts a new job and rejects a stale choice', () => {
+  const { actor, source, send } = fixture()
+  const keep = send('save', { title: 'Schedule', base: 0, body: 'Tuesday' }, source).id
+  const oneJob = send('ask', { text: 'Review Brief and copy findings to Plan' }).job
+  const twoJob = send('ask', { text: 'Review Brief' }).job
+  const request = { text: 'Actually, only review the second document.', key: id() }
+  const { message } = send('ask', request)
+  expect(send('ask', request).message).toBe(message)
+  const view = () => snapshot({ id: actor, active: 1 }).sections![0]
+  const turn = () => view().messages.find((m: any) => m.id === message)
+  expect(view().jobs).toHaveLength(3)
+  expect(turn().corrections.map((c: any) => c.id)).toEqual([twoJob, oneJob])
+  const data = { message, id: oneJob, generation: 1, key: id() }
+  expect(() => send('narrow', { ...data, generation: 2 })).toThrow()
+  send('narrow', data)
+  send('narrow', data)
+  expect(() => send('narrow', { message, id: twoJob, generation: 1 })).toThrow()
+  expect(turn().corrections).toBeUndefined()
+  expect(view().jobs.find((j: any) => j.id === oneJob).reviewScope.docs).toEqual([{ id: keep, head: 1 }])
+  expect(view().jobs.find((j: any) => j.id === twoJob).generation).toBe(1)
+})
+
+test('private proposals can be dismissed and never follow a changed review or another actor', () => {
+  const { actor, source, send, doc } = fixture()
+  send('save', { title: 'Appendix', base: 0, body: 'Later' }, source)
+  const job = send('ask', { text: 'Review Brief' }).job
+  const request = () => send('ask', { text: 'Just check the last file' }).message
+  const message = request()
+  const choice = { message, id: job, generation: 1 }
+  const stranger = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', stranger, 'Other')
+  expect(() => command(stranger, { action: 'narrow', scope: stranger, key: id(), ...choice })).toThrow()
+  send('narrow', { message, id: null })
+  expect(() => send('narrow', choice)).toThrow()
+  const waiting = request()
+  send('correct', { id: job, generation: 1, target: null, docs: [doc] })
+  expect(() => send('narrow', { ...choice, message: waiting })).toThrow()
+  const turns = snapshot({ id: actor, active: 1 }).sections![0].messages
+  expect(turns.find((m: any) => m.id === waiting).corrections).toBeUndefined()
+  expect(turns.find((m: any) => m.id === message).answer).toContain('Kept')
+  expect(one('SELECT generation FROM jobs WHERE id=?', job).generation).toBe(2)
+})
+
+test('a pending choice and its queued review stay reachable after 100 other turns', () => {
+  const { actor, source, send } = fixture()
+  send('save', { title: 'Second', body: 'Appendix', base: 0 }, source)
+  const job = send('ask', { text: 'Review Brief' }).job
+  const { message } = send('ask', { text: 'Actually only review the first document' })
+  for (let i = 0; i < 101; i++) send('ask', { text: 'What does this mean?' })
+  const view = snapshot({ id: actor, active: 1 }).sections![0]
+  expect(view.messages.find((m: any) => m.id === message)?.corrections[0].id).toBe(job)
+})

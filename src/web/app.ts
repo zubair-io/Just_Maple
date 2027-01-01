@@ -1,4 +1,4 @@
-import { CorrectReview } from './correct-review'
+import { CorrectReview, NarrowReview } from './correct-review'
 import { Alerts } from './notifications'
 import { Purge } from './purge'
 import { Why } from './why'
@@ -22,6 +22,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
   imports: [
     Alerts,
     CorrectReview,
+    NarrowReview,
     Purge,
     NgTemplateOutlet,
     Why,
@@ -505,12 +506,11 @@ class JustMaple extends DocumentEditor {
         ...args,
       })
       await this.refresh()
+      if (action === 'narrow' && args.id && this.personal) focusTarget('job-' + args.id)
       after?.(r)
     })
   }
-  create() {
-    this.act('create', { name: this.name, icon: this.icon }, (r) => this.go('chat', r.id))
-  }
+  create() { this.act('create', { name: this.name, icon: this.icon }, (r) => this.go('chat', r.id)) }
   send(text: string) {
     if (this.offline || this.here.archived) return
     const key = this.draftKey
