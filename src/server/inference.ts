@@ -47,7 +47,7 @@ export async function execute(key: string, generation: number) {
     const history = all(
       `SELECT m.text,COALESCE(CASE WHEN w.state='ready' THEN w.detail END,m.answer) answer
       FROM messages m LEFT JOIN jobs w ON m.job=w.id
-      WHERE m.scope=? AND m.protected IS NULL AND (m.job IS NULL OR m.job<>?)
+      WHERE m.scope=? AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id) AND m.protected IS NULL AND (m.job IS NULL OR m.job<>?)
       AND m.rowid<(SELECT rowid FROM messages WHERE job=?) ORDER BY m.rowid DESC LIMIT 8`,
       j.source,
       key,

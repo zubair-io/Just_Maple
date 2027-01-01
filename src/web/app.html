@@ -152,7 +152,7 @@
                     }
                     @if(j.findings){
                       @for(f of j.findings;track f.anchor){
-                        <label class="pick">@if(j.state==='waiting'&&j.actor===me.id){<input type="checkbox" [(ngModel)]="selected[j.id+f.anchor]">}
+                        <label class="pick">@if(j.state==='waiting'&&j.actor===me.id){<input type="checkbox" [(ngModel)]="selected[j.id+':'+j.generation+':'+f.anchor]">}
                           <span>{{f.item}}<small>“{{f.quote}}” · revision {{f.revision}}</small></span>
                         </label>
                       }
@@ -175,11 +175,13 @@
           }
         }
         @if(page==='chat'){
+          @for(audienceKey of [draftKey];track audienceKey){
           <tr-composer [audience]="audience" [privateMode]="personal||here.role==='viewer'" [disabled]="offline||here.archived"
             [draft]="drafts[draftKey]||''" (draftChange)="drafts[draftKey]=$event" [hint]="personal?'Ask, or type @ for a space':'Message '+here.name" (send)="send($event)">
             @if(!personal&&here.role!=='viewer'){<button type="button" (click)="privately()">Ask privately</button>}
             @if(reply){<button type="button" (click)="reply=null">Cancel</button>}
           </tr-composer>
+          }
         }
       </tr-panel>
     }

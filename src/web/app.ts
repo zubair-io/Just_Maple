@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
 
+class Rejected extends Error {}
 async function api(path: string, body: unknown = {}) {
   const res = await fetch('/' + path, {
     method: 'POST',
@@ -11,7 +12,7 @@ async function api(path: string, body: unknown = {}) {
     body: JSON.stringify(body),
   })
   const result = await res.json()
-  if (!res.ok) throw Error(result.error || 'Request failed')
+  if (!res.ok) throw new Rejected(result.error || 'Request failed')
   return result
 }
 @Component({
@@ -137,7 +138,36 @@ class JustMaple {
       .map(([id, label, icon]) => ({ id, label, icon, current: this.page === id }))
   }
   get draftKey() {
-    return this.reply?.id || this.here?.id
+    const reader = this.reply?.id || (this.here?.role === 'viewer' ? this.here.id : '')
+    return reader ? 'private:' + reader + ':' + (this.reply?.job || '') : this.here?.id
+  }
+  sending = new Set<string>()
+  get pendingPrefix() {
+    return 'jm:outbox:' + this.me?.id + ':'
+  }
+  async deliver(key: string) {
+    const raw = sessionStorage.getItem(key)
+    if (!raw || this.sending.has(key) || !key.startsWith(this.pendingPrefix)) return
+    this.sending.add(key)
+    try {
+      const request = JSON.parse(raw)
+      if (request.person !== this.me.id) return
+      await api('command', request)
+      sessionStorage.removeItem(key)
+      await this.refresh()
+    } catch (e: any) {
+      if (e instanceof Rejected) {
+        sessionStorage.removeItem(key)
+        const failed = JSON.parse(raw)
+        this.problem = e.message
+        if (this.spaces.some((s) => s.id === failed.scope) && !this.drafts[failed.draftKey]) {
+          this.drafts[failed.draftKey] = failed.text
+        }
+      } else this.offline = true
+    } finally {
+      this.sending.delete(key)
+      this.cd.markForCheck()
+    }
   }
   constructor() {
     if (this.invite) history.replaceState(null, '', '/')
@@ -171,7 +201,20 @@ class JustMaple {
       if (n !== this.seq) return
       this.offline = false
       const old = this.here
+      if (this.me && this.me.id !== state.person?.id) {
+        this.drafts = {}
+        this.doc = null
+        this.link = ''
+        this.note = ''
+        this.reply = null
+        this.active = ''
+        this.page = 'home'
+      }
       this.state = state
+      if (!this.me || state.pending) return
+      for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(this.pendingPrefix))) {
+        void this.deliver(key)
+      }
       if (old && (!this.spaces.some((s) => s.id === old.id) || this.here?.role !== old.role)) {
         this.go('home')
         delete this.drafts[old.id]
@@ -211,6 +254,8 @@ class JustMaple {
   }
   async logout() {
     await api('auth/signout')
+    for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(this.pendingPrefix)))
+      sessionStorage.removeItem(key)
     location.reload()
   }
   go(page: string, scope = this.here?.id) {
@@ -218,6 +263,8 @@ class JustMaple {
     this.page = page
     this.doc = null
     this.reply = null
+    this.note = ''
+    this.role = 'viewer'
     this.link = ''
     this.query = ''
     this.name = ''
@@ -246,11 +293,32 @@ class JustMaple {
     const key = this.draftKey
     const scope = this.here.role === 'viewer' ? this.me.id : this.here.id
     const reader = this.here.role === 'viewer' ? this.here.id : this.reply?.id
-    this.act('ask', { text, scope, reader, reply: this.reply?.job }, () => {
-      if (this.drafts[key] === text) this.drafts[key] = ''
-      this.go('chat', scope)
-      setTimeout(() => document.querySelector('.thread')?.lastElementChild?.scrollIntoView(), 60)
-    })
+    const id = crypto.randomUUID()
+    const request = {
+      key: id,
+      person: this.me.id,
+      scope,
+      action: 'ask',
+      reader,
+      reply: this.reply?.job,
+      text,
+      draftKey: key,
+      epoch: this.here.epoch,
+      readerEpoch: reader ? this.spaces.find((s) => s.id === reader)?.epoch : undefined,
+    }
+    const queueKey = this.pendingPrefix + id
+    try {
+      sessionStorage.setItem(queueKey, JSON.stringify(request))
+    } catch {
+      this.problem = 'Cannot queue this message. Check available browser storage.'
+      return
+    }
+    this.drafts[key] = ''
+    if (this.page === 'home' || this.here.role === 'viewer') this.go('chat', scope)
+    this.reply = null
+    void this.deliver(queueKey).then(() =>
+      setTimeout(() => document.querySelector('.thread')?.lastElementChild?.scrollIntoView(), 60),
+    )
   }
   privately(source = this.here.id, job?: string) {
     this.go('chat', this.me.id)
@@ -269,8 +337,10 @@ class JustMaple {
     return this.here.jobs.find((j: any) => j.id === key)
   }
   share(j: any) {
-    const anchors = j.findings.filter((f: any) => this.selected[j.id + f.anchor]).map((f: any) => f.anchor)
-    this.act('share', { id: j.id, anchors })
+    const anchors = j.findings
+      .filter((f: any) => this.selected[j.id + ':' + j.generation + ':' + f.anchor])
+      .map((f: any) => f.anchor)
+    this.act('share', { id: j.id, generation: j.generation, anchors })
   }
   inviteSomeone() {
     this.act('invite', { role: this.role }, (r) => (this.link = r.url))
