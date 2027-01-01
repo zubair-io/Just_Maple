@@ -66,6 +66,29 @@ def run(root):
         wait(lambda: (root / "snapshot").exists())
         backup(live, first)
         (root / "snapshot.ready").touch()
+        if env.get("JM_PURGE") == "1":
+            wait(lambda: (root / "erased").exists())
+            stop()
+            seal(live, journal, anchor)
+            with closing(source(first / "app.sqlite.snapshot")) as before:
+                check(before.execute("SELECT 1 FROM messages WHERE text LIKE '%Violet721%'").fetchone(),
+                      "Missing message in original backup")
+                check(before.execute("SELECT 1 FROM revisions WHERE body='Original heading'").fetchone(),
+                      "Missing revision in original backup")
+            home = root / "purge-home"
+            report = stage(first, first, journal, anchor, home)
+            check(report["post_snapshot_events"]["erasures.insert"] >= 2, "No tombstones")
+            for folder in [live, home]:
+                with closing(source(folder / "app.sqlite")) as db:
+                    for statement in db.iterdump():
+                        check("Violet721" not in statement and "Original heading" not in statement,
+                              "Removed body survived in " + folder.name)
+            print("Live and restored SQL rows exclude both markers")
+            activate(home, journal, anchor, env["JM_ORIGIN"])
+            start(home)
+            (root / "erased.ready").touch()
+            check(trial.wait(timeout=210) == 0, "Browser removal check failed")
+            return
         wait(lambda: (root / "pause-worker").exists())
         stop()
         # Save a real chat request with no opportunity to start its workflow.

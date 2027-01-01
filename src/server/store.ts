@@ -130,7 +130,7 @@ export function append(
 }
 export function documentHeads(scope: string) {
   return all(
-    'SELECT d.*,r.body,r.actor FROM documents d JOIN revisions r ON r.doc=d.id AND r.version=d.head WHERE space=? ORDER BY d.rowid',
+    'SELECT d.*,r.body,r.actor FROM documents d JOIN revisions r ON r.doc=d.id AND r.version=d.head WHERE space=? AND r.body IS NOT NULL ORDER BY d.rowid',
     scope,
   )
 }

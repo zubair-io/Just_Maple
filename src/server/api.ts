@@ -1,3 +1,4 @@
+import './erasure'
 import { viewerLimit, viewerReads, setViewerLimit } from './viewer'
 import { recoveryFor, pendingLoss } from './succession'
 import { approve, adjust, spending } from './spending'
@@ -57,7 +58,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       editors: editing.get(d.id) || [],
     }))
     const messages = all(
-      `SELECT m.*,p.name,EXISTS(SELECT 1 FROM transfer_messages WHERE message=m.id) AS transferred,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
+      `SELECT m.*,m.text IS NULL removed,p.name,EXISTS(SELECT 1 FROM transfer_messages WHERE message=m.id) AS transferred,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
       s.id,
     )
       .reverse()
@@ -230,7 +231,12 @@ function change(actor: string, b: any) {
       )
       suppress(b.id)
       invalidate(scope)
-    } else run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, null, body)
+    } else {
+      const note = id()
+      run('INSERT INTO notes VALUES(?,?,?,?,?,1)', note, scope, actor, null, body)
+      run('INSERT INTO note_commands VALUES(?,?,?)', actor, b.key, note)
+    }
+    if (b.id) run('INSERT INTO note_commands VALUES(?,?,?)', actor, b.key, b.id)
     return {}
   }
   if (b.action === 'forget') {

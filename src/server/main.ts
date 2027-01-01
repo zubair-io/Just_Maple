@@ -4,6 +4,7 @@ import { dueEstimate, estimate } from './spending'
 import { events, stateFor, closeStreams } from './live'
 import { SpaceChoice } from './space-choice'
 import { presence } from './presence'
+import { purge } from './purge'
 import { transfer } from './ownership'
 import { invalidate } from './api'
 import { explainTransfer } from './transfer-proof'
@@ -121,6 +122,7 @@ async function handle(req: Request) {
     )
     return json({ key: draftKey(me) })
   }
+  if (path === '/purge/preview' || path.endsWith('/purge')) return json(await purge(path, b, me))
   if (path.startsWith('/transfer/')) return json(await transfer(path.slice(10), b, me, invalidate))
   if (path === '/catalog') return json(await catalog())
   if (path === '/doc') return json(revision(me.id, b.id, b.version))

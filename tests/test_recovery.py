@@ -84,6 +84,13 @@ class Recovery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(self.db, {**self.start, key: "wrong"}, self.head)
 
+    def test_erasure_requires_a_snapshot_capable_of_replaying_it(self):
+        marker = {"kind": "message", "ref": "m", "version": 1, "operation": "op"}
+        with self.assertRaisesRegex(ValueError, "predates safe erasure"):
+            replay(self.db, "erasures.insert", marker)
+        with self.assertRaisesRegex(ValueError, "Unexpected erasure"):
+            replay(self.db, "erasures.delete", marker)
+
     def test_private_reads_survive_replay_once(self):
         self.db.executescript("""
             CREATE TABLE viewer_reads(attempt PRIMARY KEY,scope,person,period);

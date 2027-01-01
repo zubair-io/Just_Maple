@@ -1,3 +1,4 @@
+import { Purge } from './purge'
 import { Why } from './why'
 import { alertsFor } from './alerts'
 import { Live, readState } from './live'
@@ -16,7 +17,7 @@ import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/
 
 @Component({
   selector: 'jm-app',
-  imports: [NgTemplateOutlet, Why, Spending, Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
+  imports: [Purge, NgTemplateOutlet, Why, Spending, Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
   templateUrl: './app.html',
   host: {
     '[class.one]': 'width<700',

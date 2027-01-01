@@ -14,6 +14,7 @@ export function revision(actor: string, doc: string, version?: number) {
     version ?? d.head,
   )
   requireThat(r, 'Revision unavailable')
+  if(r.body===null)return {...d,...r,body:'',removed:true,why:null}
   return { ...d, ...r, why: transferProof(doc, r.version, d.space) }
 }
 
@@ -28,7 +29,7 @@ export function restore(actor: string, b: any) {
     400,
   )
   const selected = revision(actor, doc, b.from)
-  requireThat(selected.space === b.scope)
+  requireThat(selected.space === b.scope && !selected.removed)
   const version = save(actor, b.scope, doc, b.base, selected.title, selected.body, id())
   run('UPDATE revision_info SET restored=? WHERE doc=? AND version=?', b.from, doc, version)
   const head = revision(actor, doc)
