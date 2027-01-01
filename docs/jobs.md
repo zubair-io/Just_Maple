@@ -430,3 +430,30 @@ sqlite3 -readonly "$JM_DATA/app.sqlite" \
 The host stores a time, sequence, HTTP status, allowlisted operation and installation-specific tags for actor, supplied scope and command ID when present. The scope describes the request and may differ from the affected resource. Tags allow correlation within the home. Anyone holding the database could match known IDs using the local key, so protect it and its backups. No request bodies, arbitrary labels, session keys or error text are copied. Retries receive distinct rows with the same command tag.
 
 These diagnostics live outside the client event stream and recovery journal. They are recorded after the rejected transaction rolls back. If recording fails the request remains denied and a generic host error is emitted. Retention is capped at 10,000 entries. The host prunes entries aged 90 days at startup and hourly. Offline copies and backups have separate lifetimes.
+
+### Recover a shared answer when delivery breaks
+
+Run the disposable browser trial with a local model and Temporal as above.
+Choose one JM_CRASH value per run. The launcher only kills its own child
+processes. The fault hook runs in the trial worker only.
+
+| JM_CRASH | Interruption |
+|---|---|
+| api-queued | Kill Bun after reading the committed queue entry and discard the dispatch before starting a workflow. |
+| api-started | Drop the successful Temporal start acknowledgment and kill Bun. Hold execution until the API returns. |
+| worker-before | Kill Node before sending the activity to Bun. |
+| worker-after | Kill Node after Bun responds and before the activity reports completion. |
+
+For the four chat cases, an Editor asks in the shared Space. After recovery the Owner and Editor
+each reload, reopen that Space and see the answer exactly once. The test
+also requires a single request record, a single completed Temporal workflow
+across generations and one metered model call. Allow time for a missed
+heartbeat and redelivery.
+
+For document saves use JM_CRASH=save-before or JM_CRASH=save-after.
+Bun commits the revision synchronously, so the trial kills Bun before the
+Editor command arrives or after it commits, withholding the response.
+The browser test resends the same command twice after restart. Both users
+must see revision 2 and SQLite must contain just one new revision and one
+command receipt. These tests do not simulate disk failure during a write
+or interrupt a model request whose outcome is unknown.
