@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { access, db, dir, event, hash, one, origin, requireThat, run } from './store'
+import { Problem, access, db, dir, event, hash, one, origin, requireThat, run } from './store'
 
 const local = 'http://127.0.0.1:11434/v1'
 export const localAvailable = new URL(origin).hostname === 'localhost'
@@ -72,17 +72,19 @@ export function transport(scope: string) {
     authorization: row ? 'Bearer ' + open(row.credential) : undefined,
   }
 }
-async function catalogAt(target: string, authorization?: string) {
+async function readCatalog(target: string, authorization: string | undefined, signal: AbortSignal) {
   let response: Response
   try {
     response = await fetch(target + '/models', {
       headers: authorization ? { Authorization: authorization } : {},
       redirect: 'error',
-      signal: AbortSignal.timeout(5000),
+      signal,
     })
   } catch {
-    throw new Error('Provider catalog unavailable')
+    throw new Problem('Could not reach the model provider. Check its URL and try again.', 503)
   }
+  requireThat(response.status !== 401 && response.status !== 403, 'Provider rejected the API key', 401)
+  requireThat(response.status !== 404, 'This endpoint does not provide a model list', 503)
   requireThat(response.ok, 'Provider catalog unavailable', 503)
   const reader = response.body?.getReader()
   requireThat(reader, 'Invalid provider catalog', 503)
@@ -97,8 +99,8 @@ async function catalogAt(target: string, authorization?: string) {
       parts.push(value)
     }
   } catch {
-    await reader.cancel().catch(() => {})
-    throw new Error('Provider catalog unavailable')
+    void reader.cancel().catch(() => {})
+    throw new Problem('Provider model list could not be read', 503)
   }
   let data: any
   try {
@@ -110,6 +112,24 @@ async function catalogAt(target: string, authorization?: string) {
   return data.data
     .map((entry: any) => entry.id)
     .filter((id: any) => typeof id === 'string' && id.length <= 160)
+}
+async function catalogAt(target: string, authorization?: string) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      readCatalog(target, authorization, controller.signal),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort()
+          reject(new Problem('Model provider took too long to respond. Try again.', 504))
+        }, 8000)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+    controller.abort()
+  }
 }
 export async function models(scope: string, actor: string) {
   access(actor, scope)

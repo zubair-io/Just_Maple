@@ -26,15 +26,26 @@ export function selectSpace(item: PendingChoice, index: number) {
   sessionStorage.setItem(item.key, JSON.stringify(request))
 }
 
-export async function api(path: string, body: unknown = {}) {
-  const res = await fetch('/' + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  const result = await res.json()
-  if (!res.ok) throw new Rejected(result.error || 'Request failed', result.choice, res.status)
-  return result
+export async function api(path: string, body: unknown = {}, timeoutMs?: number) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    if (timeoutMs) timer = setTimeout(() => controller.abort(), timeoutMs)
+    const res = await fetch('/' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    const result = await res.json()
+    if (!res.ok) throw new Rejected(result.error || 'Request failed', result.choice, res.status)
+    return result
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('The request timed out. Check the connection and try again.')
+    throw error
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 const sending = new Set<string>()
