@@ -208,6 +208,11 @@
         [detail]="page==='chat'?audience:here.name">
         <div tools><button aria-label="Space options" (click)="go('options')"><tr-icon name="all"/></button></div>
         @switch(page){
+          @case('setup'){
+            <jm-model-onboarding [scope]="me.id" [endpoint]="here.connection?.endpoint||''"
+              [configured]="!!here.connection?.configured" [localAvailable]="!!here.connection?.localAvailable"
+              [limit]="here.budget?.limit??null" (finished)="refresh(true);go('home')" />
+          }
           @case('options'){
             <tr-line [stops]="menu" [compact]="true" label="Space options" (choose)="go($event)"/>
             <button class="row" (click)="go('all')">All spaces</button>

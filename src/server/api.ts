@@ -37,7 +37,8 @@ const publicPeople = (space: string) =>
 export function snapshot(me: any, selected?: Set<string>) {
   reconcile()
   const actor = me.id
-  const person = { id: actor, name: me.name, model: me.model }
+  const person = { id: actor, name: me.name, model: me.model,
+    modelSetupPending: !one('SELECT 1 FROM model_onboarding WHERE person=?', actor) }
   if (!me.active) return { person, pending: true }
   const list = spaces(actor)
   const allowed = [actor, ...list.map((s) => s.id)]
@@ -304,6 +305,11 @@ function change(actor: string, b: any) {
     )
     return {}
   }
+  if (b.action === 'dismissModelSetup') {
+    requireThat(scope === actor, 'Only your personal model setup can be dismissed', 403)
+    run('INSERT OR IGNORE INTO model_onboarding VALUES(?)', actor)
+    return {}
+  }
   if (b.action === 'model') {
     access(actor, scope, 'owner')
     requireThat(binding(scope).configured || binding(scope).localAvailable, 'Connect a model provider for this Space', 409)
@@ -312,7 +318,10 @@ function change(actor: string, b: any) {
         'Set a daily token limit before selecting this provider.', 409)
     if (s.model === b.model) return {}
     const model = word(b.model, 160)
-    if (actor === scope) run('UPDATE people SET model=? WHERE id=?', model, actor)
+    if (actor === scope) {
+      run('UPDATE people SET model=? WHERE id=?', model, actor)
+      run('INSERT OR IGNORE INTO model_onboarding VALUES(?)', actor)
+    }
     else run('UPDATE spaces SET model=? WHERE id=?', model, scope)
     invalidate(scope, { owner: actor, before: s, model })
     return {}

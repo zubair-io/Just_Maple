@@ -81,6 +81,9 @@ async function journey() {
   await field(a, 'Your name', 'Zubair')
   await click(a, 'Create account with passkey')
   await see(a, 'Zubair’s Space')
+  await see(a, 'Connect your model')
+  await shot(a, 'onboarding-desktop')
+  await click(a, 'Continue without a model')
   await verifyEnrollment?.()
   console.log('Owner passkey registered and asserted')
   if (process.env.JM_GRAPH === '1') return (await import('./graph.mjs')).trial({ a, see, click, shot, field })
@@ -97,6 +100,8 @@ async function journey() {
   await field(independent, 'Your name', 'Sam')
   await click(independent, 'Create account with passkey')
   await see(independent, 'Sam’s Space')
+  await see(independent, 'Connect your model')
+  await click(independent, 'Continue without a model')
   const privateState = await independent.request.post(url + '/state', {
     headers: { Origin: url }, data: {},
   })
@@ -127,6 +132,9 @@ async function journey() {
   await finishRace?.()
   await click(a, 'Confirm Alex')
   await see(b, 'Alex’s Space')
+  await see(b, 'Connect your model')
+  await shot(b, 'onboarding-phone')
+  await click(b, 'Continue without a model')
   console.log('Second passkey authenticated and Editor admitted')
   if (['save-before', 'save-after'].includes(process.env.JM_CRASH))
     return (await import('./crash.mjs')).saveTrial({ a, b, nav, option, field, click, see })
