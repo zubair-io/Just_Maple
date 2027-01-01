@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,actor TEXT,scope TEXT,source
 CREATE TABLE IF NOT EXISTS commands(actor TEXT,id TEXT,hash TEXT,result TEXT,PRIMARY KEY(actor,id));
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,scope TEXT,actor TEXT,source TEXT,body TEXT,version INTEGER);
 CREATE TABLE IF NOT EXISTS aliases(space TEXT,name TEXT,PRIMARY KEY(space,name));
+CREATE TABLE IF NOT EXISTS review_parts(
+ job TEXT, ordinal INTEGER, generation INTEGER, manifest TEXT, evidence TEXT, usage TEXT,
+ PRIMARY KEY(job,ordinal), UNIQUE(job,generation));
+CREATE TRIGGER IF NOT EXISTS cancel_review AFTER UPDATE OF state ON jobs WHEN NEW.state='cancelled'
+BEGIN DELETE FROM review_parts WHERE job=NEW.id; END;
 CREATE TABLE IF NOT EXISTS evidence(job TEXT,ref TEXT,PRIMARY KEY(job,ref));
 CREATE INDEX IF NOT EXISTS byRef ON evidence(ref);
 CREATE TABLE IF NOT EXISTS suppressed(job TEXT PRIMARY KEY);

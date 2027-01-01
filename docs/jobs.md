@@ -53,7 +53,7 @@ Open Memory in the personal Space or a shared Space. Search looks for words in t
 
 Open Why on a result to check its inputs. Follow up on a review and ask about the second finding. The request uses the original numbered finding, with an older-revision indicator if necessary. It runs on the current Space model without resending the thread or entire document. An ambiguous former Space name requires selection. Removing a reader prevents reuse of their private results even if they rejoin.
 
-The disposable test uses synthetic decisions, two virtual passkeys, an API restart and local inference. The policy suite inspects model payloads with a stand-in and 10,000 unrelated messages. It checks model replacement, rename collisions, document reorder, correction, removal and rejoin. These tests do not measure real-world recall. Search builds a temporary per-request FTS index, so work grows with Space history. Large contexts still block. Automatic extraction, historical questions in chat and complete purge are pending.
+The disposable test uses synthetic decisions, two virtual passkeys, an API restart and local inference. The policy suite inspects model payloads with a stand-in and 10,000 unrelated messages. It checks model replacement, rename collisions, document reorder, correction, removal and rejoin. These tests do not measure real-world recall. Search builds a temporary per-request FTS index, so work grows with Space history. Oversized chat contexts still block. Document reviews can run in sections. Automatic extraction, historical questions in chat and complete purge are pending.
 
 ## Share one local endpoint
 
@@ -61,8 +61,19 @@ Models shows each owner's token allowance and usage for the UTC day. The default
 
 A single host process arbitrates one endpoint for this home. Run one home per endpoint for these tests. Exact reads bypass the model. The next interactive grant favors the least recently served person and then Space. After four interactive grants the oldest ready review gets a turn. Temporal defers a stale selection, and an exhausted workflow blocks only the matching undelivered generation.
 
-With the local Temporal development service running, run `bun tests/contention.ts` separately from the browser trial. This creates a fresh directory and synthetic accounts and uses port 4397. It sends a review, two reads, a mixed request and three questions through the command boundary, cancels the queued mixed review and verifies the returned answers and non-overlapping dispatches. The clock measures server acceptance to local model dispatch and recorded result. This is a small warm fixture. It does not measure screen latency, long-document chunking or real-person usability.
+With the local Temporal development service running, run `bun tests/contention.ts` separately from the browser trial. This creates a fresh directory and synthetic accounts and uses port 4397. It sends a review, two reads, a mixed request and three questions through the command boundary, cancels the queued mixed review and verifies the returned answers and non-overlapping dispatches. The clock measures server acceptance to local model dispatch and recorded result. This is a small warm fixture. It does not measure screen latency or real-person usability.
 
 ### Recover an interrupted generation
 
 An uncertain call prevents another dispatch on the same home. Deterministic reads remain available. Set `JM_DATA` to the running home's absolute data directory. From the repository root run `bun tools/model-slot.ts`. If it reports a held attempt, check the backend directly for outstanding requests. A reachable model catalog alone is insufficient. Only after confirming the backend is idle, run `bun tools/model-slot.ts --confirmed-idle ATTEMPT_ID` with that exact ID. This releases capacity only. A retry is a separate decision in chat. Prior usage stays on the original payer's ledger.
+
+
+### Review a large requirements document while someone else asks questions
+
+Run `JM_LONG_REVIEW=1 bun tests/contention.ts` with the warm endpoint, then `JM_LONG_REVIEW=1 tools/trial.sh` with the usual browser environment. Both tests use synthetic data. The first interrupts Bun between sections while three questions are queued. The second checks progress in chat and the final review after the two-account journey.
+
+Each Temporal activity requests a bounded section from one document. Bun chooses Markdown boundaries where possible, then whitespace or complete Unicode characters. The 5,000-byte ceiling counts the escaped body. The review asks for one or two high-priority gaps per section. It can miss relationships across sections or repeat a recommendation. Coverage proves all source ranges were supplied and quotations matched. It cannot prove that every gap was found.
+
+The recovery contract follows the Paper Aero and Pi Roam findings. Each dispatch checks the acting member, Space, model, budget and document revisions. SQLite commits the checked quotes, the next generation and the endpoint receipt together. Another person can get the next slot. A restart rechecks stored quotes against the original revision. Stop drops partial quotes and preserves the usage ledger. A changed document requires a new review. An unknown call holds the endpoint. Only the completed review can reach the existing disclosure step, where the owner chooses the findings to share.
+
+![Private chat showing review progress and Stop](evidence/sections.png)

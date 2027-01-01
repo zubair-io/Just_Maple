@@ -287,6 +287,36 @@ try {
   await click(a, 'Remove')
   await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
+  if (process.env.JM_LONG_REVIEW === '1') {
+    await a.reload()
+    await see(a, 'Zubair’s Space')
+    const body = Array.from(
+      { length: 210 },
+      (_, i) =>
+        '## Notebook ' +
+        i +
+        '\n\nOnly editors may change notebook ' +
+        i +
+        '. Viewers can read the latest version. Private drafts remain private.\n\n',
+    ).join('')
+    await createSpace('Workshop', 'flag', body, 'Long requirements')
+    await send(a, 'Review Workshop requirements')
+    await see(a, 'Reading section 2 of', 60000)
+    await shot(a, 'sections')
+    const deadline = Date.now() + 120000
+    while (
+      Date.now() < deadline &&
+      (await state(a)).sections[0].jobs.some(
+        (j) => j.prompt === 'Review Workshop requirements' && ['queued', 'running'].includes(j.state),
+      )
+    )
+      await a.waitForTimeout(300)
+    const jobs = (await state(a)).sections[0].jobs
+    const result = jobs.find((j) => j.prompt === 'Review Workshop requirements')
+    assert.equal(result.state, 'ready', result.detail)
+    assert.equal(result.usage.coverage.at(-1).end, Buffer.byteLength(body))
+    console.log('Long review delivered', result.findings.length, 'verified quotations')
+  }
   assert.deepEqual(errors, [])
   console.log('PASS: selective transfer, preserved edit, verified revision, reload and revocation')
 } catch (e) {

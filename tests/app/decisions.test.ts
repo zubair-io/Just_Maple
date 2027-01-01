@@ -1,7 +1,5 @@
 import { test, expect } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-process.env.JM_DATA = mkdtempSync(tmpdir() + '/jm-decisions-')
+import './home'
 const { run, one, id, documentHeads } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
 const { reference } = await import('../../src/server/memory')
