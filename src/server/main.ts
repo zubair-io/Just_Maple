@@ -1,6 +1,7 @@
 import { transfer } from './ownership'
 import { invalidate } from './api'
 import { revision } from './revisions'
+import { passkeys } from './passkeys'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync } from 'node:fs'
@@ -60,7 +61,9 @@ async function handle(req: Request) {
   const me = who(req)
   if (path === '/state')
     return json(
-      me ? { ...snapshot(me), devices: devices(me) } : { setup: !one('SELECT 1 FROM people WHERE active=1') },
+      me
+        ? { ...snapshot(me), devices: devices(me), passkeys: passkeys(me) }
+        : { setup: !one('SELECT 1 FROM people WHERE active=1') },
     )
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)

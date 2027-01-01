@@ -32,6 +32,36 @@ class JustMaple {
   page = 'home'
   active = ''
   native = new URLSearchParams(location.hash.slice(1)).get('native')
+  backup: any = null
+  keyName = ''
+  removingKey = ''
+  async keyAction(handle?: string) {
+    this.busy = true
+    await this.attempt(async () => {
+      const r = await api('auth/begin', { kind: handle ? 'removeKey' : 'addKey', handle, name: this.keyName })
+      const response = await startAuthentication({ optionsJSON: r.options })
+      const result = await api('auth/finish', { key: r.key, response })
+      if (handle) {
+        this.removingKey = ''
+        await this.refresh()
+      } else this.backup = result
+    })
+    this.busy = false
+    this.cd.markForCheck()
+  }
+  async addBackup() {
+    const r = this.backup
+    this.busy = true
+    this.backup = null
+    await this.attempt(async () => {
+      const response = await startRegistration({ optionsJSON: r.options })
+      await api('auth/finish', { key: r.key, response })
+      this.keyName = ''
+      await this.refresh()
+    })
+    this.busy = false
+    this.cd.markForCheck()
+  }
   shell = navigator.userAgent.includes('JustMapleNative')
   returnToApp = ''
   homeOrigin = location.origin
@@ -271,6 +301,9 @@ class JustMaple {
         this.reply = null
         this.active = ''
         this.memoryState = {}
+        this.backup = null
+        this.keyName = ''
+        this.removingKey = ''
         this.query = ''
         this.selected = {}
         this.models = []
@@ -345,6 +378,9 @@ class JustMaple {
     this.role = 'viewer'
     this.link = ''
     this.allowance = null
+    this.backup = null
+    this.keyName = ''
+    this.removingKey = ''
     this.query = ''
     this.memoryState = {}
     this.name = ''

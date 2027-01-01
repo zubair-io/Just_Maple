@@ -7,12 +7,13 @@ const browser = await chromium.launch(
   process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
 )
 const errors = []
+const authenticators = new WeakMap()
 async function person(width) {
   const page = await browser.newPage({ viewport: { width, height: 852 }, colorScheme: 'dark' })
   page.setDefaultTimeout(6500)
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: {
       protocol: 'ctap2',
       transport: 'internal',
@@ -22,6 +23,7 @@ async function person(width) {
       automaticPresenceSimulation: true,
     },
   })
+  authenticators.set(page, { cdp, authenticatorId })
   page.on('pageerror', (e) => {
     errors.push(e.message)
     console.error(e.message.slice(0, 180))
@@ -285,11 +287,6 @@ try {
   await shot(a, 'budget')
   await a.reload()
   await see(a, 'Zubair’s Space')
-  await nav(a, 'Notebooks')
-  await option(a, 'People')
-  await click(a, 'Remove')
-  await see(b, 'Access changed')
-  assert.equal((await state(b)).sections.length, 1)
   if (process.env.JM_LONG_REVIEW === '1') {
     await a.reload()
     await see(a, 'Zubair’s Space')
@@ -320,6 +317,47 @@ try {
     assert.equal(result.usage.coverage.at(-1).end, Buffer.byteLength(body))
     console.log('Long review delivered', result.findings.length, 'verified quotations')
   }
+  await nav(a, 'Notebooks')
+  await option(a, 'People')
+  await click(a, 'Remove')
+  await see(b, 'Access changed')
+  assert.equal((await state(b)).sections.length, 1)
+  await option(a, 'Signed-in devices')
+  await field(a, 'Passkey name', 'Spare security key')
+  await click(a, 'Add passkey')
+  await see(a, 'Choose another authenticator')
+  const { cdp, authenticatorId } = authenticators.get(a)
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+  await click(a, 'Create backup passkey')
+  await see(a, 'Remove passkey')
+  const lost = await browser.newPage()
+  await lost.context().addCookies(await a.context().cookies())
+  await lost.goto(url)
+  await see(lost, 'Zubair’s Space')
+  await a.context().clearCookies()
+  await a.reload()
+  await click(a, 'Sign in with a passkey')
+  await see(a, 'Zubair’s Space')
+  await option(a, 'Signed-in devices')
+  await click(a, 'Remove passkey')
+  await see(a, 'Remove Original passkey')
+  await shot(a, 'passkeys')
+  await click(a, 'Verify and remove')
+  await see(lost, 'Sign in with a passkey')
+  assert.equal((await state(lost)).person, undefined)
+  assert.equal((await state(a)).passkeys.length, 1)
+  assert.equal((await state(a)).passkeys[0].label, 'Spare security key')
+  console.log('Backup sign-in preserved identity. Removed key lost its session.')
   assert.deepEqual(errors, [])
   console.log('PASS: selective transfer, preserved edit, verified revision, reload and revocation')
 } catch (e) {

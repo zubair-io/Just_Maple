@@ -55,7 +55,7 @@ The Pi Roam review highlighted replaceable execution, replay safety and attentio
 
 ## Remaining gates
 
-The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, passkey management and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
+The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, ownership recovery and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
 
 ## Find a decision and follow up
 
@@ -104,3 +104,11 @@ JM_NATIVE=1 tools/trial.sh
 ```
 
 The test browser uses a virtual passkey. A pipe stands in for OS callback delivery. Swift redeems the code, rejects replay, loads the personal Space in macOS WebKit and checks that page JavaScript cannot read the cookie. After browser revocation the WebView reloads signed out. Test the actual system sheet, cancellation, HTTPS origin and callback on each signed platform before a pilot.
+
+### Add or remove a passkey
+
+In a browser, open Options → Signed-in devices. Give the spare a name you will recognize, choose Add passkey and verify the passkey for the current session. Within two minutes choose Create backup passkey and use a separate authenticator. Registering two credentials alone cannot prove that the authenticators are independently held. Test the spare in a separate session before relying on it.
+
+To retire a lost key, sign in using the working passkey. Select Remove passkey beside the lost one and verify the current key again. The server removes the selected credential and its sessions together. A pending native exchange bound to the removed key can no longer finish. This does not delete the local copy in the device's password manager. The current session's key cannot be removed. No administrator or invitation link can recover a private account after all authenticators are lost.
+
+The browser journey switches virtual authenticators, signs in using the spare and checks the old session from an isolated context. A separate policy test checks the outstanding native code case. Physical security keys and synchronization between devices require a pilot.
