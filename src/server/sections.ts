@@ -39,7 +39,15 @@ function sections(doc: Document, limit: number) {
     requireThat(end > index, 'Review instruction leaves no room for evidence.', 409)
     const length = end - index
     const next = start + Buffer.byteLength(doc.body.slice(index, end))
-    parts.push({ document: doc.id, revision: doc.head, digest, start, end: next, index, length })
+    parts.push({
+      document: doc.id,
+      revision: doc.head,
+      digest,
+      start,
+      end: next,
+      index,
+      length,
+    })
     index = end
     start = next
   }
@@ -49,24 +57,34 @@ export function planReview(j: any, docs: Document[]) {
   const remaining = 23000 - Buffer.byteLength(JSON.stringify(j.prompt))
   requireThat(remaining >= 2048, 'Shorten the review instruction. No text was omitted.', 409)
   // Yield sooner on a shared endpoint. A stored checkpoint pins its original
-  // partition, including reviews begun with the earlier 5000-byte limit.
+  // partition, including reviews begun with either earlier byte limit.
   const partition = (limit: number) => docs.flatMap((doc) => sections(doc, Math.min(limit, remaining - 1024)))
   const fingerprint = (parts: Part[]) => hash(JSON.stringify([j.actor, j.source, j.prompt, parts]))
-  let parts = partition(1200)
+  let parts = partition(500)
   const previous = all('SELECT * FROM review_parts WHERE job=? ORDER BY ordinal', j.id)
-  if (previous.length && previous[0].manifest !== fingerprint(parts)) parts = partition(5000)
-  requireThat(previous.length < parts.length, 'Review checkpoint is unavailable', 409)
-  const part = parts[previous.length]
-
+  if (previous.length && previous[0].manifest !== fingerprint(parts)) {
+    for (const oldLimit of [400, 700, 1200, 5000]) {
+      const candidate = partition(oldLimit)
+      if (previous[0].manifest === fingerprint(candidate)) {
+        parts = candidate
+        break
+      }
+    }
+  }
   const manifest = fingerprint(parts)
   requireThat(
     previous.every((r, i) => r.ordinal === i && r.manifest === manifest),
     'Review inputs changed. Request a new review.',
     409,
   )
+  requireThat(previous.length < parts.length, 'Review checkpoint is unavailable', 409)
+  const part = parts[previous.length]
   function slice(p: Part) {
     const original = docs.find((d) => d.id === p.document)!
-    return { ...original, body: original.body.slice(p.index, p.index + p.length) }
+    return {
+      ...original,
+      body: original.body.slice(p.index, p.index + p.length),
+    }
   }
   for (const [i, row] of previous.entries()) {
     const evidence = JSON.parse(row.evidence)
@@ -118,17 +136,23 @@ function checkpoint(j: any, attempt: string, plan: Plan, findings: any[], usage:
     return null
   }
   const rows = [
-    ...previous.map((r) => ({ evidence: JSON.parse(r.evidence), usage: JSON.parse(r.usage) })),
+    ...previous.map((r) => ({
+      evidence: JSON.parse(r.evidence),
+      usage: JSON.parse(r.usage),
+    })),
     { evidence, usage },
   ]
   const combined = rows.flatMap((r) => r.evidence).map((f, i) => ({ ...f, anchor: i + 1 }))
   const total = (key: string, group = rows) =>
-    group.every((r) => Number.isSafeInteger(r.usage[key]))
-      ? group.reduce((n, r) => n + r.usage[key], 0)
-      : null
+    group.every((r) => Number.isSafeInteger(r.usage[key])) ? group.reduce((n, r) => n + r.usage[key], 0) : null
   const byModel = [...new Set(rows.map((r) => r.usage.model))].map((model) => {
     const group = rows.filter((r) => r.usage.model === model)
-    return { model, sections: group.length, input: total('input', group), output: total('output', group) }
+    return {
+      model,
+      sections: group.length,
+      input: total('input', group),
+      output: total('output', group),
+    }
   })
   const coverage = parts.map(({ document, revision, start, end, digest }, i) => ({
     document,

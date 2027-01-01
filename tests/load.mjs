@@ -49,6 +49,7 @@ export async function trial(pages, model) {
   const job = (id) => get('SELECT * FROM jobs WHERE id=?', id)
   const people = rows('SELECT id FROM people ORDER BY rowid').map((p) => p.id)
   const space = get("SELECT * FROM spaces WHERE name='Notebooks'")
+  const epoch = () => get('SELECT epoch FROM spaces WHERE id=?', space.id).epoch
   const doc = get('SELECT * FROM documents WHERE space=?', space.id)
   const acks = [],
     reads = [],
@@ -87,9 +88,25 @@ export async function trial(pages, model) {
   try {
     assert.equal(people.length, 2)
     assert.equal(get('SELECT COUNT(*) n FROM members WHERE space=?', space.id).n, 2)
+    if (process.env.JM_LOAD_ENDPOINT) {
+      for (const [i, scope] of [[0, people[0]], [1, people[1]], [0, space.id]]) {
+        const connected = await pages[i].evaluate(async (input) => {
+          const response = await fetch('/provider', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(input),
+          })
+          if (!response.ok) throw Error((await response.json()).error)
+          return response.json()
+        }, { key: crypto.randomUUID(), scope, endpoint: process.env.JM_LOAD_ENDPOINT, credential: 'local-trial' })
+        assert.ok(connected.models.includes(model))
+        await call(i, 'allowance', { limit: 1000000, ...(scope === space.id ? { epoch: epoch() } : {}) }, scope)
+      }
+    }
     for (const i of [0, 1]) await call(i, 'model', { model })
-    await call(0, 'allowance', { limit: 1000000, epoch: space.epoch }, space.id)
-    await call(0, 'save', { id: doc.id, base: doc.head, body: text, epoch: space.epoch }, space.id)
+    if (process.env.JM_LOAD_ENDPOINT) await call(0, 'model', { model, epoch: epoch() }, space.id)
+    await call(0, 'allowance', { limit: 1000000, epoch: epoch() }, space.id)
+    await call(0, 'save', { id: doc.id, base: doc.head, body: text, epoch: epoch() }, space.id)
     const warm = await ask(0, 'What is two plus two?')
     assert.match((await complete(warm.job)).detail, /\b(4|four)\b/i)
     console.log('Warmup excluded', Date.now() - warm.start)
