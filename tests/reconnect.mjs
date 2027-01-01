@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+export async function draftTrial({ b, nav, click, see, shot }) {
+  const composer = b.locator('tr-composer textarea')
+  await composer.fill('Personal draft 🌳')
+  await b.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('jm:personal:')))
+  const fresh = await b.context().newPage()
+  await fresh.goto(b.url())
+  await see(fresh, 'Alex’s Space')
+  assert.equal(await fresh.locator('tr-composer textarea').inputValue(), 'Personal draft 🌳')
+  await fresh.close()
+  await b.reload()
+  await see(b, 'Alex’s Space')
+  assert.equal(await composer.inputValue(), 'Personal draft 🌳')
+  const stores = () => b.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
+  assert.doesNotMatch(await stores(), /Personal draft/)
+  await nav(b, 'Notebooks')
+  await composer.fill('Temporary shared text')
+  await click(b, 'Ask privately')
+  await composer.fill('Temporary reader text')
+  assert.doesNotMatch(await stores(), /Temporary/)
+  await b.context().setOffline(true)
+  await see(b, 'Disconnected')
+  assert.equal(await b.getByRole('button', { name: 'Send', exact: true }).isDisabled(), true)
+  assert.equal(await composer.inputValue(), 'Personal draft 🌳')
+  assert.doesNotMatch(await b.locator('body').innerText(), /Notebooks|Shared with/)
+  await composer.fill('Private offline revision')
+  await shot(b, 'disconnected')
+  await b.context().setOffline(false)
+  await see(b, 'Only you · Notebooks model')
+  assert.equal(await composer.inputValue(), 'Temporary reader text')
+  await click(b, 'Nav')
+  await b.getByLabel('Only you', { exact: true }).waitFor()
+  assert.equal(await composer.inputValue(), 'Private offline revision')
+  await b.reload()
+  await see(b, 'Alex’s Space')
+  assert.equal(await composer.inputValue(), 'Private offline revision')
+  await composer.fill('')
+  await nav(b, 'Notebooks')
+  assert.equal(await composer.inputValue(), '')
+  await click(b, 'Ask privately')
+  await see(b, 'Only you · Notebooks model')
+  assert.equal(await composer.inputValue(), '')
+  await click(b, 'Nav')
+  console.log('Personal draft survived reload and offline editing. Space drafts stayed in memory.')
+}
+export async function revokeOffline({ a, b, nav, click, see }) {
+  for (let n = 0; n < 5; n++) {
+    if (n) {
+      await a.getByLabel('Role', { exact: true }).selectOption('editor')
+      await click(a, 'Create link')
+      const link = await a.getByLabel('Invitation link').inputValue()
+      await b.goto('about:blank')
+      await b.goto(link)
+      await click(b, 'Use existing passkey and request access')
+      await click(a, 'Confirm Alex')
+      await b.locator('.stn').filter({ hasText: 'Notebooks' }).first().waitFor()
+    }
+    await removeDuringSend({ a, b, nav, click, see })
+    await b.unroute('**/command')
+  }
+}
+async function removeDuringSend({ a, b, nav, click, see }) {
+  await nav(b, 'Notebooks')
+  const composer = b.locator('tr-composer textarea')
+  await b.getByLabel('Shared with Zubair', { exact: true }).waitFor()
+  assert.equal(await composer.inputValue(), '')
+  assert.doesNotMatch(await b.locator('body').innerText(), /Removed user draft/)
+  await composer.fill('Removed user draft')
+  let attempts = 0
+  await b.route('**/command', async (route) => {
+    if (route.request().postDataJSON().text !== 'Removed user draft') return route.continue()
+    attempts++
+    await b.context().setOffline(true)
+    return route.abort()
+  })
+  await click(b, 'Send')
+  await see(b, 'Disconnected')
+  await click(a, 'Remove')
+  await a.getByText('Make Viewer').waitFor({ state: 'hidden' })
+  await b.context().setOffline(false)
+  await see(b, 'Access changed')
+  await b.waitForTimeout(1200)
+  assert.equal(attempts, 1)
+  assert.equal(
+    await b.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('jm:outbox:')).length),
+    0,
+  )
+  assert.doesNotMatch(await b.locator('body').innerText(), /Notebooks|Removed user draft/)
+  console.log('Removed membership invalidated the offline outbox before any replay')
+}

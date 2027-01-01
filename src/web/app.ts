@@ -1,20 +1,11 @@
+import { api, deliverPending, enqueue } from './delivery'
+import { PersonalDraft, currentDevice, allowedRequest, purgeChanged } from './drafts'
 import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/core'
 import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
 
-class Rejected extends Error {}
-async function api(path: string, body: unknown = {}) {
-  const res = await fetch('/' + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  const result = await res.json()
-  if (!res.ok) throw new Rejected(result.error || 'Request failed')
-  return result
-}
 @Component({
   selector: 'jm-app',
   imports: [FormsModule, Icon, Line, Panel, Composer],
@@ -233,33 +224,31 @@ class JustMaple {
     const reader = this.reply?.id || (this.here?.role === 'viewer' ? this.here.id : '')
     return reader ? 'private:' + reader + ':' + (this.reply?.job || '') : this.here?.id
   }
-  sending = new Set<string>()
+  private personalDraft?: PersonalDraft
+  lastVerified = 0
+  editDraft(key: string, text: string) {
+    this.drafts[key] = text
+    if (key === this.me?.id)
+      void this.personalDraft?.write(text).catch(() => {
+        this.problem = 'Draft saved in this tab only. Check device storage.'
+        this.cd.markForCheck()
+      })
+  }
   get pendingPrefix() {
     return 'jm:outbox:' + this.me?.id + ':'
   }
   async deliver(key: string) {
-    const raw = sessionStorage.getItem(key)
-    if (!raw || this.sending.has(key) || !key.startsWith(this.pendingPrefix)) return
-    this.sending.add(key)
-    try {
-      const request = JSON.parse(raw)
-      if (request.person !== this.me.id) return
-      await api('command', request)
-      sessionStorage.removeItem(key)
-      await this.refresh()
-    } catch (e: any) {
-      if (e instanceof Rejected) {
-        sessionStorage.removeItem(key)
-        const failed = JSON.parse(raw)
-        this.problem = e.message
-        if (this.spaces.some((s) => s.id === failed.scope) && !this.drafts[failed.draftKey]) {
-          this.drafts[failed.draftKey] = failed.text
-        }
-      } else this.offline = true
-    } finally {
-      this.sending.delete(key)
-      this.cd.markForCheck()
-    }
+    const device = currentDevice(this.state)
+    const result = await deliverPending(key, this.state)
+    if (!result || currentDevice(this.state) !== device) return
+    if (result.sent) await this.refresh()
+    else if (result.error) {
+      this.problem = result.error
+      const failed = result.restore
+      if (failed && !this.drafts[failed.draftKey] && allowedRequest(failed, this.state))
+        this.editDraft(failed.draftKey, failed.text)
+    } else this.offline = true
+    this.cd.markForCheck()
   }
   constructor() {
     if (this.invite || this.native) history.replaceState(null, '', '/')
@@ -267,6 +256,13 @@ class JustMaple {
     setInterval(() => {
       if (!this.fetching && !document.hidden && this.me) this.refresh()
     }, 850)
+  }
+  @HostListener('window:offline') disconnected() {
+    this.seq++
+    this.offline = true
+  }
+  @HostListener('window:online') connected() {
+    void this.refresh()
   }
   @HostListener('window:resize') resized() {
     this.width = innerWidth
@@ -291,9 +287,16 @@ class JustMaple {
     try {
       const state = await api('state')
       if (n !== this.seq) return
-      this.offline = false
       const old = this.here
-      if (this.me && this.me.id !== state.person?.id) {
+      const device = currentDevice(state)
+      const identityChanged =
+        this.me && (this.me.id !== state.person?.id || currentDevice(this.state) !== device)
+      if (identityChanged) {
+        this.docRequest++
+        this.personalDraft?.clear()
+        this.personalDraft = undefined
+        for (const key of Object.keys(sessionStorage))
+          if (key.startsWith(this.pendingPrefix)) sessionStorage.removeItem(key)
         this.drafts = {}
         this.doc = null
         this.link = ''
@@ -310,7 +313,25 @@ class JustMaple {
         this.clash = null
         this.page = 'home'
       }
+      if (!this.personalDraft && !state.pending && device) {
+        const storage = new PersonalDraft(device, (await api('draft-key', { device })).key)
+        const value = await storage.read().catch(() => {
+          this.problem = 'Could not recover this device’s draft.'
+          return ''
+        })
+        if (n !== this.seq) return
+        this.personalDraft = storage
+        this.drafts[state.person.id] = value
+      }
+      const changed = purgeChanged(this.drafts, this.spaces, state.sections || [])
+      if (!this.state || identityChanged) {
+        for (const k of Object.keys(sessionStorage))
+          if (k.startsWith('jm:outbox:') && !k.startsWith('jm:outbox:' + state.person?.id + ':'))
+            sessionStorage.removeItem(k)
+      }
       this.state = state
+      this.lastVerified = Date.now()
+      this.offline = false
       if (this.page === 'notes' && JSON.stringify(old?.notes) !== JSON.stringify(this.here?.notes)) {
         this.memoryState.results = null
         this.memoryState.token = null
@@ -322,19 +343,36 @@ class JustMaple {
       }
       if (!this.me || state.pending) return
       for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(this.pendingPrefix))) {
-        void this.deliver(key)
+        if (!this.offline) void this.deliver(key)
       }
-      if (old && (!this.spaces.some((s) => s.id === old.id) || this.here?.role !== old.role)) {
+      if (changed.size) {
+        if (old && changed.has(old.id) && (this.doc || this.page === 'notes')) {
+          this.go('home')
+          this.problem = 'Access changed. Reopen the Space to see the current version.'
+        }
+        this.selected = {}
+        this.link = ''
+      }
+      if (
+        !identityChanged &&
+        old &&
+        (!this.spaces.some((s) => s.id === old.id) ||
+          this.here?.role !== old.role ||
+          this.here?.archived !== old.archived)
+      ) {
         const keepPeople = this.page === 'people' && this.spaces.some((s) => s.id === old.id)
         this.go(keepPeople ? 'people' : 'home', old.id)
         delete this.drafts[old.id]
         this.problem = 'Access changed. Your Spaces have been refreshed.'
       }
-      if (this.reply && !this.spaces.some((s) => s.id === this.reply.id)) this.reply = null
+      if (this.reply && changed.has(this.reply.id)) {
+        this.reply = null
+        this.problem = 'Access changed. Check the audience before continuing.'
+      }
     } catch {
-      this.offline = true
+      if (n === this.seq) this.offline = true
     } finally {
-      this.fetching = false
+      if (n === this.seq || this.offline) this.fetching = false
       this.cd.markForCheck()
     }
   }
@@ -364,6 +402,7 @@ class JustMaple {
   }
   async logout() {
     await api('auth/signout')
+    this.personalDraft?.clear()
     for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(this.pendingPrefix)))
       sessionStorage.removeItem(key)
     location.reload()
@@ -416,30 +455,19 @@ class JustMaple {
     this.act('create', { name: this.name, icon: this.icon }, (r) => this.go('chat', r.id))
   }
   send(text: string) {
+    if (this.offline || this.here.archived) return
     const key = this.draftKey
     const scope = this.here.role === 'viewer' ? this.me.id : this.here.id
     const reader = this.here.role === 'viewer' ? this.here.id : this.reply?.id
     const id = crypto.randomUUID()
-    const request = {
-      key: id,
-      person: this.me.id,
-      scope,
-      action: 'ask',
-      reader,
-      reply: this.reply?.job,
-      text,
-      draftKey: key,
-      epoch: this.here.epoch,
-      readerEpoch: reader ? this.spaces.find((s) => s.id === reader)?.epoch : undefined,
-    }
     const queueKey = this.pendingPrefix + id
     try {
-      sessionStorage.setItem(queueKey, JSON.stringify(request))
+      enqueue(queueKey, id, this.state, this.here, scope, reader, this.reply?.job, text, key)
     } catch {
       this.problem = 'Cannot queue this message. Check available browser storage.'
       return
     }
-    this.drafts[key] = ''
+    this.editDraft(key, '')
     if (this.page === 'home' || this.here.role === 'viewer') this.go('chat', scope)
     this.reply = null
     void this.deliver(queueKey).then(() =>

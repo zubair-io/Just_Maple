@@ -47,6 +47,16 @@ Keep private declines the proposed transfer while preserving the review. Approva
 
 A private follow-up has a separate composer draft from a public message in the same Space. The tab stores an unacknowledged chat send in session storage with its actor, client key and audience version. After a dropped response or reload the tab retries the same key. Replies from another account cannot drain that queue. Closing the tab before delivery may lose the pending send. An explicit “Remember that …” stores a personal note and a source ID. Forget removes the active note and excludes that source from routine inference history. This does not erase the original message or already delivered downstream answers.
 
+### Disconnect and return
+
+The personal composer saves an encrypted local draft for this signed-in device. Open a fresh tab in the same browser session or reload to resume it. With multiple tabs, the latest saved version wins. Keep the tab open while editing offline. Restoring a saved draft requires a connection to the same home and the original active session. The server holds the session key and receives the message when you send. Loss of the session ends draft recovery. This does not protect against a compromised server or a script running in the signed-in page.
+
+Space drafts, including questions asked privately about a Space, stay in memory and are cleared on a grant change. While disconnected you can edit the main private draft. Shared views and actions return only after the server confirms access. Messages awaiting acknowledgment use ordinary tab session storage and keep their original command ID. Before retrying, the client checks the account, device, audience and current permissions. A changed audience discards that pending send. Check the conversation to see whether it had already arrived.
+
+Run `JM_OFFLINE=1 tools/trial.sh` with the browser trial environment. It checks recovery after reload, personal and shared draft separation, one interrupted send per removal, and four fresh invitations across five removals. A fresh membership cannot recover the previous pending send.
+
+![A private draft while disconnected](evidence/disconnected.png)
+
 ## Decisions from earlier harnesses
 
 Paper Aero’s quick-answer path could consume a longer request. The count fast path here requires full input coverage. The review path retains the count as a separate observation. Its verifier reads the persisted revision and checks the base, unchanged text and chosen findings. Source quotes attest to presence only. They cannot establish that the recommendation is correct.
@@ -55,7 +65,7 @@ The Pi Roam review highlighted replaceable execution, replay safety and attentio
 
 ## Remaining gates
 
-The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, ownership recovery and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
+The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device draft sync, general multi-step planning, a complete memory graph, ownership recovery and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
 
 ## Find a decision and follow up
 

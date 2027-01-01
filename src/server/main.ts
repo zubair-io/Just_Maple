@@ -5,7 +5,7 @@ import { passkeys } from './passkeys'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync } from 'node:fs'
-import { auth, who, devices } from './auth'
+import { auth, who, devices, draftKey } from './auth'
 import { command, snapshot } from './api'
 import { catalog } from './work'
 import { word, dir, one, origin, Problem, requireThat, secret, id } from './store'
@@ -67,12 +67,26 @@ async function handle(req: Request) {
     )
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)
+  if (path === '/draft-key') {
+    requireThat(
+      one('SELECT 1 FROM clients WHERE session=? AND handle=?', me.session, word(b.device)),
+      'Session changed',
+      409,
+    )
+    return json({ key: draftKey(me) })
+  }
   if (path.startsWith('/transfer/')) return json(await transfer(path.slice(10), b, me, invalidate))
   if (path === '/catalog') return json(await catalog())
   if (path === '/doc') return json(revision(me.id, b.id, b.version))
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))
   requireThat(path === '/command')
+  if (b.device)
+    requireThat(
+      one('SELECT 1 FROM clients WHERE session=? AND handle=?', me.session, b.device),
+      'Session changed. Check this request.',
+      409,
+    )
   return json(command(me.id, b))
 }
 Bun.serve({
