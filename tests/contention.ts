@@ -7,7 +7,6 @@ process.env.JM_DATA = mkdtempSync(resolve('.local/contention-'))
 process.env.JM_TEMPORAL ||= '127.0.0.1:17233'
 process.env.PORT = '4397'
 process.env.JM_ORIGIN = 'http://localhost:4397'
-process.env.JM_SETUP = crypto.randomUUID()
 const { db, id, run, one, all } = await import('../src/server/store')
 const { command } = await import('../src/server/api')
 const { attachJournal } = await import('../src/server/journal')

@@ -1,8 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { isIP } from 'node:net'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { access, db, dir, event, hash, one, requireThat, run } from './store'
+import { access, db, dir, event, hash, one, origin, requireThat, run } from './store'
 
 const local = 'http://127.0.0.1:11434/v1'
+export const localAvailable = new URL(origin).hostname === 'localhost'
 const keyFile = dir + '/provider.key'
 db.exec(`CREATE TABLE IF NOT EXISTS provider_connections(
  scope TEXT PRIMARY KEY,endpoint TEXT NOT NULL,credential BLOB NOT NULL,version INTEGER NOT NULL
@@ -25,6 +27,15 @@ function endpoint(input: unknown) {
     throw Error('Invalid provider URL')
   }
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+  requireThat(
+    localAvailable ||
+      (!isIP(url.hostname.replace(/^\[|\]$/g, '')) &&
+        url.hostname !== 'localhost' &&
+        !url.hostname.endsWith('.localhost') &&
+        !url.hostname.endsWith('.local') &&
+        !url.hostname.endsWith('.internal')),
+    'Use a public HTTPS model endpoint', 400,
+  )
   requireThat(
     url.protocol === 'https:' || (url.protocol === 'http:' && loopback),
     'Use HTTPS or local HTTP',
@@ -51,10 +62,11 @@ function open(blob: Uint8Array) {
 }
 export function binding(scope: string) {
   const row = one('SELECT * FROM provider_connections WHERE scope=?', scope)
-  return { endpoint: row?.endpoint || local, version: row?.version || 0, configured: !!row }
+  return { endpoint: row?.endpoint || (localAvailable ? local : ''), version: row?.version || 0, configured: !!row, localAvailable }
 }
 export function transport(scope: string) {
   const row = one('SELECT * FROM provider_connections WHERE scope=?', scope)
+  requireThat(row || localAvailable, 'Connect a model provider for this Space', 409)
   return {
     endpoint: row?.endpoint || local,
     authorization: row ? 'Bearer ' + open(row.credential) : undefined,
@@ -172,7 +184,7 @@ export function disconnect(actor: string, scope: string, input: any, changed: ()
       else run('UPDATE spaces SET model=NULL WHERE id=?', scope)
       changed()
       event(actor, scope, 'provider')
-      const result = { endpoint: local }
+      const result = { endpoint: localAvailable ? local : '' }
       saveReceipt(actor, scope, input, prior.digest, result)
       return result
     })

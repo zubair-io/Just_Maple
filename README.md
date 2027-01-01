@@ -4,7 +4,7 @@ One personal conversation across private and shared Spaces. Each Space has its o
 
 ## Run the local engineering preview
 
-Use Python 3.10 or later, Node 26, npm, Bun 1.4, the Temporal CLI and Ollama. This is a disposable localhost environment. Use a browser for passkeys. Keep the server, its setup key and development databases private.
+Use Python 3.10 or later, Node 26, npm, Bun 1.4, the Temporal CLI and Ollama. This is a disposable localhost environment. Use a browser for passkeys. Keep development databases private.
 
 ```sh
 git submodule update --init --recursive
@@ -12,7 +12,7 @@ npm ci
 tools/dev.sh
 ```
 
-Keep the launcher running. See [local service recovery](docs/jobs.md#recover-local-services) for restart behavior and the forced-crash test. Open the localhost URL printed by the launcher. Only first enrollment needs the host setup key printed in that terminal. Register, then verify a passkey. Configure the local model in each Space that needs it. If you lose all your passkeys there is no account reset. The [Apple sign-in trial](docs/jobs.md#apple-sign-in-and-lost-sessions) uses a disposable Mac WebView. The system callback on a signed device and real home deployment remain unverified.
+Keep the launcher running. See [local service recovery](docs/jobs.md#recover-local-services) for restart behavior and the forced-crash test. Open the localhost URL printed by the launcher. Create a passkey account to get your private Space. You can then create Spaces or join an invited Space after its owner approves. Configure the local model in each Space that needs it. If you lose all your passkeys there is no account reset. The [Apple sign-in trial](docs/jobs.md#apple-sign-in-and-lost-sessions) uses a disposable Mac WebView. The system callback on a signed device and real home deployment remain unverified.
 
 [Jobs, limitations and recovery tests](docs/jobs.md) · [Pilot host launch contract](docs/pilot-host.md) · [Transit Angular](https://github.com/zubair-io/transit-angular)
 

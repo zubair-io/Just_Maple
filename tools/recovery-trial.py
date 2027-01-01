@@ -1,7 +1,6 @@
 """Simulate both backup skew directions with virtual passkeys and local inference."""
 
 import os
-import secrets
 import socket
 import subprocess
 import tempfile
@@ -27,7 +26,6 @@ def run(root):
         PORT=port,
         JM_ORIGIN="http://localhost:" + port,
         JM_TEMPORAL_PORT=free_port(),
-        JM_SETUP=secrets.token_hex(24),
         JM_RECOVERY_TRIAL=str(root),
     )
     env.pop("JM_RECOVERY_JOURNAL", None)

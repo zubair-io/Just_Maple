@@ -36,7 +36,7 @@ import { api } from './delivery'
         {{ editing ? 'Cancel change' : 'Change connection' }}
       </button>
     } @else {
-      <p>Local Ollama is available on this host.</p>
+      <p>{{localAvailable()?'Local Ollama is available on this host.':'Connect your own OpenAI-compatible model provider.'}}</p>
     }
     @if (!configured() || editing) {
       <form (ngSubmit)="connect()">
@@ -76,6 +76,7 @@ export class Provider {
   scope = input.required<string>()
   endpoint = input<string>('')
   configured = input<boolean>(false)
+  localAvailable = input<boolean>(false)
   changed = output<string[]>()
   address = ''
   credential = ''

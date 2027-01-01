@@ -1,6 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { writeFileSync, existsSync } from 'node:fs'
 const url = process.env.JM_ORIGIN || 'http://localhost:4381'
 if (new URL(url).hostname !== 'localhost') throw Error('Use a disposable localhost home')
 const browser = await chromium.launch(
@@ -74,11 +74,12 @@ async function createSpace(name, icon, body, title) {
 }
 async function journey() {
   await a.goto(url)
+  await see(a, 'Your Space starts here')
+  await shot(a, 'signup')
   const enrollment = process.env.JM_ENROLL === '1' ? await import('./enrollment.mjs') : undefined
   const verifyEnrollment = await enrollment?.enrollment(a, b, url)
   await field(a, 'Your name', 'Zubair')
-  await field(a, 'Host setup key', process.env.JM_SETUP || readFileSync('.local/setup', 'utf8'))
-  await click(a, 'Create passkey')
+  await click(a, 'Create account with passkey')
   await see(a, 'Zubair’s Space')
   await verifyEnrollment?.()
   console.log('Owner passkey registered and asserted')
@@ -91,6 +92,19 @@ async function journey() {
     'Requirements',
   )
   await createSpace('Notebooks', 'flag', 'Original heading', 'Acceptance checklist')
+  const independent = await person(393)
+  await independent.goto(url)
+  await field(independent, 'Your name', 'Sam')
+  await click(independent, 'Create account with passkey')
+  await see(independent, 'Sam’s Space')
+  const privateState = await independent.request.post(url + '/state', {
+    headers: { Origin: url }, data: {},
+  })
+  assert.equal(privateState.status(), 200)
+  const isolated = await privateState.json()
+  assert.equal(isolated.sections.length, 1, 'Independent account sees only its personal Space')
+  assert.equal(isolated.sections[0].id, isolated.person.id)
+  await independent.context().close()
   await nav(a, 'Notebooks')
   if (process.env.JM_RETURN) {
     await option(a, 'Documents')
@@ -106,8 +120,10 @@ async function journey() {
   const finishRace = await enrollment?.compete({ person, link, field, click, see })
   await b.goto(link)
   await field(b, 'Your name', 'Alex')
-  await click(b, 'Create passkey')
-  await see(b, 'Waiting for owner approval')
+  await click(b, 'Create account with passkey')
+  await see(b, 'Alex’s Space')
+  await see(b, 'Waiting for Space owner approval')
+  await shot(b, 'invite-pending')
   await finishRace?.()
   await click(a, 'Confirm Alex')
   await see(b, 'Alex’s Space')

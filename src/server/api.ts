@@ -113,7 +113,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       ...s,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
       connection: s.role === 'owner' ? connection : null,
-      provider: connection.configured ? 'Connected provider' : 'Local Ollama',
+      provider: connection.configured ? 'Connected provider' : connection.localAvailable ? 'Local Ollama' : 'Connect a provider',
       transfer: offerFor(s.id, actor),
       viewerReads: s.role === 'viewer' ? viewerReads(actor, s.id) : undefined,
       viewerLimit: s.role === 'owner' && actor !== s.id ? viewerLimit(s.id) : undefined,
@@ -134,7 +134,11 @@ export function snapshot(me: any, selected?: Set<string>) {
       conflicts,
     }
   })
-  return { person, sections }
+  const pendingInvites = all(
+    'SELECT s.name FROM invitations i JOIN spaces s ON s.id=i.space WHERE i.claimant=? AND i.expires>? AND NOT EXISTS(SELECT 1 FROM members m WHERE m.space=i.space AND m.person=?)',
+    actor, Date.now(), actor,
+  )
+  return { person, sections, pendingInvites }
 }
 export function invalidate(scope: string, replacement?: { owner: string; before: any; model: string }) {
   run('UPDATE spaces SET epoch=epoch+1 WHERE id=?', scope)
@@ -302,6 +306,7 @@ function change(actor: string, b: any) {
   }
   if (b.action === 'model') {
     access(actor, scope, 'owner')
+    requireThat(binding(scope).configured || binding(scope).localAvailable, 'Connect a model provider for this Space', 409)
     if (binding(scope).configured)
       requireThat(one('SELECT ceiling FROM allowances WHERE scope=?', scope)?.ceiling !== undefined,
         'Set a daily token limit before selecting this provider.', 409)

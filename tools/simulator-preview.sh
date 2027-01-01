@@ -7,8 +7,7 @@ umask 077
 export JM_ORIGIN=https://localhost:4498 PORT=4499
 unset JM_RECOVERY_JOURNAL
 JM_DATA=$(mktemp -d "$PWD/.local/trial.XXXXXX")
-JM_SETUP=$(uuidgen)
-export JM_DATA JM_SETUP
+export JM_DATA
 device=$(xcrun simctl create "Just Maple ephemeral preview" \
   "${JM_SIM_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro}" \
   "${JM_SIM_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-0}")

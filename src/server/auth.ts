@@ -25,12 +25,10 @@ const pending = new Map<
     session?: string
   }
 >()
-let setup: { browser: string; expires: number } | undefined
 function enrollmentBrowser(request?: Request) {
   const token = request?.headers.get('Cookie')?.match(/(?:^|; *)jm-enrollment=([^;]+)/)?.[1]
   return token ? hash(token) : undefined
 }
-const initial = () => !one('SELECT 1 FROM people WHERE active=1')
 const invitation = (token: string) =>
   one('SELECT * FROM invitations WHERE digest=? AND expires>? AND claimant IS NULL', hash(token), Date.now())
 const sessionSeconds = 7 * 24 * 60 * 60
@@ -109,12 +107,6 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
       name = register || b.kind === 'addKey' ? word(b.name, 60) : ''
     const invite = b.invite ? invitation(word(b.invite)) : null
     if (b.invite) requireThat(invite, 'Invitation no longer available', 410)
-    if (register)
-      requireThat(
-        invite || (!b.invite && initial() && process.env.JM_SETUP && b.setup === process.env.JM_SETUP),
-        'Invalid setup or invitation',
-        403,
-      )
     const options = register
       ? await generateRegistrationOptions({
           rpName: 'Just Maple',
@@ -134,14 +126,6 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
     const token = register ? secret() : undefined
     const browser = token ? hash(token) : undefined
     const expires = Date.now() + 300000
-    if (browser && !invite) {
-      requireThat(
-        initial() && (!setup || setup.expires <= Date.now() || setup.browser === enrollmentBrowser(request)),
-        'Setup in progress. Retry in five minutes.',
-        409,
-      )
-      setup = { browser, expires }
-    }
     pending.set(key, {
       browser,
       challenge: options.challenge,
@@ -172,7 +156,6 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
   requireThat(item && item.expires > Date.now(), 'Sign-in expired', 401)
   if (item.browser) {
     requireThat(enrollmentBrowser(request) === item.browser, 'Continue in the original browser', 403)
-    if (!item.invite) requireThat(setup?.browser === item.browser && initial(), 'Setup replaced', 409)
   }
   pending.delete(b.key)
   const config = {
@@ -259,15 +242,13 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
       if (item.staged) {
         requireThat(
           item.expires > Date.now() &&
-            (item.invite
-              ? invitation(word(b.invite))?.id === item.invite
-              : !b.invite && initial() && setup?.browser === item.browser),
-          item.invite ? 'Invitation no longer available' : 'Setup no longer available',
+            (item.invite ? invitation(word(b.invite))?.id === item.invite : !b.invite),
+          item.invite ? 'Invitation no longer available' : 'Registration expired',
           item.invite ? 410 : 409,
         )
-        run('INSERT INTO people VALUES(?,?,?,NULL)', item.user, item.name, item.invite ? 0 : 1)
+        run('INSERT INTO people VALUES(?,?,1,NULL)', item.user, item.name)
         run('INSERT INTO credentials VALUES(?,?,?,?)', c.id, item.user, c.key, c.counter)
-      } else requireThat(!initial(), 'Complete first setup', 403)
+      }
       requireThat(
         run(
           'UPDATE credentials SET counter=? WHERE id=? AND counter=?',
