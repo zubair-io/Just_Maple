@@ -61,6 +61,37 @@ test('resume filters private changes, resets on revoked access and terminates on
     await stream.cancel()
   }
 })
+test('an expired second-device cursor resets to one authorized full snapshot', async () => {
+  const { a, b, space } = setup()
+  const second = login(b.id)
+  const originalNow = Date.now
+  const baseline = Math.floor(originalNow() / 86400000) * 86400000 + 12 * 3600000
+  run('UPDATE sessions SET expires=? WHERE id=?', baseline + 3600000, second.session)
+  Date.now = () => baseline
+  let stream: ReadableStreamDefaultReader<Uint8Array> | undefined
+  try {
+    const { cursor } = stateFor(second)
+    append(a.id, a.id, 'PRIVATE F12 MARKER')
+    append(a.id, space, 'SHARED F12 MARKER')
+    Date.now = () => baseline + 300001
+    const req = new Request('http://localhost/events', { headers: { 'Last-Event-ID': cursor } })
+    stream = events(req, second).body!.getReader()
+    const frame = new TextDecoder().decode((await stream.read()).value)
+    expect(frame).toMatch(/^id: [a-f0-9-]{36}\ndata: reset\n\n$/)
+    const recovered = stateFor(second, cursor)
+    expect(recovered.partial).toBe(false)
+    const messages = recovered.sections.find((s: any) => s.id === space).messages
+    expect(messages.filter((m: any) => m.text === 'SHARED F12 MARKER')).toHaveLength(1)
+    expect(JSON.stringify(recovered)).not.toContain('PRIVATE F12 MARKER')
+    const incremental = stateFor(second, recovered.cursor)
+    expect(incremental.partial).toBe(true)
+    expect(incremental.sections.map((s: any) => s.id)).toEqual([b.id])
+    expect(JSON.stringify(incremental)).not.toContain('SHARED F12 MARKER')
+  } finally {
+    await stream?.cancel()
+    Date.now = originalNow
+  }
+})
 test('transient presence invalidates only its Space and does not become a durable event', () => {
   const { a, b, space } = setup()
   const doc = (
