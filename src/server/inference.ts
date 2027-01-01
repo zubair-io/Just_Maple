@@ -129,6 +129,17 @@ export async function execute(key: string, generation: number) {
     const data: any = await r.json()
     received = true
     receipt = data.usage
+    // Never parse a cancelled result into findings, evidence or a next step.
+    // The finally block still charges usage to the original reservation.
+    if (
+      !one(
+        "SELECT 1 FROM jobs WHERE id=? AND attempt=? AND generation=? AND state='running'",
+        key,
+        attempt,
+        generation,
+      )
+    )
+      return
     const answer = data.choices?.[0]?.message?.content?.trim()
     requireThat(answer && data.choices[0].finish_reason !== 'length', 'No complete answer returned', 409)
     valid(j)

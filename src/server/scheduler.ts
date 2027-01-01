@@ -128,9 +128,12 @@ export function pick() {
 }
 export function queueDetail(j: any) {
   const busy = slot()
-  if (busy?.slot === 'unknown' && ['cancelled', 'queued', 'blocked'].includes(j.state))
+  if (j.state === 'cancelled' && busy?.job === j.id)
+    return busy.slot === 'unknown'
+      ? 'Stop requested. The model may still be busy. Ask the host operator to check.'
+      : 'Stop requested. The local model is finishing its current call. Its answer will be discarded.'
+  if (busy?.slot === 'unknown' && ['queued', 'blocked'].includes(j.state))
     return 'Local endpoint on hold. Ask the host operator to confirm it is idle.'
-  if (j.state === 'cancelled' && busy?.job === j.id) return 'Stop requested. Waiting for the endpoint.'
   if (j.state === 'queued' && Date.now() - j.updated >= 2000)
     return Date.now() - j.updated >= 300000
       ? 'Waiting over five minutes. Check the worker or stop this request.'

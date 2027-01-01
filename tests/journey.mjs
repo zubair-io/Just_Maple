@@ -106,6 +106,8 @@ async function journey() {
   await click(a, 'Confirm Alex')
   await see(b, 'Alex’s Space')
   console.log('Second passkey authenticated and Editor admitted')
+  if (process.env.JM_STOP)
+    return (await import('./stop.mjs')).targetedStop({ a, b, nav, send, see, shot, option })
   if (process.env.JM_TRANSFER === '1')
     await (await import('./ownership.mjs')).ownership({ a, b, click, see, nav, option, shot, model })
   await click(a, 'Nav')

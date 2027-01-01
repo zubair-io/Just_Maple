@@ -47,3 +47,6 @@
 #app .allowance h3{font-weight:400;margin-bottom:12px}
 #app .allowance .recall{margin-bottom:8px}
 #app .revision{max-height:24vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:var(--i2);margin:12px 0}
+#app .work-entry{display:flex;align-items:center;gap:12px}
+#app .work-entry .row{flex:1;min-width:0;overflow-wrap:anywhere}
+#app .work-entry .pill{flex:none}
