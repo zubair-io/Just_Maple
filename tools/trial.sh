@@ -32,6 +32,11 @@ while kill -0 "$trial" 2>/dev/null; do
   if [[ -f "$JM_DATA/restart" && ! -f "$JM_DATA/restarted" ]]; then
     kill -KILL "$server"
     wait "$server" 2>/dev/null || true
+    if [[ ${JM_LOSS:-} == 1 ]]; then
+      while read -r scope; do
+        echo 'Lost authenticators' | bun tools/declare-loss.ts "$scope" >"$JM_DATA/loss.log"
+      done <"$JM_DATA/loss"
+    fi
     bun src/server/main.ts >>"$JM_DATA/api.log" 2>&1 &
     server=$!
     for _ in {1..50}; do

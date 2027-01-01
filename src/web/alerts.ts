@@ -3,6 +3,10 @@ export function alertsFor(spaces: any[], actor: string, choosing: boolean) {
     ...(s.id === actor && choosing
       ? [{ scope: s.id, label: 'Choose a Space', detail: 'Private request', page: 'chat' }]
       : []),
+    ...(s.recovery?.proposal && !s.archived && !s.recovery.accepted && s.recovery.editor === actor
+      ? [{ scope: s.id, label: 'Review nomination', detail: s.name, page: 'people' }]
+      : []),
+    ...(s.recovery?.id ? [{ scope: s.id, label: 'Owner access lost', detail: s.name, page: 'people' }] : []),
     ...(s.transfer?.recipient === actor
       ? [{ scope: s.id, label: 'Review ownership offer', detail: s.name, page: 'people' }]
       : []),

@@ -1,3 +1,4 @@
+import { applyRecovery, checkRecovery } from './succession'
 import { generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { access, all, db, event, id, one, origin, requireThat, run, word } from './store'
 
@@ -19,6 +20,7 @@ type Intent = {
   space: string
   epoch: number
   recipient: string
+  recovery?: string
   offer: string
 }
 const challenges = new Map<string, Intent & { challenge: string; expires: number }>()
@@ -40,6 +42,7 @@ function check(t: Intent) {
     'Sign in again',
     401,
   )
+  if (t.recovery) return checkRecovery(t)
   const s = access(t.actor, t.space, t.offer ? 'editor' : 'owner')
   requireThat(t.space !== t.actor && s.epoch === t.epoch, 'Space changed. Check the current members.', 409)
   const editor = access(t.recipient, t.space, 'editor')
@@ -63,6 +66,7 @@ export async function transfer(path: string, b: any, me: any, invalidate: (scope
       space: word(b.scope),
       epoch: b.epoch,
       recipient: word(b.recipient),
+      recovery: b.recovery ? word(b.recovery) : undefined,
       offer: b.offer ? word(b.offer) : '',
     }
     check(t)
@@ -108,7 +112,8 @@ export async function transfer(path: string, b: any, me: any, invalidate: (scope
         'Verify again',
         409,
       )
-      if (!t.offer) {
+      if (t.recovery) applyRecovery(t, invalidate)
+      else if (!t.offer) {
         run('DELETE FROM offers WHERE space=?', t.space)
         run(
           'INSERT INTO offers VALUES(?,?,?,?,?,?,?,?)',

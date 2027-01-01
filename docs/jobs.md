@@ -73,7 +73,7 @@ The Pi Roam review highlighted replaceable execution, replay safety and attentio
 
 ## Remaining gates
 
-The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device draft sync, general multi-step planning, a complete memory graph, ownership recovery and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
+The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device draft sync, general multi-step planning, a complete memory graph and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
 
 ## Find a decision and follow up
 
@@ -247,3 +247,13 @@ Run `JM_POPULATED=1 JM_WORDS=1 JM_READ_TIMING=1 tools/trial.sh` with the local t
 In People, Archive keeps history readable and invalidates pending work and invitation links. Restore is a separate Owner decision. A second Archive request cannot restore a Space. A delayed Restore from another archive cycle cannot reopen it either. Both commands need the current Space version. After an archive, clients missing the version must refresh before writing. Even an unchanged document can no longer accept a delayed save from before the archive.
 
 Run `JM_TRANSFER=1 JM_ARCHIVE=1 tools/trial.sh` against disposable data with local Muse. The two browsers transfer ownership in both directions with fresh passkeys, then archive Notebooks while a review is waiting for permission to share. Check that the Editor can still read the document and cannot write or restore. The Owner restores, the trial kills and restarts the API, and both the old approval and pre-archive save must fail. Only a fresh save may change the preserved edit. This exercises the server and browser paths with virtual authenticators. It does not certify physical-device recovery.
+
+## Lost Owner drill
+
+Ownership recovery is opt-in per shared Space. An Owner with two registered passkeys can open People → Owner recovery and nominate one current Editor. Keep the second passkey on a separate authenticator. The app counts credentials and cannot prove physical separation. The Editor must accept. Both steps, withdrawal, veto and the final takeover require a fresh passkey. Record the Space ID offline before losing access.
+
+Only drill on disposable homes. Stop the supervisor and API first. Use the installation’s exact JM_DATA and JM_ORIGIN and its JM_RECOVERY_JOURNAL if configured. Run `bun tools/declare-loss.ts SPACE_ID` and provide the member-visible reason on standard input followed by EOF. Never include credentials or private details. The command checks the host lock and authority journal. It takes no recipient argument and displays only the case ID. Restart the same home. Members see the case in the Spaces graph and People.
+
+Declaring loss freezes the Space, disconnects its model, invalidates links and stops pending work. Without prior consent there is no takeover. With consent, the named Editor waits 72 hours, opens People, checks the window and verifies a passkey within the next 24 hours. This claim window is a pilot default. An expired or invalidated case stays read-only. A returning Owner can veto and explicitly restore. A successful claim removes the lost Owner from that Space and records both IDs and the case in the transfer ledger. Personal accounts remain separate. The successor must reconnect a model. Restoring a database clears nominations and disables any open claim. The host and its clock must be trusted.
+
+`JM_LOSS=1 tools/trial.sh` runs the two-browser drill against disposable data. It stops the API, declares loss with and without a successor, verifies notice and veto, shifts only the fixture timestamps by 73 hours and checks takeover, preserved shared content, former Owner removal, private isolation and replay refusal. Virtual passkeys and simulated time do not establish real device behavior or real elapsed notification delivery.

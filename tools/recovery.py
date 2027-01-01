@@ -228,6 +228,14 @@ def plan_resume(db, enabled):
     return [row[0] for row in db.execute("SELECT id FROM resume ORDER BY id")]
 
 
+def clear_succession(db):
+    sql = db.execute
+    # Never revive a revoked nomination or a past consent window from backup.
+    if sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='successors'").fetchone():
+        sql("DELETE FROM successors")
+        sql("UPDATE loss_cases SET editor=NULL WHERE status='open'")
+
+
 def reconcile(db, resume_local=False):
     sql = db.execute
     for table in (
@@ -239,6 +247,7 @@ def reconcile(db, resume_local=False):
         "approval_checks",
     ):
         sql(f"DELETE FROM {table}")
+    clear_succession(db)
     resumed = plan_resume(db, resume_local)
     sql(
         "UPDATE spaces SET epoch=epoch+1, model=CASE WHEN id IN (SELECT source FROM resume) THEN model END"
