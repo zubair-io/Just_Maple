@@ -38,5 +38,5 @@ Open a ready PR from a focused branch with a standalone issue link such as `Clos
 - **Repository policy** checks the linked issue and every proposed commit for attribution, subject, linear history and source file size.
 - **Tooling tests** exercise those rules in disposable Git repositories.
 - **Angular and Bun** compiles the application and runs the server tests.
-- **Apple sign-in** type-checks the Mac shell and compiles the WebView trial.
+- **Apple sign-in** checks the Release home policy, builds the Mac preview and compiles both WebView trial variants.
 - **Secret scan** runs Gitleaks against the proposed history.

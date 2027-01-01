@@ -19,15 +19,43 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 // The verifier and signing key live only in this native attempt. Nothing is
 // persisted to WebKit storage except the HttpOnly cookie on success.
 final class NativeExchange {
+    #if JM_PREVIEW
+    static let scheme = "app.justmaple.blackmaple.preview"
+    #else
     static let scheme = "app.justmaple.blackmaple"
+    #endif
+
+    static func configuredHome(bundle: String?, environment: String?) -> URL? {
+        #if DEBUG
+        let address = environment ?? (bundle?.isEmpty == false ? bundle : "http://localhost:4381")
+        #else
+        let address = bundle
+        #endif
+        guard let address, let url = URL(string: address), url.absoluteString == address else { return nil }
+        return try? NativeExchange(home: url).home
+    }
+
+    static func permits(_ url: URL, home: URL) -> Bool {
+        url.scheme == home.scheme && url.host == home.host && url.port == home.port &&
+            url.user == nil && url.password == nil
+    }
+
     static let callback = scheme + ":/session"
     private let key = P256.Signing.PrivateKey()
     private let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).web }
     private let state = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).web }
     let home: URL
     init(home: URL) throws {
-        guard home.host != nil, home.user == nil, home.password == nil, home.query == nil,
-              home.fragment == nil, home.path.isEmpty else { throw URLError(.badURL) }
+        guard let host = home.host, !host.isEmpty, host == host.lowercased(),
+              let scheme = home.scheme, home.user == nil, home.password == nil,
+              home.query == nil, home.fragment == nil, home.path.isEmpty else { throw URLError(.badURL) }
+        if let port = home.port {
+            guard (1...65535).contains(port), port != (scheme == "https" ? 443 : 80) else {
+                throw URLError(.badURL)
+            }
+        }
+        let canonical = scheme + "://" + host + (home.port.map { ":\($0)" } ?? "")
+        guard home.absoluteString == canonical else { throw URLError(.badURL) }
         #if DEBUG
         let local = home.scheme == "http" && home.host == "localhost"
         #else

@@ -100,7 +100,14 @@ The recovery contract follows the Paper Aero and Pi Roam findings. Each dispatch
 
 ## Apple sign-in and lost sessions
 
-Open the same home in a browser and enroll a passkey before using the Apple app. Debug builds default to localhost on port 4381. For a pilot set the origin through JM_ORIGIN or a JMHome bundle entry in Release. Use a fixed HTTPS origin without a trailing slash. Do not point a real device at a temporary test database.
+Build a separate preview with a distinct application identifier and callback. Run these commands from the repository root with Xcode installed.
+
+- `tools/apple-preview.sh mac-local` builds a Debug app for the local development server. Set `JM_MAC_SIGN_IDENTITY="Apple Development"` to use an existing signing identity. The default signature is ad hoc.
+- `tools/apple-preview.sh mac https://your-host.example` builds a Release preview pinned to your HTTPS server. Substitute your own origin. The script prints the verified bundle path. This is a local build without notarization.
+- After building the web app, run `tools/apple-preview.sh simulator https://localhost:4498` then `tools/simulator-preview.sh`. It creates a disposable iPhone, trusts a temporary test CA only there, checks the Release WebView reaches the setup API despite an environment override, and saves a screenshot under `.local/evidence`. Set JM_SIM_RUNTIME and JM_SIM_TYPE for another installed runtime and compatible phone. The test removes its Simulator on exit.
+- To check the preview callback, compile the trial below with an extra `-D JM_PREVIEW`, output `.local/native-preview`, and set `JM_PREVIEW=1` alongside JM_NATIVE. Chromium observes the requested callback and passes it to the Swift test. This leaves OS callback delivery and a physical passkey for the device trial.
+
+Open the same home in a browser and enroll a passkey before using the Apple app. Debug builds default to localhost on port 4381. Release reads only the JMHome bundle entry set through JM_HOME_ORIGIN at build time and ignores JM_ORIGIN. Use a fixed HTTPS origin without a trailing slash. Do not point a real device at a temporary test database.
 
 The Apple shell opens the system browser for a fresh assertion using [ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession). The first-party exchange uses the external browser pattern from [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) and the S256 method from [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636). The app retains the verifier and ephemeral signing key in native memory for one attempt. The callback carries a code and state. A server nonce requires a signature from the bound key. The code expires in 60 seconds and cannot survive server restart. The resulting HttpOnly cookie lives in a nonpersistent WebView store.
 
