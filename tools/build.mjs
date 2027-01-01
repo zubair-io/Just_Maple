@@ -31,3 +31,4 @@ await build({
   ],
 })
 copyFileSync('src/web/index.html', outdir + '/index.html')
+copyFileSync('src/web/alerts.js', outdir + '/alerts.js')
