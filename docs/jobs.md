@@ -484,7 +484,7 @@ copy it into browser storage, logs, screenshots or a model prompt.
 A connection belongs to exactly one personal Space or shared Space. A key
 configured for one is never a fallback for another. Replacing or removing a
 connection clears the selected model and blocks affected work. The Owner must
-select a model explicitly for the new connection. A model outage does not
+set a daily token limit and select a model explicitly for the new connection. A model outage does not
 prevent reading or editing documents. Token usage stays charged to the Space
 whose model was selected. Remote provider prices remain unknown until its
 Owner configures the rate card and allowance. A paid request may incur a
