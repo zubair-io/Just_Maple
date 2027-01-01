@@ -397,3 +397,13 @@ Try “Actually only review the first document” or “Just check the last file
 An outstanding choice appears on the Spaces graph. Its links are checked against current access and the original generation each time the conversation loads. A stale choice cannot dispatch a replacement. Choosing a row returns focus to the original review. Dismissing leaves the reviews alone.
 
 Run `JM_CORRECT=1 JM_NARROW=1 tools/trial.sh` with local Muse. The trial holds a response, queues another review, asks in chat, reloads, reopens the graph decision and chooses by keyboard at phone width. It checks the two generations before explicitly stopping the other review, then verifies the fresh share as the Editor.
+
+## Upgrade with a review still running
+
+Before polling or dispatching, the worker asks Temporal for running executions on this home’s queue. It replays each exact workflow and run ID with the candidate code and no registered activities. An incompatible command, visibility failure or unreadable history prevents startup. The user’s work stays on the existing queue. Allow visibility to settle after stopping the old worker. The list is a snapshot, so run only one version at a time. Startup time grows with the number and length of active histories.
+
+For an upgrade, stop new requests and stop the old worker before cutover. Keep the previous release available. If the check fails, inspect Temporal availability first. For incompatible history, restore the compatible worker with the same home and queue, let the active runs finish and verify their results before retrying the upgrade. Never clear the queue or rewrite stored history to get past the check. Separately check database compatibility before rolling back any server migration.
+
+Run `npm run test:replay` offline. CI replays four synthetic histories. A warning for the deliberately incompatible pre-timer workflow is expected. The live drill uses `node tests/temporal/upgrade.mjs` with the development Temporal instance on loopback port 17233. It creates an isolated queue and uses recording activities in place of inference and billing.
+
+The drill starts a request with the single-call implementation from 05f814a, then runs the deferred implementation from 6619df3 until a retry timer is recorded. It shuts down the old worker, demonstrates rejection of the single-call rollback, checks the candidate and resumes the same run. It checks the exact activity arguments and counts, including a separate usage settlement. Generated histories stay in `.local/upgrade`. Keep historical samples in `tests/temporal/histories` when adding new workflow versions. Review every payload and worker identity before committing new synthetic samples. Never copy production histories into the repository.

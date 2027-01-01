@@ -5,6 +5,7 @@
   "scripts": {
     "build": "ngc -p tsconfig.web.json && node tools/build.mjs",
     "test": "bun test tests/app",
+    "test:replay": "node tests/temporal/replay.mjs",
     "start": "bun src/server/main.ts",
     "worker": "node src/worker/main.mjs"
   },
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@babel/core": "^8.1.0",
+    "@temporalio/common": "^1.28.0",
     "@types/web-push": "^3.6.4",
     "prettier": "^3.10.3"
   }
