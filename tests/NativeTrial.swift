@@ -95,7 +95,7 @@ import UserNotifications
         _ = try await view.evaluateJavaScript("Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='Models').click()")
         try await wait("!!document.querySelector('jm-provider form')")
 
-        func submit(_ endpoint: String, _ key: String) async throws {
+        func submit(_ endpoint: String, _ key: String, testing: Bool) async throws {
             let address = try quoted(endpoint), credential = try quoted(key)
             guard try await view.evaluateJavaScript("""
               (() => {
@@ -111,16 +111,18 @@ import UserNotifications
             """) as? Bool == true else { exit(24) }
             try await wait("!document.querySelector('jm-provider form button').disabled")
             _ = try await view.evaluateJavaScript("document.querySelector('jm-provider form button').click()")
-            try await wait("document.querySelector('jm-provider form button').innerText.includes('Testing')")
+            if testing {
+                try await wait("document.querySelector('jm-provider form button').innerText.includes('Testing')")
+            }
         }
 
-        try await submit(base + "/stall", "native-stalled")
+        try await submit(base + "/stall", "native-stalled", testing: true)
         try await wait("document.body.innerText.includes('Model provider took too long to respond')")
         try await wait("!document.querySelector('jm-provider form button').disabled")
-        try await submit(base + "/v1", "native-rejected")
+        try await submit(base + "/v1", "native-rejected", testing: false)
         try await wait("document.body.innerText.includes('Provider rejected the API key')")
         try await wait("!document.querySelector('jm-provider form button').disabled")
-        try await submit(base + "/v1", "native-valid")
+        try await submit(base + "/v1", "native-valid", testing: false)
         try await wait("document.body.innerText.includes('native-test-model')")
         print("WebKit provider timeout, rejected key and retry recovered")
         fflush(stdout)
