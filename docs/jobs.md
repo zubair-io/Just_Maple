@@ -315,3 +315,17 @@ separation between the durable record and the client showing it.
 The browser checks use a virtual passkey and an accessibility snapshot.
 Physical VoiceOver, real collaborators and latency on a remote host need
 separate checks.
+
+## Return after a missed review deadline
+
+After the web build, run `JM_RENEW=1 tools/trial.sh` with local Muse.
+Select an item and let the disposable fixture advance only the deadline.
+The original job timestamp stays unchanged. The worker closes the decision
+and the approval controls disappear. The trial restarts Bun and edits the
+source before choosing Review again from the personal Space.
+
+Check that every new citation names revision 2, all boxes start empty, and
+the previous generation gets HTTP 409. Keep private must leave the Editor's
+revision intact. Source access, model and audience changes require a new
+request. A notification is never an authorization. This trial covers
+the no-notification path and does not measure external delivery.

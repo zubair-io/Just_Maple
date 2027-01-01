@@ -1,3 +1,4 @@
+import { pendingDeadline } from './review-decisions'
 import { access, all, db, hash, one, requireThat, run } from './store'
 import { revision } from './revisions'
 
@@ -51,7 +52,7 @@ export function recordApproval(j: any, choices: number[], items: any[]) {
     j.id,
     binding(j),
     JSON.stringify(expected),
-    j.updated + 86400000,
+    pendingDeadline(j),
   )
 }
 

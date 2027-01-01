@@ -1,3 +1,4 @@
+import { expireReviews } from './review-decisions'
 import { planReview, publishAttempt } from './sections'
 import { pick, reserve, finish } from './scheduler'
 import { search, reference, excerpt } from './memory'
@@ -10,10 +11,7 @@ export function reconcile() {
     "UPDATE jobs SET state='blocked',detail='Model response unknown after interruption. Check before retrying.' WHERE state='running' AND updated<?",
     expired,
   )
-  run(
-    "UPDATE jobs SET state='blocked',detail='Approval expired. Review again.' WHERE state='waiting' AND updated<?",
-    Date.now() - 86400000,
-  )
+  expireReviews()
 }
 export function next() {
   reconcile()

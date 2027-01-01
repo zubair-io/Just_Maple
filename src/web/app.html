@@ -98,13 +98,21 @@
                       <button class="pill" [attr.aria-label]="'Stop '+j.prompt.slice(0,80)" [disabled]="offline" (click)="act('stop',{id:j.id,generation:j.generation})">Stop</button>
                     }
                     @if(j.state==='blocked'&&j.actor===me.id&&here.role!=='viewer'){
-                      <button class="pill" (click)="go('models',j.source)">Models</button>
-                      <button class="pill" (click)="act('retry',{id:j.id})">Retry</button>
+                      @if(j.decision?.state==='expired'){
+                        <p>Review the current documents in {{label(j.source)}} with the Space model. Choose items again before sharing with {{label(j.target)}}.</p>
+                        <button class="pill go" (click)="act('renew',{id:j.id,generation:j.generation})">Review again</button>
+                      }@else{
+                        <button class="pill" (click)="go('models',j.source)">Models</button>
+                        <button class="pill" (click)="act('retry',{id:j.id,generation:j.generation})">Retry</button>
+                      }
                     }
                     @if(j.changes){
                       <jm-changes [changes]="j.changes" (open)="go('docs',j.source);edit($event.document,$event.revision)" />
                       <p class="sub">From saved revisions · No model used</p>
                       <button class="pill" (click)="privately(j.source,j.id)">Follow up</button>
+                    }
+                    @if(j.decision?.state==='pending'){
+                      <p class="amber">Share by {{j.decision.expires|date:'medium'}} or review again. Nothing is shared automatically.</p>
                     }
                     @if(j.findings){
                       @for(f of j.findings;track f.anchor){

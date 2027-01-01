@@ -48,6 +48,7 @@ test('approved copy preserves concurrent edit and hides private source', () => {
   call(b, dest, 'save', { id: doc, base: 0, title: 'Acceptance checklist', body: 'Alex edit' })
   expect(() => call(a, a, 'share', { id: job, generation: 0, anchors: [1] })).toThrow()
   expect(call(a, a, 'share', { id: job, generation: 1, anchors: [1] }).conflict).toBeTrue()
+  expect(one("SELECT state FROM review_decisions WHERE job=? AND generation=1", job).state).toBe("consumed")
   expect(() => call(a, a, 'share', { id: job, generation: 1, anchors: [2] })).toThrow()
   expect(JSON.stringify(snapshot({ id: b, active: 1 }))).not.toMatch(/Private marker|Hidden test/)
   const conflict = snapshot({ id: b, active: 1 }).sections.find((s: any) => s.id === dest).conflicts[0]
