@@ -266,7 +266,7 @@ The server compares the stored receipt to the independent checklist check and ha
 
 For verified checklist transfers, `GET /work/{id}/why` requires the requester and current membership of both Spaces. `GET /messages/{id}/why` uses the audience of the message. The receiving Space gets only the destination explanation, even for a person who can see both sides. No model call is needed. A removed member cannot retrieve the explanation.
 
-Run `JM_WHY=1 JM_OFFLINE=1 tools/trial.sh` on a disposable home with local Muse. The trial checks both screens, the destination response fields, rejection of a request for the private job, and loss of access after removal.
+Run `JM_OFFLINE=1 tools/trial.sh` on a disposable home with local Muse. The trial checks both screens, the destination response fields, rejection of a request for the private job, and loss of access after removal.
 
 ## Viewer access during active work
 
