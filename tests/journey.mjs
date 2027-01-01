@@ -346,7 +346,7 @@ try {
   await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
   if (process.env.JM_RECOVERY_TRIAL)
-    await (await import('./recovery.mjs')).recovered({ a, b, click, see, state })
+    await (await import('./recovery.mjs')).recovered({ a, b, click, see, state, send })
   await option(a, 'Signed-in devices')
   await field(a, 'Passkey name', 'Spare security key')
   await click(a, 'Add passkey')

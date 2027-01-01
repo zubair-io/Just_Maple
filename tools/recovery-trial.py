@@ -66,6 +66,19 @@ def run(root):
         wait(lambda: (root / "snapshot").exists())
         backup(live, first)
         (root / "snapshot.ready").touch()
+        wait(lambda: (root / "pause-worker").exists())
+        stop()
+        # Save a real chat request with no opportunity to start its workflow.
+        api_log = root / "api-only.log"
+        with api_log.open("wb") as output:
+            host = subprocess.Popen(
+                ["bun", "src/server/main.ts"],
+                env=dict(env, JM_DATA=str(live)),
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        wait(lambda: "Just Maple listening" in api_log.read_text())
+        (root / "pause-worker.ready").touch()
         for phase, app, workflow in [
             ("workflow-ahead", first, last),
             ("app-ahead", last, first),
@@ -76,7 +89,11 @@ def run(root):
                 backup(live, last)
                 seal(live, journal, anchor)
             home = root / (phase + "-home")
-            report = stage(app, workflow, journal, anchor, home)
+            report = stage(app, workflow, journal, anchor, home, resume_local=True)
+            check(
+                len(report["resumed"]) == int(phase == "app-ahead"),
+                "Incorrect restore plan",
+            )
             check(report["verified"] == 1, "Missing receipt")
             check(
                 report["missing_from_snapshot"]["revisions"]
@@ -113,7 +130,17 @@ def run(root):
             activate(home, journal, anchor, env["JM_ORIGIN"])
             start(home)
             (root / (phase + ".ready")).touch()
-        check(trial.wait(timeout=100) == 0, "Browser recovery checks failed")
+        check(trial.wait(timeout=210) == 0, "Browser recovery checks failed")
+        with closing(source(home / "app.sqlite")) as db:
+            check(
+                db.execute(
+                    "SELECT count(*),count(actual) FROM calls WHERE job=?",
+                    (report["resumed"][0],),
+                ).fetchone()
+                == (1, 1),
+                "Expected one measured call",
+            )
+            print("One model call for the recovered review")
     finally:
         if trial and trial.poll() is None:
             trial.terminate()

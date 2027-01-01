@@ -95,6 +95,13 @@ export function clearIdle(attempt: string) {
 export function recover() {
   db.transaction(() => {
     run("UPDATE calls SET slot='unknown',finished=? WHERE slot='busy'", Date.now())
+    // reserve commits before fetch. A new generation makes any delayed workflow a no-op.
+    run(
+      `UPDATE jobs SET state='queued', generation=generation+1, attempt=NULL, updated=?, detail='Queued'
+       WHERE state='running' AND attempt IS NOT NULL AND receipt IS NULL AND selected IS NULL
+       AND NOT EXISTS (SELECT 1 FROM calls WHERE job=jobs.id AND generation=jobs.generation)`,
+      Date.now(),
+    )
     run(
       "UPDATE jobs SET state='blocked',detail='Server interrupted. Check the last attempt before retrying.' WHERE state='running'",
     )

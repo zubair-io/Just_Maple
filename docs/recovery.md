@@ -12,7 +12,7 @@ A populated preview from before journal support requires a one-time baseline. Ke
 
 ## Rehearse with synthetic data
 
-Run `python3 tools/recovery-trial.py` from the repository root with the web dependencies, Temporal CLI, local Ollama and Chromium available. TEMPORAL_BIN and CHROME_BIN can point to the executables. This uses new ports, temporary folders and virtual passkeys. It captures revision 3 with a shared document and an active note, then forgets the note, creates revision 4 and removes the second member. It restores both combinations and asserts the old sessions fail, fresh sign-ins work, search and document access respect revocation, neither note version returns and the verified receipt remains. The temporary folders are removed on exit.
+Run `python3 tools/recovery-trial.py` from the repository root with the web dependencies, Temporal CLI, local Ollama and Chromium available. TEMPORAL_BIN and CHROME_BIN can point to the executables. This uses new ports, temporary folders and virtual passkeys. It captures revision 3 with a shared document and an active note, then forgets the note, creates revision 4 and removes the second member. It also saves a review from chat while Temporal is offline. With the latest application snapshot the same request must produce verified quotations and exactly one measured call. With the older snapshot it must remain absent. The trial restores both combinations and asserts the old sessions fail, fresh sign-ins work, search and document access respect revocation, neither note version returns and the verified receipt remains. The temporary folders are removed on exit.
 
 ## Snapshot and restore
 
@@ -36,7 +36,9 @@ Use Python 3.10+ and local SQLite. Substitute private paths for the shell variab
    python3 tools/recovery.py stage "$APP_SNAPSHOT" "$WORKFLOW_SNAPSHOT" "$JOURNAL" "$CHECKPOINT" "$STAGED"
    ```
 
-4. Review review.json and inspect the staged application database read-only. Check the Space IDs, archive flags, membership and document counts, actual roles, missing inserts, discarded decisions, usage holds and cancelled work. The insertion counts describe post-snapshot events. They cannot reconstruct missing content. A later verified effect without a matching receipt, a broken chain or loss of the owner prevents activation. Reconcile against a newer backup. Never infer a grant or reconstruct document text from Temporal.
+   The default cancels unfinished work. To recover local answers and reviews that never reached Ollama, append `--resume-local` to the stage command. Use it only with the same trusted local endpoint. A gap between the application and the sealed journal disables resumption for the entire snapshot. A request with a destination, approval, receipt, removed access, changed binding or any call reservation for its current generation cannot resume. The server checks permissions, inputs and spending limits again before dispatch.
+
+4. Review review.json and inspect the staged application database read-only. Check the Space IDs, archive flags, membership and document counts, actual roles, missing inserts, discarded decisions, usage holds and cancelled work. Check each request ID listed under `resumed` and its retained source model. Activation followed by startup allows these requests to run without waiting for sign-in. If any look wrong, stage again in a fresh directory without the option. The insertion counts describe post-snapshot events. They cannot reconstruct missing content. A later verified effect without a matching receipt, a broken chain or loss of the owner prevents activation. Reconcile against a newer backup. Never infer a grant or reconstruct document text from Temporal.
 
    ```sh
    sqlite3 -readonly "$STAGED/app.sqlite" 'SELECT space,person,role FROM members ORDER BY space,person'
@@ -50,4 +52,4 @@ Use Python 3.10+ and local SQLite. Substitute private paths for the shell variab
    JM_DATA="$STAGED" PORT="$ORIGINAL_LOCAL_PORT" tools/dev.sh
    ```
 
-   A new worker secret and queue isolate earlier workflows. Sessions, invitation links, pending approvals and provider bindings are cleared. Sign in again using an enrolled passkey, check membership, re-establish the model and review interrupted jobs individually. This version cancels unfinished jobs at restore. It does not automatically resume queued work or reconcile historical Temporal executions. An unknown model call keeps the slot on hold. Counters and charged usage are preserved. Make a fresh backup after cutover.
+   A new worker secret and queue isolate earlier workflows. Sessions, invitation links, pending approvals and provider bindings are cleared except the local bindings required by resumed requests. Sign in again using an enrolled passkey, check membership, re-establish the model and review interrupted jobs individually. Each resumed request keeps its identity and starts a new generation on the replacement queue. Historical Temporal executions stay isolated. An unknown model call keeps the slot on hold. Counters and charged usage are preserved. Make a fresh backup after cutover.
