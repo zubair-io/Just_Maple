@@ -146,7 +146,13 @@ function change(actor: string, b: any) {
   }
   if (b.action === 'forget') {
     access(actor, scope, 'editor')
-    run('UPDATE notes SET body=NULL,version=version+1 WHERE id=? AND scope=?', b.id, scope)
+    requireThat(
+      run(
+        'UPDATE notes SET body=NULL,version=version+1 WHERE id=? AND scope=? AND body IS NOT NULL',
+        b.id,
+        scope,
+      ).changes,
+    )
     invalidate(scope)
     return {}
   }

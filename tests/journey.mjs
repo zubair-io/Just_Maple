@@ -111,10 +111,36 @@ try {
     'How many documents are in Maple? Review the Maple requirements and put the missing tests in Notebooks.',
   )
   await see(a, 'Maple has 1 document')
+  let dropped = 0
+  await a.route('**/command', async (route) => {
+    if (!dropped && route.request().postDataJSON().text === 'Where are we?') {
+      await route.fetch()
+      dropped++
+      return route.abort()
+    }
+    await route.continue()
+  })
   await send(a, 'Where are we?')
+  await see(a, 'Where are we?')
+  await a.waitForTimeout(1200)
+  assert.equal(dropped, 1)
+  assert.equal(await a.getByText('Where are we?', { exact: true }).count(), 1)
+  assert.equal(
+    await a.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('jm:outbox:')).length),
+    0,
+  )
+  console.log('Lost acknowledgment replayed once')
   await see(a, /queued|running|waiting/)
   console.log('Count first and status answered during work')
   await nav(b, 'Notebooks')
+  await b.getByLabel('Shared with Zubair', { exact: true }).fill('Shared draft')
+  await click(b, 'Ask privately')
+  assert.equal(await b.getByLabel('Only you · Notebooks model', { exact: true }).inputValue(), '')
+  await b.locator('tr-composer textarea').fill('Private draft')
+  await nav(b, 'Notebooks')
+  await b.getByRole('button', { name: 'Ask privately', exact: true }).waitFor()
+  assert.equal(await b.getByLabel('Shared with Zubair', { exact: true }).inputValue(), 'Shared draft')
+  console.log('Private and shared drafts isolated')
   await option(b, 'Documents')
   await b.getByText('Acceptance checklist').first().click()
   await field(b, 'Document text', 'Alex edit')

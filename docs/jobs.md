@@ -25,6 +25,10 @@ The test records screenshots under .local/evidence and exits nonzero if an asser
 | Recover | The API process dies after the save. The same browser session can reopen revision 3 after restart |
 | Remove | Editor loses the Space in both UI and state response |
 
+## Conversation continuity
+
+A private follow-up has a separate composer draft from a public message in the same Space. The tab stores an unacknowledged chat send in session storage with its actor, client key and audience version. After a dropped response or reload the tab retries the same key. Replies from another account cannot drain that queue. Closing the tab before delivery may lose the pending send. An explicit “Remember that …” stores a personal note and a source ID. Forget removes the active note and excludes that source from routine inference history. This does not erase the original message or already delivered downstream answers.
+
 ## Decisions from earlier harnesses
 
 Paper Aero’s quick-answer path could consume a longer request. The count fast path here requires full input coverage. The review path retains the count as a separate observation. Its verifier reads the persisted revision and checks the base, unchanged text and chosen findings. Source quotes attest to presence only. They cannot establish that the recommendation is correct.
@@ -33,4 +37,4 @@ The Pi Roam review highlighted replaceable execution, replay safety and attentio
 
 ## Remaining gates
 
-The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, a durable client outbox, general multi-step planning, a complete memory graph, passkey management and native system-browser handoff. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container is a build target. Browser sign-in is the tested path. Never expose this development server or Temporal to the internet.
+The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, passkey management and native system-browser handoff. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container is a build target. Browser sign-in is the tested path. Never expose this development server or Temporal to the internet.

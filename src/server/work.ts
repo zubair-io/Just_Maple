@@ -54,6 +54,17 @@ export function ask(actor: string, b: any) {
     scope = b.scope || actor
   const here = access(actor, scope, 'editor')
   const personal = scope === actor
+  if (b.person) requireThat(b.person === actor, 'Account changed. Check the message.', 409)
+  if (!personal && b.epoch !== undefined)
+    requireThat(here.epoch === b.epoch, 'Space changed. Check the audience before resending.', 409)
+  if (b.reader && b.readerEpoch !== undefined)
+    requireThat(access(actor, b.reader).epoch === b.readerEpoch, 'Reader permissions changed.', 409)
+  if (personal && /^remember(?: that)?\s+/i.test(text) && !text.includes('\n')) {
+    const value = word(text.replace(/^remember(?: that)?\s+/i, ''), 2000)
+    const message = append(actor, scope, text, null, 'Saved to your private memory.')
+    run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, message, value)
+    return { message }
+  }
   if (/^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
     const jobs = all(
       'SELECT state,kind FROM jobs WHERE actor=? AND scope=? AND (source=? OR source IN (SELECT space FROM members WHERE person=?)) ORDER BY updated DESC LIMIT 5',
@@ -199,12 +210,13 @@ export function loadInputs(j: any) {
 export function share(actor: string, b: any) {
   const j = one('SELECT * FROM jobs WHERE actor=? AND id=?', actor, b.id)
   requireThat(
-    j?.state === 'waiting' && j.target && now() - j.updated < 86400000,
+    j?.state === 'waiting' && j.generation === b.generation && j.target && now() - j.updated < 86400000,
     'Approval expired or already used',
     409,
   )
   valid(j)
   loadInputs(j)
+  requireThat(Array.isArray(b.anchors), 'Choose findings', 400)
   const selected = JSON.parse(j.findings)
     .filter((f: any) => b.anchors.includes(f.anchor))
     .map((f: any) => ({ anchor: id(), item: f.item }))
