@@ -26,7 +26,8 @@ const pending = new Map<
 const initial = () => !one('SELECT 1 FROM people WHERE active=1')
 const invitation = (token: string) =>
   one('SELECT * FROM invitations WHERE digest=? AND expires>? AND claimant IS NULL', hash(token), Date.now())
-export const cookie = (token: string, seconds = 604800) =>
+const sessionSeconds = 7 * 24 * 60 * 60
+export const cookie = (token: string, seconds = sessionSeconds) =>
   'jm=' +
   token +
   '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' +
@@ -46,7 +47,7 @@ for (const s of all('SELECT id FROM sessions WHERE id NOT IN (SELECT session FRO
   run("INSERT INTO clients VALUES(?,?,'Browser',NULL)", s.id, id())
 function createSession(person: string, credential: string, label: string) {
   const token = secret()
-  run('INSERT INTO sessions VALUES(?,?,?,?)', hash(token), person, credential, Date.now() + 604800)
+  run('INSERT INTO sessions VALUES(?,?,?,?)', hash(token), person, credential, Date.now() + sessionSeconds * 1000)
   run('INSERT INTO clients VALUES(?,?,?,?)', hash(token), id(), label, Date.now())
   return Response.json({}, { headers: { 'Set-Cookie': cookie(token), 'Cache-Control': 'no-store' } })
 }
