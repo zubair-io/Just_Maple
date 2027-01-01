@@ -44,6 +44,16 @@ class Recovery(unittest.TestCase):
             )
             self.head.update(seq=n, tip=digest)
 
+    def test_missing_withdrawal_suppresses_old_acceptance(self):
+        self.db.executescript("""
+            CREATE TABLE judgments(job,version);
+            INSERT INTO judgments VALUES('j','answer'),('j','save');
+        """)
+        replay(self.db, "judgments.insert", {"job": "j", "version": "answer"})
+        self.assertEqual(
+            self.db.execute("SELECT * FROM judgments").fetchall(), [("j", "save")]
+        )
+
     def test_every_record_must_match_the_retained_checkpoint(self):
         verify(self.db, self.start, self.head)
         for query in [

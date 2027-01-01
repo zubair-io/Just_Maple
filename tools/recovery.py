@@ -141,6 +141,9 @@ def replay(db, kind, row):
     sql = db.execute
     if table == "commands":
         sql("INSERT OR IGNORE INTO fenced_commands VALUES(:actor,:id)", row)
+    elif table == "judgments":
+        # Missing critiques or withdrawals must never resurrect stale acceptance.
+        sql("DELETE FROM judgments WHERE job=:job AND version=:version", row)
     elif table == "members":
         # Never recreate grants from the journal. Removal and rejoin require
         # fresh enrollment. An ownership change may quarantine the home.
@@ -343,6 +346,7 @@ def stage(snapshot, workflow, journal, seal_file, out, resume_local=False):
         k: counts.get(k + ".insert", 0)
         for k in (
             "messages",
+            "judgments",
             "notes",
             "jobs",
             "revisions",

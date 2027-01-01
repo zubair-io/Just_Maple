@@ -12,6 +12,7 @@ const fields = {
   notes: 'id scope version',
   suppressed: 'job',
   jobs: 'id generation state receipt',
+  judgments: 'job version',
   revisions: 'doc version operation',
   messages: 'id scope',
   calls: 'attempt job generation actor payer model kind started period ceiling actual finished slot cleared',

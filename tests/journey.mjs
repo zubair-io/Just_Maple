@@ -204,6 +204,7 @@ try {
         ).json(),
     )
   assert.doesNotMatch(JSON.stringify(await state(b)), /JK-774/)
+  if (process.env.JM_JUDGMENTS) await (await import('./judgments.mjs')).judgments({ a, b, see, shot, state })
   await option(a, 'Memory')
   await field(a, 'New decision', 'The prototype is called Starlight')
   await click(a, 'Remember')
@@ -262,6 +263,12 @@ try {
   await click(b, 'Close document')
   await see(b, 'Revision 4')
   console.log('Editor restored revision 2 as 4 and reread revision 3')
+  if (process.env.JM_JUDGMENTS) {
+    await see(a, 'Conclusions · needs changes')
+    await see(a, 'Checklist revision 3 · accepted')
+    await see(a, 'A newer revision exists')
+    console.log('Historical acceptance and critique survived restart')
+  }
   await click(a, 'Follow up')
   await send(
     a,
@@ -333,6 +340,8 @@ try {
     console.log('Long review delivered', result.findings.length, 'verified quotations')
   }
   await nav(a, 'Notebooks')
+  if (process.env.JM_JUDGMENTS)
+    await (await import('./judgments.mjs')).shared({ a, b, send, option, see, shot })
   if (process.env.JM_EDITING === '1')
     await (await import('./editing.mjs')).editing({ a, b, nav, option, see, click, field, shot, state })
   if (process.env.JM_MARKDOWN === '1')
@@ -345,6 +354,8 @@ try {
   else await click(a, 'Remove')
   await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
+  if (process.env.JM_JUDGMENTS)
+    assert.ok(!JSON.stringify(await state(b)).includes('Alex edit matches revision 4'))
   if (process.env.JM_RECOVERY_TRIAL)
     await (await import('./recovery.mjs')).recovered({ a, b, click, see, state, send })
   await option(a, 'Signed-in devices')
