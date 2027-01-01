@@ -53,3 +53,5 @@ Use Python 3.10+ and local SQLite. Substitute private paths for the shell variab
    ```
 
    A new worker secret and queue isolate earlier workflows. Sessions, invitation links, pending approvals and provider bindings are cleared except the local bindings required by resumed requests. Sign in again using an enrolled passkey, check membership, re-establish the model and review interrupted jobs individually. Each resumed request keeps its identity and starts a new generation on the replacement queue. Historical Temporal executions stay isolated. An unknown model call keeps the slot on hold. Counters and charged usage are preserved. Make a fresh backup after cutover.
+
+The journal records only the job and version for a judgment. If the backup lacks a later judgment, staging removes older decisions for that version to prevent stale acceptance after a withdrawal. Review the missing judgment count and use a newer backup to recover the original feedback.

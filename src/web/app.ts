@@ -1,3 +1,4 @@
+import { Verdict } from './verdict'
 import { DocumentEditor } from './document-editor'
 import { api, deliverPending, enqueue, selectSpace, type PendingChoice } from './delivery'
 import { PersonalDraft, currentDevice, allowedRequest, purgeChanged } from './drafts'
@@ -9,7 +10,7 @@ import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/
 
 @Component({
   selector: 'jm-app',
-  imports: [FormsModule, Icon, Line, Panel, Composer],
+  imports: [Verdict, FormsModule, Icon, Line, Panel, Composer],
   templateUrl: './app.html',
   host: {
     '[class.one]': 'width<700',

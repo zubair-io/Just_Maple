@@ -251,7 +251,7 @@
           @case('work'){
             @for(a of alerts;track $index){<button class="row amber" (click)="go(a.page,a.scope)">{{a.label}} · {{label(a.scope)}}</button>}
             @for(s of spaces;track s.id){
-              @for(j of s.jobs;track j.id){<button class="row" (click)="go('chat',s.id)"><span>{{j.prompt}}<small>{{s.name}} · {{j.state}} · {{(j.queue||j.detail).slice(0,100)}}</small></span></button>}
+              @for(j of s.jobs;track j.id){<button class="row" (click)="go('chat',s.id)"><span>{{j.prompt}}<small>{{s.name}} · {{j.state==='verified'?'checklist save verified':j.state}} · {{(j.queue||j.detail).slice(0,100)}}</small></span></button>}
             }
           }
           @case('chat'){
@@ -269,7 +269,7 @@
                 @if(m.answer){<p class="result">{{m.answer}}</p>}
                 @if(job(m.job);as j){
                   <div class="result" aria-live="polite">
-                    <small class="sub">Just Maple · {{j.state}}</small>
+                    <small class="sub">Just Maple · {{j.state==='verified'?'checklist save verified':j.state}}</small>
                     @if(j.queue){<p>{{j.queue}}</p>}@else if(j.detail!==m.answer){<p>{{j.detail}}</p>}
                     @if(j.actor===me.id&&(j.state==='running'||j.state==='queued')){<button class="pill" (click)="act('stop',{id:j.id})">Stop</button>}
                     @if(j.state==='blocked'&&j.actor===me.id){
@@ -286,6 +286,13 @@
                         <p>Only the checked items go to {{label(j.target)}} ({{audienceOf(j.target)}}). They remain visible to future members. Source quotes stay private.</p>
                         <div class="acts"><button class="pill go" (click)="share(j)">Share selected with {{label(j.target)}}</button>
                         <button class="pill" (click)="act('decline',{id:j.id,generation:j.generation})">Keep private</button></div>
+                      }
+                    }
+                    @for(a of [j.quality,j.checked];track a ? a.version+':'+here.epoch : $index){
+                      @if(a){
+                        <jm-verdict [assessment]="a" [requester]="j.actor===me.id" [personal]="personal"
+                          [editable]="!offline && !here.archived && here.role!=='viewer'"
+                          (decide)="act('judge',{id:j.id,epoch:here.epoch,saved:a===j.checked,...$event.args},$event.done)" />
                       }
                     }
                     @if(j.usage){

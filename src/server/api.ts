@@ -1,3 +1,4 @@
+import { assessments, judge } from './judgments'
 import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
 import { restore } from './revisions'
@@ -67,6 +68,7 @@ export function snapshot(me: any) {
       .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
       .map(({ inputs, attempt, selected, ...j }) => ({
         ...j,
+        ...assessments(j),
         queue: queueDetail(j),
         findings: JSON.parse(j.findings),
         usage: JSON.parse(j.usage),
@@ -117,6 +119,7 @@ function change(actor: string, b: any) {
     run("INSERT INTO members VALUES(?,?,'owner')", key, actor)
     return { id: key }
   }
+  if (b.action === 'judge') return judge(actor, b)
   if (b.action === 'ask') return ask(actor, b)
   if (b.action === 'retry') {
     const j = one(
