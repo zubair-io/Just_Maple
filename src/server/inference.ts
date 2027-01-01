@@ -169,6 +169,13 @@ export async function execute(key: string, generation: number) {
     )
       return
     const answer = data.choices?.[0]?.message?.content?.trim()
+    requireThat(
+      !data.choices?.[0]?.message?.tool_calls?.length &&
+        !data.choices?.[0]?.message?.function_call &&
+        !['tool_calls', 'function_call'].includes(data.choices?.[0]?.finish_reason),
+      'Model requested an action that this review cannot perform',
+      409,
+    )
     requireThat(answer && data.choices?.[0]?.finish_reason !== 'length', 'No complete answer returned', 409)
     invalidReview = false
     valid(j)
