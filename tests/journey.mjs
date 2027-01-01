@@ -336,6 +336,8 @@ try {
     await (await import('./editing.mjs')).editing({ a, b, nav, option, see, click, field, shot, state })
   if (process.env.JM_MARKDOWN === '1')
     await (await import('./markdown.mjs')).markdown({ a, b, nav, option, see, click, field, shot, state })
+  if (process.env.JM_CHOICE === '1')
+    await (await import('./choice.mjs')).choice({ a, b, click, see, shot, send, nav, state, field })
   await option(a, 'People')
   if (process.env.JM_OFFLINE === '1')
     await (await import('./reconnect.mjs')).revokeOffline({ a, b, nav, click, see })

@@ -138,3 +138,11 @@ As with disconnected workers, presence only indicates recent contact. A saved re
 In the intended Space, open Documents and choose New document. Check the Space under the title before saving. Fold document shows a short excerpt. Expand document brings back the whole source for editing. Only Save document writes a revision.
 
 Run `JM_MARKDOWN=1 tools/trial.sh` to insert a long multiline string into the phone-sized editor and compare the text on desktop under a different account. The test covers headings, indented lists, trailing spaces, fenced code, Unicode and literal HTML containing an instruction. It checks document and job counts in every accessible Space. This exercises browser text insertion, not a physical phone's clipboard or rich-text conversion.
+
+### Choose between two Spaces with the same name
+
+Ask in personal chat for a document count or a review. If a name matches multiple accessible Spaces, choose the intended one by its icon, members, first document and short identifier. A matching old name can refer to a renamed Space. Choosing a destination for findings still requires separate approval to share them.
+
+The choice belongs to this tab and session. After reloading, open Choose a Space on your personal stop. The request stays in the tab's pending queue until you choose or cancel it. If a candidate disappears, changes its name or loses access, check the audience before sending again. The server verifies the selection against the current matching Spaces and membership. An unresolved choice makes no command receipt, job or shared write.
+
+Run `JM_CHOICE=1 tools/trial.sh` for a duplicate destination with real local inference, then a duplicate source with reload, keyboard selection and cancellation at phone width. The browser uses two independent virtual passkeys. This does not test continuing a pending choice on a different device.

@@ -1,5 +1,30 @@
 import { allowedRequest, currentDevice } from './drafts'
-class Rejected extends Error {}
+type SpaceRef = { id: string; name: string; epoch: number }
+type Choice = { slot: 'source' | 'target'; options: SpaceRef[]; source?: SpaceRef }
+export type PendingChoice = { key: string; choice: Choice; text: string }
+class Rejected extends Error {
+  constructor(
+    message: string,
+    public choice?: Choice,
+  ) {
+    super(message)
+  }
+}
+export function selectSpace(item: PendingChoice, index: number) {
+  const raw = sessionStorage.getItem(item.key)
+  if (!raw) return
+  const { waiting, ...request } = JSON.parse(raw)
+  if (!waiting || JSON.stringify(waiting) !== JSON.stringify(item.choice)) return
+  if (index < 0) {
+    sessionStorage.removeItem(item.key)
+    return
+  }
+  const selected = waiting.options[index]
+  if (!selected) return
+  request.bindings = { ...request.bindings, [waiting.slot]: { ...selected, source: waiting.source } }
+  sessionStorage.setItem(item.key, JSON.stringify(request))
+}
+
 export async function api(path: string, body: unknown = {}) {
   const res = await fetch('/' + path, {
     method: 'POST',
@@ -7,7 +32,7 @@ export async function api(path: string, body: unknown = {}) {
     body: JSON.stringify(body),
   })
   const result = await res.json()
-  if (!res.ok) throw new Rejected(result.error || 'Request failed')
+  if (!res.ok) throw new Rejected(result.error || 'Request failed', result.choice)
   return result
 }
 
@@ -41,7 +66,7 @@ export function enqueue(
 export async function deliverPending(
   key: string,
   state: any,
-): Promise<{ sent?: boolean; error?: string; restore?: any } | undefined> {
+): Promise<{ sent?: boolean; error?: string; restore?: any; pending?: PendingChoice } | undefined> {
   const raw = sessionStorage.getItem(key)
   if (!raw || sending.has(key)) return
   sending.add(key)
@@ -51,10 +76,22 @@ export async function deliverPending(
       sessionStorage.removeItem(key)
       return { error: 'Access changed. Check the conversation before sending again.' }
     }
+    // A reload may redisplay a decision, but must never turn it into a dispatch.
+    if (request.waiting) return { pending: { key, choice: request.waiting, text: request.text } }
     await api('command', request)
     sessionStorage.removeItem(key)
     return { sent: true }
   } catch (e) {
+    if (e instanceof Rejected && e.choice && sessionStorage.getItem(key) === raw) {
+      const request = JSON.parse(raw)
+      try {
+        sessionStorage.setItem(key, JSON.stringify({ ...request, waiting: e.choice }))
+        return { pending: { key, choice: e.choice, text: request.text } }
+      } catch {
+        sessionStorage.removeItem(key)
+        return { error: 'Could not save your choice. Check browser storage.', restore: request }
+      }
+    }
     if (e instanceof Rejected || e instanceof SyntaxError) {
       sessionStorage.removeItem(key)
       return e instanceof Rejected
