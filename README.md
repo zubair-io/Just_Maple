@@ -12,7 +12,7 @@ npm ci
 tools/dev.sh
 ```
 
-Open the localhost URL printed by the launcher. Only first enrollment needs the host setup key printed in that terminal. Register, then verify a passkey. Configure the local model in each Space that needs it. If you lose all your passkeys there is no account reset. Real home deployment and native passkey handoff remain unverified.
+Open the localhost URL printed by the launcher. Only first enrollment needs the host setup key printed in that terminal. Register, then verify a passkey. Configure the local model in each Space that needs it. If you lose all your passkeys there is no account reset. The [Apple sign-in trial](docs/jobs.md#apple-sign-in-and-lost-sessions) uses a disposable Mac WebView. The system callback on a signed device and real home deployment remain unverified.
 
 [Jobs, limitations and recovery tests](docs/jobs.md) · [Transit Angular](https://github.com/zubair-io/transit-angular)
 
@@ -36,4 +36,5 @@ Open a ready PR from a focused branch with a standalone issue link such as `Clos
 - **Repository policy** checks the linked issue and every proposed commit for attribution, subject, linear history and source file size.
 - **Tooling tests** exercise those rules in disposable Git repositories.
 - **Angular and Bun** compiles the application and runs the server tests.
+- **Apple sign-in** type-checks the Mac shell and compiles the WebView trial.
 - **Secret scan** runs Gitleaks against the proposed history.

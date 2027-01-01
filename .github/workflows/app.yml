@@ -26,3 +26,15 @@ jobs:
       - run: npm run build
       - run: npx tsc -p tsconfig.server.json
       - run: npm test
+  native:
+    runs-on: macos-latest
+    name: Apple sign-in
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the native shell and build the handoff trial
+        run: |
+          xcrun swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-macos14.0" src/apple/JustMaple/*.swift
+          xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/native-trial"

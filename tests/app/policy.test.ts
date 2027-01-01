@@ -292,3 +292,70 @@ test('a closed workflow only blocks its own undelivered generation', async () =>
   blockClosed(job, 2)
   expect(state()).toBe('ready')
 })
+
+test('native callback binds home, S256, state, fresh nonce and device, once only', async () => {
+  const { createHash, generateKeyPairSync, sign } = await import('node:crypto')
+  const { origin } = await import('../../src/server/store')
+  const { binding, issue, exchange } = await import('../../src/server/handoff')
+  const pair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const device = pair()
+  const verifier = 'z'.repeat(43)
+  const params = {
+    state: 's'.repeat(43),
+    challenge: createHash('sha256').update(verifier).digest('base64url'),
+    method: 'S256',
+    home: origin,
+    callback: 'app.justmaple.blackmaple:/session',
+    key: device.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+  }
+  for (const bad of [
+    { method: 'plain' },
+    { callback: 'https://example.org' },
+    { home: 'https://example.org' },
+    { key: 'x' },
+  ])
+    expect(() => binding({ ...params, ...bad })).toThrow()
+  const credential = id()
+  run('INSERT INTO credentials VALUES(?,?,?,0)', credential, a, new Uint8Array(1))
+  const data = binding(params)
+  const { code, state } = issue(data, a, credential)
+  const proof = { code, state, verifier }
+  const { nonce } = exchange('nonce', { code, state })
+  const signed = (key: ReturnType<typeof pair>, text = nonce) =>
+    sign('sha256', Buffer.from(text), key.privateKey).toString('base64url')
+  const signature = signed(device)
+  for (const bad of [
+    { signature: signed(pair()) },
+    { signature: signed(device, 'old') },
+    { verifier: 'y'.repeat(43) },
+    { state: 'other' },
+  ])
+    expect(() => exchange('redeem', { ...proof, signature, ...bad })).toThrow()
+  expect(exchange('redeem', { ...proof, signature }).person).toBe(a)
+  expect(() => exchange('redeem', { ...proof, signature })).toThrow()
+  const late = issue(data, a, credential)
+  const clock = Date.now
+  try {
+    Date.now = () => clock() + 61000
+    expect(() => exchange('nonce', late)).toThrow()
+  } finally {
+    Date.now = clock
+  }
+})
+
+test('session handles cannot start revocation across identities or replace a login cookie', async () => {
+  const { auth, devices, who } = await import('../../src/server/auth')
+  const session = id(),
+    handle = id()
+  run('INSERT INTO sessions VALUES(?,?,?,?)', session, a, id(), Date.now() + 30000)
+  run('INSERT INTO clients VALUES(?,?,?,?)', session, handle, 'Apple app', Date.now())
+  const owner = { id: a, session, active: true }
+  const other = { id: b, session: id(), active: true }
+  expect(devices(other)).toEqual([])
+  expect(devices(owner)[0].handle).toBe(handle)
+  expect(who(new Request('https://localhost', { headers: { cookie: 'jm=' + handle } }))).toBeNull()
+  const action = { kind: 'revoke', handle }
+  await expect(auth('begin', action, other)).rejects.toThrow()
+  await expect(auth('begin', action, owner)).rejects.toThrow()
+  expect(one('SELECT person FROM sessions WHERE id=?', session).person).toBe(a)
+})

@@ -31,6 +31,33 @@ class JustMaple {
   width = innerWidth
   page = 'home'
   active = ''
+  native = new URLSearchParams(location.hash.slice(1)).get('native')
+  shell = navigator.userAgent.includes('JustMapleNative')
+  returnToApp = ''
+  homeOrigin = location.origin
+  resumeNative() {
+    if (this.returnToApp) location.assign(this.returnToApp)
+  }
+  async verifyClient(handle?: string) {
+    this.busy = true
+    await this.attempt(async () => {
+      const native = handle
+        ? undefined
+        : JSON.parse(atob(this.native!.replaceAll('-', '+').replaceAll('_', '/')))
+      const r = await api('auth/begin', { kind: handle ? 'revoke' : 'native', native, handle })
+      const response = await startAuthentication({ optionsJSON: r.options })
+      const result = await api('auth/finish', { key: r.key, response })
+      if (handle) await this.refresh()
+      else {
+        this.returnToApp =
+          'app.justmaple.blackmaple:/session?' +
+          new URLSearchParams({ code: result.code, state: result.state })
+        location.assign(this.returnToApp)
+      }
+    })
+    this.busy = false
+    this.cd.markForCheck()
+  }
   invite = new URLSearchParams(location.hash.slice(1)).get('invite') || ''
   allowance: number | null = null
   clearAllowance = () => {
@@ -205,7 +232,7 @@ class JustMaple {
     }
   }
   constructor() {
-    if (this.invite) history.replaceState(null, '', '/')
+    if (this.invite || this.native) history.replaceState(null, '', '/')
     this.refresh()
     setInterval(() => {
       if (!this.fetching && !document.hidden && this.me) this.refresh()
@@ -243,6 +270,11 @@ class JustMaple {
         this.note = ''
         this.reply = null
         this.active = ''
+        this.memoryState = {}
+        this.query = ''
+        this.selected = {}
+        this.models = []
+        this.clash = null
         this.page = 'home'
       }
       this.state = state

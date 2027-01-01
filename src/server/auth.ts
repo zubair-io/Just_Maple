@@ -1,14 +1,25 @@
+import { binding, issue, exchange } from './handoff'
 import {
   generateRegistrationOptions,
   generateAuthenticationOptions,
   verifyRegistrationResponse,
   verifyAuthenticationResponse,
 } from '@simplewebauthn/server'
-import { origin, id, secret, one, run, hash, requireThat, word, db } from './store'
+import { origin, id, all, secret, one, run, hash, requireThat, word, db } from './store'
 const rpID = new URL(origin).hostname
 const pending = new Map<
   string,
-  { challenge: string; expires: number; kind: string; name: string; user: string; invite: string }
+  {
+    challenge: string
+    expires: number
+    kind: string
+    name: string
+    user: string
+    invite: string
+    native?: ReturnType<typeof binding>
+    revoke?: string
+    session?: string
+  }
 >()
 const initial = () => !one('SELECT 1 FROM people WHERE active=1')
 const invitation = (token: string) =>
@@ -27,12 +38,43 @@ export function who(req: Request) {
     Date.now(),
   )
 }
+db.exec(`CREATE TABLE IF NOT EXISTS clients(session TEXT PRIMARY KEY,handle TEXT UNIQUE,label TEXT,created INTEGER);
+CREATE TRIGGER IF NOT EXISTS clear_client AFTER DELETE ON sessions BEGIN DELETE FROM clients WHERE session=old.id; END;`)
+for (const s of all('SELECT id FROM sessions WHERE id NOT IN (SELECT session FROM clients)'))
+  run("INSERT INTO clients VALUES(?,?,'Browser',NULL)", s.id, id())
+function createSession(person: string, credential: string, label: string) {
+  const token = secret()
+  run('INSERT INTO sessions VALUES(?,?,?,?)', hash(token), person, credential, Date.now() + 604800)
+  run('INSERT INTO clients VALUES(?,?,?,?)', hash(token), id(), label, Date.now())
+  return Response.json({}, { headers: { 'Set-Cookie': cookie(token), 'Cache-Control': 'no-store' } })
+}
+export function devices(me: any) {
+  return all(
+    'SELECT c.handle,c.label,c.created,s.expires,s.id=? AS current FROM sessions s JOIN clients c ON s.id=c.session WHERE s.person=? AND s.expires>? ORDER BY s.expires DESC',
+    me.session,
+    me.id,
+    Date.now(),
+  )
+}
 export async function auth(path: string, b: any, me: any) {
+  if (path === 'nonce') return Response.json(exchange(path, b), { headers: { 'Cache-Control': 'no-store' } })
+  if (path === 'redeem')
+    return db
+      .transaction(() => {
+        const device = exchange(path, b)
+        requireThat(device.person && device.credential)
+        return createSession(device.person, device.credential, 'Apple app')
+      })
+      .immediate()
   if (path === 'signout') {
     if (me) run('DELETE FROM sessions WHERE id=?', me.session)
     return Response.json({}, { headers: { 'Set-Cookie': cookie('', 0) } })
   }
   if (path === 'begin') {
+    requireThat(['login', 'register', 'native', 'revoke'].includes(b.kind))
+    const native = b.kind === 'native' ? binding(b.native) : undefined
+    const revoke = b.kind === 'revoke' ? word(b.handle) : undefined
+    if (revoke) requireThat(me?.active && devices(me).some((d) => d.handle === revoke && !d.current))
     const register = b.kind === 'register'
     const key = id(),
       user = id(),
@@ -61,7 +103,10 @@ export async function auth(path: string, b: any, me: any) {
       expires: Date.now() + 300000,
       name,
       user,
-      kind: register ? 'register' : 'login',
+      kind: b.kind,
+      native,
+      revoke,
+      session: me?.session,
       invite: invite?.id || '',
     })
     return Response.json({ key, options })
@@ -99,30 +144,51 @@ export async function auth(path: string, b: any, me: any) {
     credential: { id: c.id, publicKey: new Uint8Array(c.key), counter: c.counter },
   })
   requireThat(result.verified, 'Invalid passkey', 401)
-  const token = secret()
-  db.transaction(() => {
-    requireThat(
-      run(
-        'UPDATE credentials SET counter=? WHERE id=? AND counter=?',
-        result.authenticationInfo.newCounter,
-        c.id,
-        c.counter,
-      ).changes,
-    )
-    if (initial()) {
-      requireThat(!b.invite)
-      run('UPDATE people SET active=1 WHERE id=?', c.person)
-    }
-    if (b.invite) {
-      const inv = invitation(word(b.invite))
+  return db
+    .transaction(() => {
       requireThat(
-        inv && !one('SELECT 1 FROM members WHERE space=? AND person=?', inv.space, c.person),
-        'Invite unavailable',
-        409,
+        run(
+          'UPDATE credentials SET counter=? WHERE id=? AND counter=?',
+          result.authenticationInfo.newCounter,
+          c.id,
+          c.counter,
+        ).changes,
       )
-      run('UPDATE invitations SET claimant=? WHERE id=?', c.person, inv.id)
-    }
-    run('INSERT INTO sessions VALUES(?,?,?,?)', hash(token), c.person, c.id, Date.now() + 604800)
-  })()
-  return Response.json({}, { headers: { 'Set-Cookie': cookie(token) } })
+      if (item.native || item.revoke) {
+        requireThat(one('SELECT 1 FROM people WHERE id=? AND active=1', c.person))
+        if (item.native)
+          return Response.json(issue(item.native, c.person, c.id), {
+            headers: { 'Cache-Control': 'no-store' },
+          })
+        requireThat(
+          me?.id === c.person &&
+            me.session === item.session &&
+            one('SELECT 1 FROM sessions WHERE id=? AND expires>?', me.session, Date.now()),
+        )
+        requireThat(
+          run(
+            'DELETE FROM sessions WHERE person=? AND id<>? AND id=(SELECT session FROM clients WHERE handle=?)',
+            c.person,
+            me.session,
+            item.revoke,
+          ).changes,
+        )
+        return Response.json({})
+      }
+      if (initial()) {
+        requireThat(!b.invite)
+        run('UPDATE people SET active=1 WHERE id=?', c.person)
+      }
+      if (b.invite) {
+        const inv = invitation(word(b.invite))
+        requireThat(
+          inv && !one('SELECT 1 FROM members WHERE space=? AND person=?', inv.space, c.person),
+          'Invite unavailable',
+          409,
+        )
+        run('UPDATE invitations SET claimant=? WHERE id=?', c.person, inv.id)
+      }
+      return createSession(c.person, c.id, 'Browser')
+    })
+    .immediate()
 }

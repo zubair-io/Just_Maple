@@ -55,7 +55,7 @@ The Pi Roam review highlighted replaceable execution, replay safety and attentio
 
 ## Remaining gates
 
-The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, passkey management and native system-browser handoff. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container is a build target. Browser sign-in is the tested path. Never expose this development server or Temporal to the internet.
+The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, passkey management and signed device verification. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container still requires a live system-browser test. Never expose this development server or Temporal to the internet.
 
 ## Find a decision and follow up
 
@@ -87,3 +87,20 @@ Each Temporal activity requests a bounded section from one document. Bun chooses
 The recovery contract follows the Paper Aero and Pi Roam findings. Each dispatch checks the acting member, Space, model, budget and document revisions. SQLite commits the checked quotes, the next generation and the endpoint receipt together. Another person can get the next slot. A restart rechecks stored quotes against the original revision. Stop drops partial quotes and preserves the usage ledger. A changed document requires a new review. An unknown call holds the endpoint. Only the completed review can reach the existing disclosure step, where the owner chooses the findings to share.
 
 ![Private chat showing review progress and Stop](evidence/sections.png)
+
+## Apple sign-in and lost sessions
+
+Open the same home in a browser and enroll a passkey before using the Apple app. Debug builds default to localhost on port 4381. For a pilot set the origin through JM_ORIGIN or a JMHome bundle entry in Release. Use a fixed HTTPS origin without a trailing slash. Do not point a real device at a temporary test database.
+
+The Apple shell opens the system browser for a fresh assertion using [ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession). The first-party exchange uses the external browser pattern from [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) and the S256 method from [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636). The app retains the verifier and ephemeral signing key in native memory for one attempt. The callback carries a code and state. A server nonce requires a signature from the bound key. The code expires in 60 seconds and cannot survive server restart. The resulting HttpOnly cookie lives in a nonpersistent WebView store.
+
+In the browser open Options → Signed-in devices. Choose another session and confirm with a passkey. The next request from that session loses access. This does not erase a passkey or wipe a disconnected device. A new sign-in is still possible with an enrolled passkey.
+
+Run the local preview and build the trial from the repository root on a Mac with Xcode. The trial uses synthetic accounts and a separate disposable home.
+
+```sh
+xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift tests/NativeTrial.swift -o .local/native-trial
+JM_NATIVE=1 tools/trial.sh
+```
+
+The test browser uses a virtual passkey. A pipe stands in for OS callback delivery. Swift redeems the code, rejects replay, loads the personal Space in macOS WebKit and checks that page JavaScript cannot read the cookie. After browser revocation the WebView reloads signed out. Test the actual system sheet, cancellation, HTTPS origin and callback on each signed platform before a pilot.
