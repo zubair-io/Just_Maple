@@ -28,17 +28,18 @@ import { reconcile } from './inference'
 
 const publicPeople = (space: string) =>
   all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
-export function snapshot(me: any) {
+export function snapshot(me: any, selected?: Set<string>) {
   reconcile()
   const actor = me.id
   const person = { id: actor, name: me.name, model: me.model }
   if (!me.active) return { person, pending: true }
   const list = spaces(actor)
   const allowed = [actor, ...list.map((s) => s.id)]
-  const sections = [
+  const visible = [
     { id: actor, name: me.name + '’s Space', role: 'owner', model: me.model, epoch: 1 },
     ...list,
-  ].map((s) => {
+  ].filter((s) => !selected || selected.has(s.id))
+  const sections = visible.map((s) => {
     const members = publicPeople(s.id)
     const invitations =
       s.role === 'owner'

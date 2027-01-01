@@ -1,17 +1,17 @@
-import { dueEstimate, estimate } from './spending'
 // Acquire before importing the store, migrating data or publishing the worker endpoint.
 import './host-lease'
+import { dueEstimate, estimate } from './spending'
+import { events, stateFor, closeStreams } from './live'
 import { SpaceChoice } from './space-choice'
 import { presence } from './presence'
 import { transfer } from './ownership'
 import { invalidate } from './api'
 import { revision } from './revisions'
-import { passkeys } from './passkeys'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
-import { auth, who, devices, draftKey } from './auth'
-import { command, snapshot } from './api'
+import { auth, who, draftKey } from './auth'
+import { command } from './api'
 import { catalog, controllers } from './work'
 import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
@@ -56,6 +56,18 @@ async function handle(req: Request) {
     return json({})
   }
   requireThat(req.headers.get('host') === new URL(origin).host, 'Unexpected host', 403)
+  if (path === '/events' && req.method === 'GET') {
+    const site = req.headers.get('Sec-Fetch-Site')
+    requireThat(
+      (!site || site === 'same-origin') &&
+        (!req.headers.has('Origin') || req.headers.get('Origin') === origin),
+      'Wrong origin',
+      403,
+    )
+    const current = who(req)
+    requireThat(current, 'Sign in again', 401)
+    return events(req, current)
+  }
   if (req.method === 'GET') {
     const file = path === '/' ? 'index.html' : path.slice(1)
     requireThat(/^[a-zA-Z0-9_.-]+\.(js|html|css|woff2)$/.test(file))
@@ -79,11 +91,7 @@ async function handle(req: Request) {
   const b: any = await req.json()
   const me = who(req)
   if (path === '/state')
-    return json(
-      me
-        ? { ...snapshot(me), devices: devices(me), passkeys: passkeys(me) }
-        : { setup: !one('SELECT 1 FROM people WHERE active=1') },
-    )
+    return json(me ? stateFor(me, b?.cursor) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)
   if (pulse) {
@@ -147,6 +155,7 @@ writeFileSync(staging, JSON.stringify({ ...worker, port }), { mode: 0o600, flag:
 renameSync(staging, workerFile)
 recover()
 function shutdown() {
+  closeStreams()
   const drained = server.stop(false)
   for (const controller of controllers.values()) controller.abort()
   void drained.then(() => process.exit(0))
