@@ -1,3 +1,5 @@
+// Acquire before importing the store, migrating data or publishing the worker endpoint.
+import './host-lease'
 import { SpaceChoice } from './space-choice'
 import { presence } from './presence'
 import { transfer } from './ownership'
@@ -6,7 +8,7 @@ import { revision } from './revisions'
 import { passkeys } from './passkeys'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
-import { existsSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, devices, draftKey } from './auth'
 import { command, snapshot } from './api'
 import { catalog } from './work'
@@ -17,7 +19,6 @@ const workerFile = dir + '/worker.json'
 const worker = existsSync(workerFile)
   ? JSON.parse(readFileSync(workerFile, 'utf8'))
   : { token: secret(), queue: 'jm-' + id() }
-writeFileSync(workerFile, JSON.stringify({ ...worker, port }), { mode: 0o600 })
 const json = (data: any) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
 async function handle(req: Request) {
   const url = new URL(req.url)
@@ -125,5 +126,9 @@ Bun.serve({
     }
   },
 })
+// Publish only after binding succeeds. Readers always see a complete file.
+const staging = workerFile + '.' + id()
+writeFileSync(staging, JSON.stringify({ ...worker, port }), { mode: 0o600, flag: 'wx' })
+renameSync(staging, workerFile)
 recover()
 console.log('Just Maple listening on', origin)

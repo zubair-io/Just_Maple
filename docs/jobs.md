@@ -146,3 +146,9 @@ Ask in personal chat for a document count or a review. If a name matches multipl
 The choice belongs to this tab and session. After reloading, open Choose a Space on your personal stop. The request stays in the tab's pending queue until you choose or cancel it. If a candidate disappears, changes its name or loses access, check the audience before sending again. The server verifies the selection against the current matching Spaces and membership. An unresolved choice makes no command receipt, job or shared write.
 
 Run `JM_CHOICE=1 tools/trial.sh` for a duplicate destination with real local inference, then a duplicate source with reload, keyboard selection and cancellation at phone width. The browser uses two independent virtual passkeys. This does not test continuing a pending choice on a different device.
+
+### Replace a crashed local host
+
+Run `bun test tests/app/host.test.ts`. The trial starts real Bun API processes in temporary directories. It opens one folder through two paths, checks that the second server cannot replace the live worker endpoint, then starts a separate home. It kills the first API, tests an occupied port and starts a replacement. The original queue survives.
+
+One Bun API owns a data folder on a local disk. Leave host.lock.sqlite in place. The system releases the lock on process death. If another API holds the folder, stop that host cleanly before starting a replacement. This check does not supervise Temporal or the Node worker and does not make network filesystems safe for shared hosting.
