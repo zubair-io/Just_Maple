@@ -5,6 +5,8 @@ import { Why } from './why'
 import { describeChoice, spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
 import { Live, readState } from './live'
 import { Provider } from './provider'
+import { ModelOnboarding } from './model-onboarding'
+import { audienceFor } from './audience'
 import { Spending } from './spending'
 import { Changes } from './changes'
 import { DatePipe, NgTemplateOutlet } from '@angular/common'
@@ -28,6 +30,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
     Why,
     Spending,
     Provider,
+    ModelOnboarding,
     Changes,
     DatePipe,
     Verdict,
@@ -175,22 +178,7 @@ class JustMaple extends DocumentEditor {
     return this.here?.id === this.me?.id
   }
   get audience() {
-    if (this.personal) {
-      if (!this.reply || this.reply.id === this.me.id) return 'Only you'
-      const space = this.spaces.find((s: any) => s.id === this.reply.id)
-      return 'Only you · ' + this.reply.name + (space?.model ? ' model · Space allowance' : ' · No model')
-    }
-    if (this.here.role === 'viewer')
-      return (
-        'Ask privately · ' + this.here.name + (this.here.model ? ' model · Space allowance' : ' · No model')
-      )
-    return this.here.members.length === 1
-      ? 'Only you'
-      : 'Shared with ' +
-          this.here.members
-            .filter((m: any) => m.id !== this.me.id)
-            .map((m: any) => m.name)
-            .join(', ')
+    return audienceFor(this.me, this.here, this.spaces, this.reply)
   }
   get alerts() {
     return alertsFor(this.spaces, this.me?.id, this.decisions)
@@ -370,7 +358,14 @@ class JustMaple extends DocumentEditor {
           if (k.startsWith('jm:outbox:') && !k.startsWith('jm:outbox:' + state.person?.id + ':'))
             sessionStorage.removeItem(k)
       }
+      const firstVisit = !this.state || !this.me || identityChanged || !!this.state.pending ||
+        (!!this.state.pendingInvites?.length && !state.pendingInvites?.length)
       this.state = state
+      if (firstVisit && state.person && !state.pending && !state.pendingInvites?.length &&
+          !state.person.model && state.person.modelSetupPending) {
+        this.active = state.person.id
+        this.page = 'setup'
+      }
       this.lastVerified = Date.now()
       this.offline = false
       if (
@@ -473,7 +468,7 @@ class JustMaple extends DocumentEditor {
     this.memoryState = {}
     this.name = ''
     this.problem = ''
-    if (page === 'models')
+    if (page === 'models' && (this.here.connection?.configured || this.here.connection?.localAvailable))
       this.attempt(async () => {
         this.models = await api('catalog', { scope: this.here.id })
       })
