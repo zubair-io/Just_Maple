@@ -5,6 +5,9 @@ import { Problem, access, db, dir, event, hash, one, origin, requireThat, run } 
 
 const local = 'http://127.0.0.1:11434/v1'
 export const localAvailable = new URL(origin).hostname === 'localhost'
+export const anthropicCompatible = (target: string) => new URL(target).hostname === 'api.anthropic.com'
+export const providerHeaders = (target: string) =>
+  anthropicCompatible(target) ? { 'anthropic-version': '2026-10-21' } : {}
 const keyFile = dir + '/provider.key'
 db.exec(`CREATE TABLE IF NOT EXISTS provider_connections(
  scope TEXT PRIMARY KEY,endpoint TEXT NOT NULL,credential BLOB NOT NULL,version INTEGER NOT NULL
@@ -76,7 +79,7 @@ async function readCatalog(target: string, authorization: string | undefined, si
   let response: Response
   try {
     response = await fetch(target + '/models', {
-      headers: authorization ? { Authorization: authorization } : {},
+      headers: { ...(authorization ? { Authorization: authorization } : {}), ...providerHeaders(target) },
       redirect: 'error',
       signal,
     })
