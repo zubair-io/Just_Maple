@@ -62,6 +62,7 @@ test('the designated successor sees owner loss during the waiting window', () =>
     created: undefined,
   }])
   expect(alertsFor([space], 'another', [], 100)).toEqual([])
+  expect(alertsFor([{ ...space, role: 'viewer' }], 'alex', [], 100)).toEqual([])
   expect(alertsFor([{ ...space, role: 'viewer' }], 'another', [], 100)).toEqual([])
   expect(alertsFor([space], 'alex', [], 501)).toEqual([])
 })
