@@ -2,18 +2,21 @@ import { reserveViewer } from './viewer'
 import { hold, receipt } from './spending'
 import { all, db, one, run, requireThat } from './store'
 
-// One physical Ollama endpoint across all bindings. An uncertain call can still
-// occupy the endpoint after its job is cancelled or the server is restarted.
+// A possibly local endpoint keeps its slot after an uncertain call. A public
+// hosted provider uses no local model capacity, but still keeps its usage hold.
 db.exec(`
 CREATE TABLE IF NOT EXISTS allowances(scope TEXT PRIMARY KEY, ceiling INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS calls(
  attempt TEXT PRIMARY KEY,job TEXT,generation INTEGER,actor TEXT,payer TEXT,model TEXT,kind TEXT,
  started INTEGER,period TEXT,ceiling INTEGER,actual INTEGER,finished INTEGER,
- slot TEXT,cleared INTEGER,UNIQUE(job,generation));
+ slot TEXT,cleared INTEGER,remote INTEGER NOT NULL DEFAULT 0,UNIQUE(job,generation));
 CREATE UNIQUE INDEX IF NOT EXISTS singleSlot ON calls((1)) WHERE slot IS NOT NULL;
 CREATE INDEX IF NOT EXISTS periodUsage ON calls(payer,period);
 CREATE INDEX IF NOT EXISTS byGrant ON calls(kind,actor,payer);
 `)
+// Existing homes predate provider classification. Treat their calls as local.
+if (!all('PRAGMA table_info(calls)').some((column) => column.name === 'remote'))
+  db.exec('ALTER TABLE calls ADD COLUMN remote INTEGER NOT NULL DEFAULT 0')
 const period = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 export function balance(scope: string, now = Date.now()) {
   const totals = one(
@@ -39,7 +42,7 @@ export function measuredModels(scope: string) {
 export function slot() {
   return one('SELECT attempt,job,started,slot FROM calls WHERE slot IS NOT NULL')
 }
-export function reserve(j: any, attempt: string, payload: string) {
+export function reserve(j: any, attempt: string, payload: string, remote = false) {
   const ceiling = Buffer.byteLength(payload) + 512 + 4096
   db.transaction(() => {
     const now = Date.now()
@@ -65,8 +68,8 @@ export function reserve(j: any, attempt: string, payload: string) {
     reserveViewer(j, attempt, now)
     hold(j.source, j.model, attempt, period(now), ceiling - 4096, 4096)
     run(
-      `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot)
-     VALUES(?,?,?,?,?,?,?,?,?,?,'busy')`,
+      `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot,remote)
+     VALUES(?,?,?,?,?,?,?,?,?,?,'busy',?)`,
       attempt,
       j.id,
       j.generation,
@@ -77,6 +80,7 @@ export function reserve(j: any, attempt: string, payload: string) {
       now,
       period(now),
       ceiling,
+      remote ? 1 : 0,
     )
   }).immediate()
 }
@@ -88,12 +92,17 @@ export function finish(attempt: string, received: boolean, usage?: any) {
       ? input + output
       : null
   db.transaction(() => {
+    const now = Date.now()
     const changed = run(
-      `UPDATE calls SET actual=?,finished=COALESCE(finished,?),slot=CASE WHEN cleared IS NULL THEN ? ELSE NULL END
+      `UPDATE calls SET actual=?,finished=COALESCE(finished,?),
+       slot=CASE WHEN cleared IS NOT NULL OR remote=1 OR ? THEN NULL ELSE 'unknown' END,
+       cleared=CASE WHEN remote=1 AND NOT ? THEN COALESCE(cleared,?) ELSE cleared END
    WHERE attempt=? AND actual IS NULL`,
       actual,
-      Date.now(),
-      received ? null : 'unknown',
+      now,
+      received ? 1 : 0,
+      received ? 1 : 0,
+      now,
       attempt,
     ).changes
     if (changed && actual !== null) receipt(attempt, input, output)
@@ -109,13 +118,21 @@ export function clearIdle(attempt: string) {
 }
 export function recover() {
   db.transaction(() => {
-    run("UPDATE calls SET slot='unknown',finished=? WHERE slot='busy'", Date.now())
+    const now = Date.now()
+    run(
+      `UPDATE calls SET slot=CASE WHEN remote=1 THEN NULL ELSE 'unknown' END,
+       finished=COALESCE(finished,?),
+       cleared=CASE WHEN remote=1 THEN COALESCE(cleared,?) ELSE cleared END
+       WHERE slot='busy'`,
+      now,
+      now,
+    )
     // reserve commits before fetch. A new generation makes any delayed workflow a no-op.
     run(
       `UPDATE jobs SET state='queued', generation=generation+1, attempt=NULL, updated=?, detail='Queued'
        WHERE state='running' AND attempt IS NOT NULL AND receipt IS NULL AND selected IS NULL
        AND NOT EXISTS (SELECT 1 FROM calls WHERE job=jobs.id AND generation=jobs.generation)`,
-      Date.now(),
+      now,
     )
     run(
       "UPDATE jobs SET state='blocked',detail='Server interrupted. Check the last attempt before retrying.' WHERE state='running'",
@@ -146,19 +163,19 @@ export function queueDetail(j: any) {
   if (j.state === 'cancelled' && busy?.job === j.id)
     return busy.slot === 'unknown'
       ? 'Stop requested. The model may still be busy. Ask the host operator to check.'
-      : 'Stop requested. The local model is finishing its current call. Its answer will be discarded.'
+      : 'Stop requested. The model provider is finishing its current call. Its answer will be discarded.'
   if (busy?.slot === 'unknown' && ['queued', 'blocked'].includes(j.state))
-    return 'Local endpoint on hold. Ask the host operator to confirm it is idle.'
+    return 'Model endpoint on hold. Ask the host operator to confirm it is idle.'
   if (j.state === 'queued' && busy?.job === j.id)
     return 'Finishing the previous model call. Its reply will be discarded before continuing.'
   if (j.state === 'queued' && Date.now() - j.updated >= 2000)
     return Date.now() - j.updated >= 300000
       ? 'Waiting over five minutes. Check the worker or stop this request.'
       : busy
-        ? 'Waiting for the local model.'
+        ? 'Waiting for the model provider.'
         : 'Waiting for a worker.'
   if (j.state === 'running' && Date.now() - j.updated >= 30000)
-    return 'No result for 30 seconds. Still waiting for the local model.'
+    return 'No result for 30 seconds. Still waiting for the model provider.'
 }
 
 // An exhausted workflow must not leave its generation stuck at the head of the queue.

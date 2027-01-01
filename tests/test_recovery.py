@@ -2,7 +2,7 @@ import hashlib
 import sqlite3
 import unittest
 
-from tools.recovery import clear_succession, replay, verify
+from tools.recovery import clear_succession, replay, settle_interrupted_slots, verify
 
 
 class Recovery(unittest.TestCase):
@@ -126,4 +126,27 @@ class Recovery(unittest.TestCase):
             replay(self.db, "commands.insert", {"actor": "a", "id": "seen"})
         self.assertEqual(
             self.db.execute("SELECT * FROM fenced_commands").fetchall(), [("a", "seen")]
+        )
+
+    def test_restored_remote_call_releases_capacity_but_keeps_unknown_usage(self):
+        self.db.executescript("""
+            CREATE TABLE calls(attempt,slot,finished,cleared,remote);
+            INSERT INTO calls VALUES('hosted','busy',NULL,NULL,1),('local','busy',NULL,NULL,0);
+        """)
+        settle_interrupted_slots(self.db, 1000)
+        settle_interrupted_slots(self.db, 2000)
+        self.assertEqual(
+            self.db.execute("SELECT attempt,slot,finished,cleared FROM calls ORDER BY attempt").fetchall(),
+            [('hosted', None, 1000, 1000), ('local', 'unknown', 1000, None)],
+        )
+
+    def test_backup_without_provider_classification_retains_local_hold(self):
+        self.db.executescript("""
+            CREATE TABLE calls(attempt,slot,finished,cleared);
+            INSERT INTO calls VALUES('prior','busy',NULL,NULL);
+        """)
+        settle_interrupted_slots(self.db, 1000)
+        self.assertEqual(
+            self.db.execute("SELECT slot,finished,cleared FROM calls").fetchone(),
+            ('unknown', 1000, None),
         )

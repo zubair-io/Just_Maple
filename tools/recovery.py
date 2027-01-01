@@ -247,6 +247,24 @@ def clear_succession(db):
         sql("UPDATE loss_cases SET editor=NULL WHERE status='open'")
 
 
+def settle_interrupted_slots(db, now):
+    columns = {row[1] for row in db.execute("PRAGMA table_info(calls)")}
+    if "remote" not in columns:
+        # A backup from before provider classification remains conservative.
+        db.execute(
+            "UPDATE calls SET slot='unknown',finished=COALESCE(finished,?) WHERE slot='busy'",
+            (now,),
+        )
+        return
+    db.execute(
+        """UPDATE calls SET slot=CASE WHEN remote=1 THEN NULL ELSE 'unknown' END,
+           finished=COALESCE(finished,?),
+           cleared=CASE WHEN remote=1 THEN COALESCE(cleared,?) ELSE cleared END
+           WHERE slot='busy'""",
+        (now, now),
+    )
+
+
 def reconcile(db, resume_local=False):
     sql = db.execute
     for table in (
@@ -274,7 +292,7 @@ def reconcile(db, resume_local=False):
         WHERE id IN (SELECT id FROM resume)""",
         (time.time_ns() // 1000000,),
     )
-    sql("UPDATE calls SET slot='unknown' WHERE slot='busy'")
+    settle_interrupted_slots(db, time.time_ns() // 1000000)
     paused = sql("""UPDATE jobs SET state='cancelled',generation=generation+1,selected=NULL,attempt=NULL,
               detail='Interrupted by restore. Check the result before requesting new work.'
               WHERE state IN ('waiting','queued','running','conflict','disclosed','blocked') AND id NOT IN (SELECT id FROM resume)""").rowcount
