@@ -1,3 +1,4 @@
+import { search, reference, excerpt } from './memory'
 import { all, one, run, event, requireThat, id, Problem } from './store'
 import { controllers, valid, loadInputs, modelBase, verifyFindings } from './work'
 
@@ -38,28 +39,45 @@ export async function execute(key: string, generation: number) {
     const review = j.kind === 'review'
     const documents = loadInputs(j).map((d) => ({ id: d.id, title: d.title, body: d.body, head: d.head }))
     const ref = JSON.parse(j.inputs).reply
-    const earlier =
-      ref && one('SELECT * FROM jobs WHERE id=? AND actor=? AND source=?', ref, j.actor, j.source)
-    if (ref) {
-      requireThat(earlier)
-      valid(earlier)
-    }
-    const history = all(
-      `SELECT m.text,COALESCE(CASE WHEN w.state='ready' THEN w.detail END,m.answer) answer
+    const earlier = ref && reference(j.actor, j.scope, ref)
+    const history =
+      ref || review || j.scope !== j.source
+        ? []
+        : all(
+            `SELECT m.id,m.job,m.text,COALESCE(CASE WHEN w.state='ready' THEN w.detail END,m.answer) answer
       FROM messages m LEFT JOIN jobs w ON m.job=w.id
-      WHERE m.scope=? AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id) AND m.protected IS NULL AND (m.job IS NULL OR m.job<>?)
+      WHERE m.scope=? AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id) AND (m.protected IS NULL OR m.protected=m.scope)
+      AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=m.job)
       AND m.rowid<(SELECT rowid FROM messages WHERE job=?) ORDER BY m.rowid DESC LIMIT 8`,
-      j.source,
-      key,
-      key,
-    ).reverse()
-    const notes = all('SELECT body FROM notes WHERE scope=? AND body IS NOT NULL', j.source)
+            j.source,
+            key,
+          ).reverse()
+    const notes =
+      ref || review
+        ? []
+        : all('SELECT id,version,body FROM notes WHERE scope=? AND body IS NOT NULL', j.source)
+    const retrieved =
+      ref || review
+        ? []
+        : search(j.actor, j.source, j.prompt, key)
+            .filter((r) => r.kind === 'message' && !history.some((m) => m.id === r.id))
+            .slice(0, 5)
+    const sources = [
+      ...documents.map((d) => ({ kind: 'document', id: d.id, version: d.head })),
+      ...notes.map((n) => ({ kind: 'decision', id: n.id, version: n.version })),
+      ...history.map((m) => ({ kind: 'turn', id: m.job || m.id, version: 1 })),
+      ...retrieved.map((r) => ({ kind: 'message', id: r.id, version: 1 })),
+      ...(ref ? [{ kind: 'result', id: ref, version: earlier.generation }] : []),
+    ]
+    for (const source of sources) run('INSERT OR IGNORE INTO evidence VALUES(?,?)', key, source.id)
+    const referencedResult = earlier ? excerpt(earlier, j.prompt) : undefined
     const context = JSON.stringify({
       request: j.prompt,
       documents,
       history,
       notes,
-      referencedResult: earlier ? JSON.parse(earlier.findings) || earlier.detail : undefined,
+      retrieved,
+      referencedResult,
     })
     requireThat(context.length < 24000, 'Context needs smaller sections. No partial review was sent.', 409)
     const system =
@@ -96,6 +114,8 @@ export async function execute(key: string, generation: number) {
     const usage = {
       input: data.usage?.prompt_tokens,
       output: data.usage?.completion_tokens,
+      sources,
+      outdated: Array.isArray(referencedResult) && referencedResult.some((f) => f.outdated),
       provider: 'Local Ollama',
       model: j.model,
     }

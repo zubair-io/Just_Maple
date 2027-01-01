@@ -172,6 +172,31 @@ try {
         ).json(),
     )
   assert.doesNotMatch(JSON.stringify(await state(b)), /JK-774/)
+  await option(a, 'Memory')
+  await field(a, 'New decision', 'The prototype is called Starlight')
+  await click(a, 'Remember')
+  await click(a, 'Correct')
+  await field(a, 'Correct decision', 'The prototype is called Daylight')
+  await click(a, 'Save correction')
+  await see(a, 'Daylight')
+  await click(a, 'History')
+  await see(a, 'Starlight')
+  await field(a, 'Search this Space', 'Daylight')
+  await click(a, 'Search')
+  await see(a, 'decision · v2')
+  await shot(a, 'memory')
+  assert.doesNotMatch(JSON.stringify(await state(b)), /Daylight|Starlight/)
+  await click(a, 'Dismiss')
+  await click(a, 'Forget')
+  await click(a, 'Confirm forget')
+  await a
+    .getByText(/Daylight/)
+    .first()
+    .waitFor({ state: 'hidden' })
+  await click(a, 'Search')
+  await see(a, 'No matches')
+  console.log('Private correction, history, scoped search and forget passed')
+  await option(a, 'Conversation')
   if (process.env.JM_RESTART === '1') {
     const dir = process.env.JM_DATA
     writeFileSync(dir + '/restart', '')
@@ -184,6 +209,22 @@ try {
     await see(b, 'Revision 3')
     console.log('Revision 3 survived forced API process death')
   }
+  await click(a, 'Follow up')
+  await send(
+    a,
+    'For the second finding, repeat its exact source quote and explain the proposed test in one sentence.',
+  )
+  await see(a, 'Just Maple · ready', 145000)
+  const jobs = (await state(a)).sections[0].jobs
+  const review = jobs.find((j) => j.kind === 'review')
+  const answer = jobs.find((j) => j.kind === 'answer')
+  assert.equal(answer.usage.sources.length, 1)
+  assert.equal(answer.usage.sources[0].id, review.id)
+  assert.ok(
+    answer.detail.includes(review.findings[1].quote),
+    'The answer must cite the second quote verbatim',
+  )
+  console.log('Muse cited the second finding after restart')
   await a.reload()
   await see(a, 'Zubair’s Space')
   await nav(a, 'Notebooks')

@@ -47,6 +47,33 @@ class JustMaple {
   drafts: Record<string, string> = {}
   selected: Record<string, boolean> = {}
   note = ''
+  memoryState: any = {}
+  async lookup(n?: any) {
+    const view = this.memoryState
+    const scope = this.here.id
+    const token = (view.token = crypto.randomUUID())
+    view.results = null
+    await this.attempt(async () => {
+      const results = await api(n ? 'versions' : 'search', { scope, id: n?.id, q: this.query })
+      if (view.token === token && this.here?.id === scope) {
+        view.results = results
+        view.history = n?.id
+      }
+    })
+  }
+  date(at: number) {
+    return at ? new Date(at).toLocaleString() : 'Date unavailable'
+  }
+  saveDecision() {
+    const view = this.memoryState
+    const body = this.note
+    this.act('note', { id: view.edit?.id, version: view.edit?.version, body }, () => {
+      if (view === this.memoryState && body === this.note) {
+        this.note = ''
+        this.memoryState = {}
+      }
+    })
+  }
   icon = 'bulb'
   icons = ['bulb', 'flag', 'sprout', 'house', 'book', 'heart', 'cam', 'code', 'plane', 'cup']
   private seq = 0
@@ -211,6 +238,15 @@ class JustMaple {
         this.page = 'home'
       }
       this.state = state
+      if (this.page === 'notes' && JSON.stringify(old?.notes) !== JSON.stringify(this.here?.notes)) {
+        this.memoryState.results = null
+        this.memoryState.token = null
+        this.memoryState.forget = null
+        if (this.memoryState.edit && !this.here?.notes.some((n: any) => n.id === this.memoryState.edit.id)) {
+          this.memoryState = {}
+          this.note = ''
+        }
+      }
       if (!this.me || state.pending) return
       for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(this.pendingPrefix))) {
         void this.deliver(key)
@@ -267,6 +303,7 @@ class JustMaple {
     this.role = 'viewer'
     this.link = ''
     this.query = ''
+    this.memoryState = {}
     this.name = ''
     this.problem = ''
     this.clash = null

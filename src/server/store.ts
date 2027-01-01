@@ -27,6 +27,26 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,actor TEXT,scope TEXT,source
   findings TEXT,usage TEXT,base INTEGER,doc TEXT,selected TEXT,receipt TEXT,attempt TEXT,inputs TEXT);
 CREATE TABLE IF NOT EXISTS commands(actor TEXT,id TEXT,hash TEXT,result TEXT,PRIMARY KEY(actor,id));
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,scope TEXT,actor TEXT,source TEXT,body TEXT,version INTEGER);
+CREATE TABLE IF NOT EXISTS aliases(space TEXT,name TEXT,PRIMARY KEY(space,name));
+CREATE TABLE IF NOT EXISTS evidence(job TEXT,ref TEXT,PRIMARY KEY(job,ref));
+CREATE INDEX IF NOT EXISTS byRef ON evidence(ref);
+CREATE TABLE IF NOT EXISTS suppressed(job TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS note_history(note TEXT,version INTEGER,actor TEXT,body TEXT,at INTEGER,PRIMARY KEY(note,version));
+INSERT OR IGNORE INTO note_history SELECT n.id,n.version,n.actor,n.body,m.at FROM notes n LEFT JOIN messages m ON n.source=m.id WHERE n.body IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS remembered AFTER INSERT ON notes BEGIN
+ INSERT INTO note_history VALUES(new.id,new.version,new.actor,new.body,unixepoch()*1000);
+END;
+CREATE TRIGGER IF NOT EXISTS corrected AFTER UPDATE ON notes WHEN new.body IS NOT NULL BEGIN
+ INSERT INTO note_history VALUES(new.id,new.version,new.actor,new.body,unixepoch()*1000);
+END;
+CREATE TRIGGER IF NOT EXISTS forgotten AFTER UPDATE ON notes WHEN new.body IS NULL BEGIN
+ DELETE FROM note_history WHERE note=new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS revoke_private AFTER DELETE ON members BEGIN
+ INSERT OR IGNORE INTO suppressed SELECT id FROM jobs WHERE actor=old.person AND scope=old.person AND source=old.space;
+END;
+CREATE INDEX IF NOT EXISTS bySource ON notes(source);
+CREATE INDEX IF NOT EXISTS byJob ON messages(job);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT,kind TEXT,actor TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS byScope ON messages(scope,at);
 CREATE INDEX IF NOT EXISTS byActor ON jobs(actor,updated);

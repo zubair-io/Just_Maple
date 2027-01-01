@@ -1,8 +1,9 @@
+import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync } from 'node:fs'
 import { auth, who } from './auth'
 import { command, snapshot } from './api'
 import { catalog } from './work'
-import { access, all, dir, one, origin, Problem, requireThat, secret, id } from './store'
+import { access, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 const port = Number(process.env.PORT || 4381)
 const workerFile = dir + '/worker.json'
@@ -56,17 +57,8 @@ async function handle(req: Request) {
     requireThat(revision)
     return json({ ...doc, ...revision })
   }
-  if (path === '/search') {
-    access(me.id, b.scope)
-    const q = String(b.q || '').toLowerCase()
-    return json(
-      all(
-        'SELECT d.id,d.title FROM documents d JOIN revisions r ON d.id=r.doc AND d.head=r.version WHERE space=? AND instr(lower(d.title||r.body),?)>0 LIMIT 50',
-        b.scope,
-        q,
-      ),
-    )
-  }
+  if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
+  if (path === '/versions') return json(versions(me.id, b.scope, b.id))
   requireThat(path === '/command')
   return json(command(me.id, b))
 }
