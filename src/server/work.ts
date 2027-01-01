@@ -1,3 +1,4 @@
+import { readNow } from './reads'
 import { listChanges, changeQuestion } from './changes'
 import { requestStatus } from './status'
 import { refs } from './space-choice'
@@ -91,22 +92,21 @@ export function ask(actor: string, b: any) {
   requireThat(!requested.archived)
   if (personal && !b.reply && requestedSource !== actor && changeQuestion(text, requested.name))
     return listChanges(actor, requested, text)
-  const remaining = plan.count
-    .toLowerCase()
-    .replace((matches.find((m) => m.id === requestedSource)?.name || requested.name).toLowerCase(), '')
-    .replace(
-      /\b(please|can|you|could|and|then|also|count|the|how|many|documents?|docs|are|in|does|have)\b|[?@.,!;\s]/g,
-      '',
-    )
-  const total =
-    count && requestedSource !== actor && !remaining
-      ? one('SELECT COUNT(*) n FROM documents WHERE space=?', requestedSource).n
-      : null
-  const counted =
-    total === null ? '' : requested.name + ' has ' + total + ' document' + (total === 1 ? '' : 's') + '.'
-  if (counted && !review && !plan.question && !plan.transfer)
-    return { message: append(actor, scope, text, null, counted, requestedSource) }
-  if (review && count && !counted) return clarify()
+  const read = count
+    ? readNow(
+        actor,
+        requestedSource,
+        plan.count,
+        matches.find((m) => m.id === requestedSource)?.name || requested.name,
+      )
+    : null
+  const counted = read?.answer || ''
+  if (count && !read) return clarify('Name one Space and the exact records to count. No work has started.')
+  if (read && !review && !plan.question && !plan.transfer) {
+    const message = append(actor, scope, text, null, counted, requestedSource)
+    read.record(message)
+    return { message }
+  }
   const independent = personal && !b.reader && !!counted && !review && !!plan.question
   const source = independent ? actor : requestedSource
   const s = access(actor, source)
@@ -161,7 +161,15 @@ export function ask(actor: string, b: any) {
     checklist?.id || id(),
     JSON.stringify({ docs: inputs, reply: follow?.id, clauses: plan.clauses, quoted }),
   )
-  append(actor, scope, text, key, counted || null, requestedSource === actor ? null : requestedSource)
+  const message = append(
+    actor,
+    scope,
+    text,
+    key,
+    counted || null,
+    requestedSource === actor ? null : requestedSource,
+  )
+  read?.record(message)
   return { job: key }
 }
 
