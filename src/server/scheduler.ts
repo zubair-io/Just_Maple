@@ -1,0 +1,145 @@
+import { db, one, run, requireThat } from './store'
+
+// One physical Ollama endpoint across all bindings. An uncertain call can still
+// occupy the endpoint after its job is cancelled or the server is restarted.
+db.exec(`
+CREATE TABLE IF NOT EXISTS allowances(scope TEXT PRIMARY KEY, ceiling INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS calls(
+ attempt TEXT PRIMARY KEY,job TEXT,generation INTEGER,actor TEXT,payer TEXT,model TEXT,kind TEXT,
+ started INTEGER,period TEXT,ceiling INTEGER,actual INTEGER,finished INTEGER,
+ slot TEXT,cleared INTEGER,UNIQUE(job,generation));
+CREATE UNIQUE INDEX IF NOT EXISTS singleSlot ON calls((1)) WHERE slot IS NOT NULL;
+CREATE INDEX IF NOT EXISTS periodUsage ON calls(payer,period);
+CREATE INDEX IF NOT EXISTS byGrant ON calls(kind,actor,payer);
+`)
+const period = () => new Date().toISOString().slice(0, 10)
+export function balance(scope: string) {
+  const totals = one(
+    `SELECT
+ COALESCE(SUM(actual),0) actual,
+ COALESCE(SUM(CASE WHEN actual IS NULL AND (finished IS NULL OR finished>?) THEN ceiling END),0) reserved,
+ COALESCE(SUM(CASE WHEN actual IS NULL AND finished<=? THEN ceiling END),0) estimated
+ FROM calls WHERE payer=? AND period=?`,
+    Date.now() - 900000,
+    Date.now() - 900000,
+    scope,
+    period(),
+  )
+  return { ...totals, limit: one('SELECT ceiling FROM allowances WHERE scope=?', scope)?.ceiling ?? null }
+}
+export function slot() {
+  return one('SELECT attempt,job,started,slot FROM calls WHERE slot IS NOT NULL')
+}
+export function reserve(j: any, attempt: string, payload: string) {
+  const ceiling = Buffer.byteLength(payload) + 512 + 4096
+  db.transaction(() => {
+    const b = balance(j.source)
+    requireThat(
+      b.limit === null || b.actual + b.estimated + b.reserved + ceiling <= b.limit,
+      'Daily token allowance too low. This call requires a reservation of ' +
+        ceiling +
+        ' tokens. Ask the owner or retry after UTC midnight.',
+      409,
+    )
+    requireThat(
+      !slot() &&
+        one(
+          "SELECT 1 FROM jobs WHERE id=? AND attempt=? AND state='running' AND generation=?",
+          j.id,
+          attempt,
+          j.generation,
+        ),
+      'Slot unavailable',
+      409,
+    )
+    run(
+      `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot)
+     VALUES(?,?,?,?,?,?,?,?,?,?,'busy')`,
+      attempt,
+      j.id,
+      j.generation,
+      j.actor,
+      j.source,
+      j.model,
+      j.kind,
+      Date.now(),
+      period(),
+      ceiling,
+    )
+  }).immediate()
+}
+export function finish(attempt: string, received: boolean, usage?: any) {
+  const input = usage?.prompt_tokens,
+    output = usage?.completion_tokens
+  const actual =
+    [input, output].every((n) => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(input + output)
+      ? input + output
+      : null
+  run(
+    `UPDATE calls SET actual=?,finished=COALESCE(finished,?),slot=CASE WHEN cleared IS NULL THEN ? ELSE NULL END
+   WHERE attempt=? AND actual IS NULL`,
+    actual,
+    Date.now(),
+    received ? null : 'unknown',
+    attempt,
+  )
+}
+export function clearIdle(attempt: string) {
+  requireThat(
+    run("UPDATE calls SET slot=NULL,cleared=? WHERE attempt=? AND slot='unknown'", Date.now(), attempt)
+      .changes,
+    'Check the current hold first',
+    409,
+  )
+}
+export function recover() {
+  db.transaction(() => {
+    run("UPDATE calls SET slot='unknown',finished=? WHERE slot='busy'", Date.now())
+    run(
+      "UPDATE jobs SET state='blocked',detail='Server interrupted. Check the last attempt before retrying.' WHERE state='running'",
+    )
+  }).immediate()
+}
+export function pick() {
+  if (slot() || one("SELECT 1 FROM jobs WHERE state='running'")) return null
+  // Last grant per person, then Space. The fifth slot belongs to the oldest
+  // waiting review, even when interactive work keeps arriving.
+  const streak = one(
+    "SELECT COUNT(*) n FROM (SELECT kind FROM calls ORDER BY rowid DESC LIMIT 4) WHERE kind='answer'",
+  ).n
+  if (streak === 4) {
+    const oldest = one(
+      "SELECT id,generation FROM jobs WHERE state='queued' AND kind='review' ORDER BY created,rowid LIMIT 1",
+    )
+    if (oldest) return oldest
+  }
+  return one(`SELECT j.id,j.generation FROM jobs j WHERE state='queued'
+ ORDER BY j.kind='answer' DESC,
+ COALESCE((SELECT MAX(c.rowid) FROM calls c WHERE c.kind=j.kind AND c.actor=j.actor),0),
+ COALESCE((SELECT MAX(c.rowid) FROM calls c WHERE c.kind=j.kind AND c.payer=j.source),0),
+ j.created,j.rowid LIMIT 1`)
+}
+export function queueDetail(j: any) {
+  const busy = slot()
+  if (busy?.slot === 'unknown' && ['cancelled', 'queued', 'blocked'].includes(j.state))
+    return 'Local endpoint on hold. Ask the host operator to confirm it is idle.'
+  if (j.state === 'cancelled' && busy?.job === j.id) return 'Stop requested. Waiting for the endpoint.'
+  if (j.state === 'queued' && Date.now() - j.updated >= 2000)
+    return Date.now() - j.updated >= 300000
+      ? 'Waiting over five minutes. Check the worker or stop this request.'
+      : busy
+        ? 'Waiting for the local model.'
+        : 'Waiting for a worker.'
+  if (j.state === 'running' && Date.now() - j.updated >= 30000)
+    return 'No result for 30 seconds. Still waiting for the local model.'
+}
+
+// An exhausted workflow must not leave its generation stuck at the head of the queue.
+export function blockClosed(job: string, generation: number) {
+  run(
+    "UPDATE jobs SET state='blocked',detail='Worker stopped before dispatch. Check the worker and retry.',updated=? WHERE id=? AND generation=? AND state='queued'",
+    Date.now(),
+    job,
+    generation,
+  )
+}

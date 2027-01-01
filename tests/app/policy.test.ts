@@ -87,7 +87,7 @@ test('personal memory keeps its source and handles a lost response exactly once'
 
 const { search, versions } = await import('../../src/server/memory')
 const { execute } = await import('../../src/server/inference')
-async function capture(job: string) {
+async function capture(job: string, generation = 1) {
   const old = globalThis.fetch
   let request: any
   try {
@@ -95,7 +95,7 @@ async function capture(job: string) {
       request = JSON.parse(init.body)
       return Response.json({ choices: [{ message: { content: 'Derived answer' } }] })
     }) as any
-    await execute(job, 1)
+    await execute(job, generation)
     const result = one('SELECT state,detail FROM jobs WHERE id=?', job)
     expect(result.state, result.detail).toBe('ready')
     return JSON.parse(request.messages[1].content)
@@ -165,4 +165,132 @@ test('renames, ambiguous names, model change, reorder and access loss preserve t
   expect(() => search(b, space, 'two')).toThrow()
   run("INSERT INTO members VALUES(?,?,'viewer')", space, b)
   expect(() => call(b, b, 'ask', { text: 'Expand the second finding', reply: job })).toThrow()
+})
+
+test('stop holds a running slot, delayed receipts stay with the payer, and caps reject before dispatch', async () => {
+  const { next } = await import('../../src/server/inference')
+  const { balance } = await import('../../src/server/scheduler')
+  const space = call(a, a, 'create', { name: 'Lab' }).id
+  call(a, space, 'model', { model: 'test' })
+  run("INSERT INTO members VALUES(?,?,'editor')", space, b)
+  expect(() => call(b, space, 'allowance', { limit: 100 })).toThrow()
+  call(a, space, 'allowance', { limit: 100 })
+  const ask = () => call(b, b, 'ask', { reader: space, text: 'Hello' }).job
+  const old = globalThis.fetch
+  let calls = 0,
+    finish: any
+  try {
+    globalThis.fetch = (() => {
+      calls++
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    }) as any
+    const first = ask()
+    await execute(first, 1)
+    expect(calls).toBe(0)
+    expect(one('SELECT detail FROM jobs WHERE id=?', first).detail).toContain('allowance')
+    call(a, space, 'allowance', { limit: 50000 })
+    const second = ask()
+    const pending = execute(second, 1)
+    expect(balance(space).reserved).toBeGreaterThan(4096)
+    call(b, b, 'stop', { id: second })
+    expect(next()).toBeNull()
+    finish(
+      Response.json({
+        usage: { prompt_tokens: 50, completion_tokens: 11 },
+        choices: [{ message: { content: 'too late' } }],
+      }),
+    )
+    await pending
+    expect(one('SELECT state FROM jobs WHERE id=?', second).state).toBe('cancelled')
+    expect(balance(space).actual).toBe(61)
+    expect(balance(space).reserved).toBe(0)
+    expect(calls).toBe(1)
+  } finally {
+    globalThis.fetch = old
+  }
+})
+
+test('a killed API cannot replay a dispatch or release a reservation on restart', async () => {
+  const { recover, slot, clearIdle, pick, balance } = await import('../../src/server/scheduler')
+  const actor = id()
+  run('INSERT INTO people VALUES(?,?,1,?)', actor, 'Crash', 'local')
+  const j = call(actor, actor, 'ask', { text: 'Check this' }).job
+  const other = call(a, a, 'ask', { text: 'Other account' }).job
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      `
+ import {execute} from './src/server/inference'
+ globalThis.fetch=async()=>{process.kill(process.pid,'SIGKILL')}
+ await execute('${j}',1)
+ `,
+    ],
+    { env: { ...process.env, JM_DATA: process.env.JM_DATA } },
+  )
+  await child.exited
+  expect(child.signalCode).toBe('SIGKILL')
+  expect(slot().job).toBe(j)
+  const attempt = slot().attempt
+  recover()
+  expect(slot().slot).toBe('unknown')
+  expect(pick()).toBeNull()
+  expect(one('SELECT state FROM jobs WHERE id=?', other).state).toBe('queued')
+  await execute(j, 1)
+  expect(one('SELECT state FROM jobs WHERE id=?', j).state).toBe('blocked')
+  const held = balance(actor).reserved
+  expect(held).toBeGreaterThan(4096)
+  expect(() => clearIdle(id())).toThrow()
+  clearIdle(attempt)
+  expect(() => clearIdle(attempt)).toThrow()
+  expect(balance(actor).reserved).toBe(held)
+  run('UPDATE calls SET finished=? WHERE attempt=?', Date.now() - 901000, attempt)
+  expect(balance(actor).estimated).toBe(held)
+  expect(balance(actor).actual).toBe(0)
+  expect(pick()).toBeTruthy()
+})
+test('rotate people and Spaces and grant the oldest review after four answers', async () => {
+  const { pick, reserve, finish } = await import('../../src/server/scheduler')
+  const { db } = await import('../../src/server/store')
+  db.exec('SAVEPOINT fair')
+  try {
+    run("UPDATE jobs SET state='cancelled' WHERE state='queued'")
+    run('DELETE FROM calls')
+    const space = call(a, a, 'create', { name: 'Workroom' }).id
+    call(a, space, 'model', { model: 'test' })
+    call(a, space, 'save', { title: 'Page', body: 'test', base: 0 })
+    const review = call(a, space, 'ask', { text: 'Review documents' }).job
+    const enqueue = (person: string, scope: string) => call(person, scope, 'ask', { text: 'Explain' }).job
+    const first = enqueue(a, a)
+    const second = enqueue(b, b)
+    const third = enqueue(a, space)
+    const fourth = enqueue(b, b)
+    enqueue(a, a)
+    for (const expected of [first, second, third, fourth]) {
+      expect(pick().id).toBe(expected)
+      const attempt = id()
+      run("UPDATE jobs SET state='running',attempt=? WHERE id=?", attempt, expected)
+      reserve(one('SELECT * FROM jobs WHERE id=?', expected), attempt, 'sample')
+      finish(attempt, true, { prompt_tokens: 1, completion_tokens: 2 })
+      run("UPDATE jobs SET state='ready' WHERE id=?", expected)
+    }
+    expect(pick().id).toBe(review)
+  } finally {
+    db.exec('ROLLBACK TO fair; RELEASE fair')
+  }
+})
+test('a closed workflow only blocks its own undelivered generation', async () => {
+  const { blockClosed } = await import('../../src/server/scheduler')
+  const job = call(a, a, 'ask', { text: 'Lost dispatch' }).job
+  const state = () => one('SELECT state FROM jobs WHERE id=?', job).state
+  blockClosed(job, 1)
+  expect(state()).toBe('blocked')
+  call(a, a, 'retry', { id: job })
+  blockClosed(job, 1)
+  expect(state()).toBe('queued')
+  await capture(job, 2)
+  blockClosed(job, 2)
+  expect(state()).toBe('ready')
 })

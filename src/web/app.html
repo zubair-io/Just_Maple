@@ -101,6 +101,18 @@
             <p>Local Ollama · {{here.model||'No model connected'}}</p>
             <p class="sub">Messages and authorized documents are processed on the host Mac. Local price unavailable.</p>
             @if(here.role==='owner'){
+              @if(here.budget;as budget){
+                <section class="allowance">
+                  <h3>Today · {{personal?'Personal':here.name}}</h3>
+                  <p>{{budget.actual}} tokens measured · {{budget.reserved}} reserved · {{budget.estimated}} estimated</p>
+                  <p class="sub">{{budget.limit===null?'No daily limit':'Daily limit of '+budget.limit+' tokens'}} · Resets at 00:00 UTC</p>
+                  <form class="recall" (ngSubmit)="act('allowance',{limit:allowance},clearAllowance)">
+                    <label>Daily token limit<input class="field" type="number" min="0" step="1" name="limit" [(ngModel)]="allowance"></label>
+                    <button class="pill" [disabled]="allowance===null||allowance<0">Set limit</button>
+                  </form>
+                  <p class="sub">Zero pauses new model calls. Each request reserves input space and up to 4,096 output tokens. Missing receipts count as estimates after 15 minutes.</p>
+                </section>
+              }
               @for(m of models;track m){<button class="row" (click)="act('model',{model:m})"><tr-icon name="chip"/><span>{{m}}</span>@if(m===here.model){<tr-icon name="done"/>}</button>}
             }
           }
@@ -155,7 +167,7 @@
           @case('work'){
             @for(a of alerts;track $index){<button class="row amber" (click)="go(a.page,a.scope)">{{a.label}} · {{label(a.scope)}}</button>}
             @for(s of spaces;track s.id){
-              @for(j of s.jobs;track j.id){<button class="row" (click)="go('chat',s.id)"><span>{{j.prompt}}<small>{{s.name}} · {{j.state}} · {{j.detail.slice(0,100)}}</small></span></button>}
+              @for(j of s.jobs;track j.id){<button class="row" (click)="go('chat',s.id)"><span>{{j.prompt}}<small>{{s.name}} · {{j.state}} · {{(j.queue||j.detail).slice(0,100)}}</small></span></button>}
             }
           }
           @case('chat'){
@@ -174,7 +186,7 @@
                 @if(job(m.job);as j){
                   <div class="result" aria-live="polite">
                     <small class="sub">Just Maple · {{j.state}}</small>
-                    @if(j.detail!==m.answer){<p>{{j.detail}}</p>}
+                    @if(j.queue){<p>{{j.queue}}</p>}@else if(j.detail!==m.answer){<p>{{j.detail}}</p>}
                     @if(j.actor===me.id&&(j.state==='running'||j.state==='queued')){<button class="pill" (click)="act('stop',{id:j.id})">Stop</button>}
                     @if(j.state==='blocked'&&j.actor===me.id){
                       <button class="pill" (click)="go('models',j.source)">Models</button>
@@ -195,7 +207,7 @@
                     @if(j.usage){
                       @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
                       <details><summary>Why?</summary>
-                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}<p>{{j.usage.model}} · {{j.usage.input}} in · {{j.usage.output}} out · Local price unavailable</p>
+                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}<p>{{j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
                         @if(j.receipt){<p>Saved revision {{j.receipt.version}} checked against the approved items.</p>}
                       </details>
                       @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}

@@ -1,3 +1,4 @@
+import { balance, queueDetail } from './scheduler'
 import { suppress } from './memory'
 import {
   access,
@@ -59,6 +60,7 @@ export function snapshot(me: any) {
       .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
       .map(({ inputs, attempt, selected, ...j }) => ({
         ...j,
+        queue: queueDetail(j),
         findings: JSON.parse(j.findings),
         usage: JSON.parse(j.usage),
         receipt: JSON.parse(j.receipt),
@@ -70,7 +72,17 @@ export function snapshot(me: any) {
             selected: JSON.parse(j.selected),
           }))
         : []
-    return { ...s, members, invitations, docs, messages, notes, jobs, conflicts }
+    return {
+      ...s,
+      budget: s.role === 'owner' ? balance(s.id) : null,
+      members,
+      invitations,
+      docs,
+      messages,
+      notes,
+      jobs,
+      conflicts,
+    }
   })
   return { person, sections }
 }
@@ -169,6 +181,16 @@ function change(actor: string, b: any) {
     )
     suppress(b.id)
     invalidate(scope)
+    return {}
+  }
+  if (b.action === 'allowance') {
+    access(actor, scope, 'owner')
+    requireThat(Number.isSafeInteger(b.limit) && b.limit >= 0, 'Enter a whole token amount', 400)
+    run(
+      'INSERT INTO allowances VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET ceiling=excluded.ceiling',
+      scope,
+      b.limit,
+    )
     return {}
   }
   if (b.action === 'model') {

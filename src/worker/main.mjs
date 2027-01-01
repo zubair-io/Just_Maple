@@ -26,7 +26,8 @@ const worker = await Worker.create({
       const ctx = Context.current()
       const beat = setInterval(() => ctx.heartbeat(), 10000)
       try {
-        await internal('run', { id, generation })
+        const result = await internal('run', { id, generation })
+        if (result.defer) return 'wait'
       } finally {
         clearInterval(beat)
       }
@@ -38,15 +39,25 @@ async function dispatch() {
   while (!done) {
     try {
       const item = await internal('next')
-      if (item)
+      if (!item) {
+        await delay(700)
+        continue
+      }
+      const workflowId = queue + '-' + item.id + '-' + item.generation
+      try {
         await client.workflow.start('request', {
           taskQueue: queue,
-          workflowId: queue + '-' + item.id + '-' + item.generation,
+          workflowId,
           workflowIdReusePolicy: 'REJECT_DUPLICATE',
           args: [item.id, item.generation],
         })
-    } catch (e) {
-      if (!(e instanceof WorkflowExecutionAlreadyStartedError)) await delay(2000)
+      } catch (e) {
+        if (!(e instanceof WorkflowExecutionAlreadyStartedError)) throw e
+        const existing = await client.workflow.getHandle(workflowId).describe()
+        if (existing.status.name !== 'RUNNING') await internal('closed', item)
+      }
+    } catch {
+      await delay(2000)
     }
     await delay(700)
   }

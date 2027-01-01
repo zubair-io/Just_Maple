@@ -32,6 +32,10 @@ class JustMaple {
   page = 'home'
   active = ''
   invite = new URLSearchParams(location.hash.slice(1)).get('invite') || ''
+  allowance: number | null = null
+  clearAllowance = () => {
+    this.allowance = null
+  }
   name = ''
   setup = ''
   query = ''
@@ -302,6 +306,7 @@ class JustMaple {
     this.note = ''
     this.role = 'viewer'
     this.link = ''
+    this.allowance = null
     this.query = ''
     this.memoryState = {}
     this.name = ''

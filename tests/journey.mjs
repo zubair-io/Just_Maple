@@ -58,6 +58,9 @@ async function createSpace(name, icon, body, title) {
   await click(a, 'Connect a model')
   await a.getByText(model, { exact: true }).click()
   await see(a, 'Local Ollama · ' + model)
+  await field(a, 'Daily token limit', '100000')
+  await click(a, 'Set limit')
+  await see(a, 'Daily limit of 100000 tokens')
   await option(a, 'Documents')
   await click(a, 'New document')
   await field(a, 'Title', title)
@@ -224,7 +227,18 @@ try {
     answer.detail.includes(review.findings[1].quote),
     'The answer must cite the second quote verbatim',
   )
-  console.log('Muse cited the second finding after restart')
+  const ownerSpace = (await state(a)).sections.find((s) => s.name === 'Maple')
+  assert.equal(
+    ownerSpace.budget.actual,
+    review.usage.input + review.usage.output + answer.usage.input + answer.usage.output,
+  )
+  assert.equal(ownerSpace.budget.reserved, 0)
+  assert.equal((await state(b)).sections.find((s) => s.name === 'Notebooks').budget, null)
+  console.log('Muse cited the second finding after restart, Space tokens measured', ownerSpace.budget.actual)
+  await nav(a, 'Maple')
+  await option(a, 'Models')
+  await see(a, 'tokens measured')
+  await shot(a, 'budget')
   await a.reload()
   await see(a, 'Zubair’s Space')
   await nav(a, 'Notebooks')

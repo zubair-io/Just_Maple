@@ -1,3 +1,4 @@
+import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync } from 'node:fs'
 import { auth, who } from './auth'
@@ -19,6 +20,16 @@ async function handle(req: Request) {
     requireThat(req.headers.get('Authorization') === 'Bearer ' + worker.token && req.method === 'POST')
     if (path === '/internal/next') return json(next())
     const b: any = await req.json()
+    if (path === '/internal/closed') {
+      blockClosed(b.id, b.generation)
+      return json({})
+    }
+    requireThat(path === '/internal/run')
+    if (
+      one("SELECT 1 FROM jobs WHERE id=? AND generation=? AND state='queued'", b.id, b.generation) &&
+      pick()?.id !== b.id
+    )
+      return json({ defer: true })
     await execute(b.id, b.generation)
     return json({})
   }
@@ -77,4 +88,5 @@ Bun.serve({
     }
   },
 })
+recover()
 console.log('Just Maple listening on', origin)
