@@ -2,22 +2,45 @@ import { changeResult } from './changes'
 import { Database } from 'bun:sqlite'
 import { access, all, one, run, requireThat, word } from './store'
 
+const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
+const filler = new Set(['what', 'is', 'in', 'the', 'did', 'we', 'when', 'how', 'was', 'our', 'a', 'to', 'of'])
+
+// Expand a complete Space name as one phrase. Partial names and unrelated
+// query terms keep their original meaning. Only this membership's labels apply.
+function phrases(space: any, text: string, automatic: boolean) {
+  const tokens = words(text)
+  const names = all('SELECT name FROM aliases WHERE space=?', space.id)
+  const labels = names.length
+    ? [...new Set([space, ...names].map((s) => words(s.name).join(' ')).filter(Boolean))].sort(
+        (a, b) => b.length - a.length,
+      )
+    : []
+  const groups: string[][] = []
+  const used = new Set<string>()
+  for (let i = 0; i < tokens.length && groups.length < 16;) {
+    const label = labels.find((name) => tokens.slice(i, i + name.split(' ').length).join(' ') === name)
+    const token = tokens[i]
+    i += label ? label.split(' ').length : 1
+    if (!label && automatic && filler.has(token)) continue
+    const key = label ? '@' : token
+    if (used.has(key)) continue
+    used.add(key)
+    groups.push(label ? labels : [token])
+  }
+  return { groups, aliases: used.has('@') ? names.map((n) => n.name as string) : [] }
+}
+
 // Regenerate from eligible rows so corrections cannot survive in a stale index.
 export function search(actor: string, scope: string, text: string, before?: string) {
   const s = access(actor, scope)
   requireThat(s && !s.archived)
-  const terms = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
-    .filter(
-      (t) =>
-        !before ||
-        !['what', 'is', 'in', 'the', 'did', 'we', 'when', 'how', 'was', 'our', 'a', 'to', 'of'].includes(t),
-    )
-    .slice(0, 16)
-  if (!terms.length) return []
+  const { groups, aliases } = phrases(s, text, !!before)
+  if (!groups.length) return []
+  const terms = groups.flat()
   const rows = all(
-    `SELECT 'decision' kind,id,version,body text FROM notes WHERE scope=? AND body IS NOT NULL
-  UNION ALL SELECT 'document',d.id,d.head,d.title||char(10)||r.body FROM documents d JOIN revisions r ON d.id=r.doc AND d.head=r.version WHERE d.space=?
-  UNION ALL SELECT 'message',m.id,1,m.text FROM messages m WHERE m.scope=? AND (m.protected IS NULL OR m.protected=m.scope)
+    `SELECT 'decision' kind,id,version,body text,(SELECT at FROM note_history h WHERE h.note=notes.id AND h.version=notes.version) recorded FROM notes WHERE scope=? AND body IS NOT NULL
+  UNION ALL SELECT 'document',d.id,d.head,d.title||char(10)||r.body,(SELECT at FROM revision_info v WHERE v.doc=d.id AND v.version=d.head) FROM documents d JOIN revisions r ON d.id=r.doc AND d.head=r.version WHERE d.space=?
+  UNION ALL SELECT 'message',m.id,1,m.text,m.at FROM messages m WHERE m.scope=? AND (m.protected IS NULL OR m.protected=m.scope)
   AND (? IS NULL OR m.rowid<(SELECT rowid FROM messages WHERE job=?))
   AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id)
   AND NOT EXISTS(SELECT 1 FROM suppressed x WHERE x.job=m.job)`,
@@ -35,21 +58,44 @@ export function search(actor: string, scope: string, text: string, before?: stri
     index.transaction(() => rows.forEach((r, i) => insert.run(i + 1, r.text)))()
     hits = index
       .query('SELECT rowid FROM docs WHERE docs MATCH ? ORDER BY rank LIMIT 20')
-      .all(terms.map((t) => '"' + t + '"').join(before ? ' OR ' : ' AND '))
+      .all(
+        groups
+          .map((g) => '(' + g.map((t) => '"' + t + '"').join(' OR ') + ')')
+          .join(before ? ' OR ' : ' AND '),
+      )
       .map((r: any) => rows[r.rowid - 1])
   } catch (e) {
     if (!String(e).includes('no such module: fts5')) throw e
-    hits = rows.filter((r) => terms.every((t) => r.text.toLowerCase().includes(t))).slice(0, 20)
+    hits = rows
+      .filter((r) => {
+        const normalized = ' ' + words(r.text).join(' ') + ' '
+        const match = (group: string[]) => group.some((t) => normalized.includes(' ' + t + ' '))
+        return before ? groups.some(match) : groups.every(match)
+      })
+      .slice(0, 20)
   } finally {
     index.close()
   }
   return hits.map((r) => {
+    const lower = r.text.toLowerCase()
     const at = Math.max(
       0,
-      Math.min(...terms.map((t) => r.text.toLowerCase().indexOf(t)).filter((i) => i >= 0), r.text.length) -
-        120,
+      terms.reduce((earliest, t) => {
+        const i = lower.indexOf(t)
+        return i < 0 ? earliest : Math.min(earliest, i)
+      }, r.text.length) - 120,
     )
-    return { ...r, text: r.text.slice(at, at + 500), at }
+    const snippet = r.text.slice(at, at + 500)
+    // Never hand a model a roster of aliases. Explain only the names it
+    // already sees in the question or this particular authorized excerpt.
+    const hit = { ...r, text: snippet, at }
+    if (!before || !aliases.length) return hit
+    const visible = [text, snippet].map((part) => ' ' + words(part).join(' ') + ' ')
+    const formerNames = aliases.filter((name) => {
+      const label = words(name).join(' ')
+      return name !== s.name && label && visible.some((part) => part.includes(' ' + label + ' '))
+    })
+    return formerNames.length ? { ...hit, space: { currentName: s.name, formerNames } } : hit
   })
 }
 

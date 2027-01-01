@@ -363,7 +363,10 @@ class JustMaple extends DocumentEditor {
       this.state = state
       this.lastVerified = Date.now()
       this.offline = false
-      if (this.page === 'notes' && JSON.stringify(old?.notes) !== JSON.stringify(this.here?.notes)) {
+      if (
+        this.page === 'notes' &&
+        (changed.has(old?.id) || JSON.stringify(old?.notes) !== JSON.stringify(this.here?.notes))
+      ) {
         this.memoryState.results = null
         this.memoryState.token = null
         this.memoryState.forget = null
@@ -377,7 +380,7 @@ class JustMaple extends DocumentEditor {
         if (!this.offline) void this.deliver(key)
       }
       if (changed.size) {
-        if (old && changed.has(old.id) && (this.doc || this.page === 'notes')) {
+        if (old && changed.has(old.id) && this.doc) {
           this.go('home')
           this.problem = 'Access changed. Reopen the Space to see the current version.'
         }
