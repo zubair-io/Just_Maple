@@ -1,4 +1,4 @@
-import { anthropicCompatible, providerHeaders, transport } from './providers'
+import { anthropicCompatible, localAvailable, providerHeaders, transport } from './providers'
 import { expireReviews } from './review-decisions'
 import { planReview, publishAttempt } from './sections'
 import { pick, reserve, finish } from './scheduler'
@@ -140,7 +140,9 @@ export async function execute(key: string, generation: number) {
         key,
         attempt,
       )
-    reserve(j, attempt, payload)
+    // Public-origin homes accept only hosted HTTPS provider connections.
+    // Local previews stay conservative even when they point at a hosted API.
+    reserve(j, attempt, payload, !localAvailable && provider.endpoint.startsWith('https://'))
     started = Date.now()
     phase = 'calling the model'
     const r = await fetch(provider.endpoint + '/chat/completions', {

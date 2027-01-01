@@ -101,7 +101,9 @@ Only metrics with at least 100 observations include p95. Smaller smoke samples c
 
 ### Recover an interrupted generation
 
-An uncertain call prevents another dispatch on the same home. Deterministic reads remain available. Set `JM_DATA` to the running home's absolute data directory. From the repository root run `bun tools/model-slot.ts`. If it reports a held attempt, check the backend directly for outstanding requests. A reachable model catalog alone is insufficient. Only after confirming the backend is idle, run `bun tools/model-slot.ts --confirmed-idle ATTEMPT_ID` with that exact ID. This releases capacity only. A retry is a separate decision in chat. Prior usage stays on the original payer's ledger.
+An interrupted call to a public HTTPS provider on a public-origin home releases this app's execution slot after the request fails or the API restarts. The interrupted job blocks for review; it never replays automatically. Its original payer and unknown usage remain reserved, then become an estimate after 15 minutes. Slot release does not prove the provider stopped processing or that it will not bill for the call. New work still needs its own allowance reservation.
+
+A possibly local endpoint, or a call recorded before provider classification, keeps its slot on hold after an uncertain result. Deterministic reads remain available. Set `JM_DATA` to the running home's absolute data directory. From the repository root run `bun tools/model-slot.ts`. If it reports a held attempt, check the backend directly for outstanding requests. A reachable model catalog alone is insufficient. Only after confirming the backend is idle, run `bun tools/model-slot.ts --confirmed-idle ATTEMPT_ID` with that exact ID. This releases capacity only. A retry is a separate decision in chat. Prior usage stays on the original payer's ledger.
 
 
 ### Review a large requirements document while someone else asks questions
