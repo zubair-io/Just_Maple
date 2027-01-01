@@ -93,7 +93,7 @@ export async function execute(key: string, generation: number) {
         ? ' Return JSON only: {"findings":[{"quote":"verbatim substring of the document","item":"one concrete missing acceptance test"}]}. Include at least one finding for each document. Copy quotes exactly, including case. Make each item distinct, plain text and one line.' +
           (plan && plan.parts.length > 1
             ? ' Return only the most important one or two findings for this section.'
-            : '')
+            : ' Cover each distinct testable requirement in the document with its own finding, up to 16. Do not combine separate requirements into a single test. Prioritize the highest risks if there are more. Do not invent requirements or pad the list.')
         : j.source === j.actor && !ref
           ? ' Answer briefly in plain text. Use your general knowledge for ordinary factual questions and reasoning. For personal facts, decisions, live information or work status rely only on supplied evidence and admit missing information.'
           : ' Answer briefly in plain text. Use only the provided information.')

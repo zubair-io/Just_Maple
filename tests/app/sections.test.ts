@@ -17,11 +17,13 @@ const body = Array.from(
 ).join('')
 const doc = call(space, 'save', { base: 0, title: 'Requirements', body }).id
 const job = (key: string) => one('SELECT * FROM jobs WHERE id=?', key)
-async function trial(fn: (key: string, seen: string[]) => Promise<void>) {
+async function trial(fn: (key: string, seen: string[], instructions: string[]) => Promise<void>) {
+  const instructions: string[] = []
   const old = globalThis.fetch,
     seen: string[] = []
   globalThis.fetch = (async (_: unknown, init: any) => {
     const request = JSON.parse(init.body)
+    instructions.push(request.messages[0].content)
     const input = JSON.parse(request.messages[1].content)
     const text = input.documents[0].body
     seen.push(text)
@@ -33,14 +35,16 @@ async function trial(fn: (key: string, seen: string[]) => Promise<void>) {
     })
   }) as any
   try {
-    await fn(call(actor, 'ask', { text: 'Review Archive requirements' }).job, seen)
+    await fn(call(actor, 'ask', { text: 'Review Archive requirements' }).job, seen, instructions)
   } finally {
     globalThis.fetch = old
   }
 }
 test('large review checkpoints across dispatches and accounts for every byte once', async () => {
-  await trial(async (key, seen) => {
+  await trial(async (key, seen, instructions) => {
     await execute(key, 1)
+    expect(instructions[0]).toContain('one or two findings for this section')
+    expect(instructions[0]).not.toContain('each distinct testable requirement')
     expect(job(key).state).toBe('queued')
     expect(job(key).findings).toBeNull()
     await execute(key, 1)
@@ -127,5 +131,17 @@ test('revision changes stop a partial review before dispatching the next section
     expect(job(key).state).toBe('blocked')
     expect(job(key).findings).toBeNull()
     expect(seen).toHaveLength(1)
+  })
+})
+
+test('whole-document review asks for distinct coverage without padding a short source', async () => {
+  const base = documentHeads(space)[0].head
+  call(space, 'save', { base, id: doc, body: 'Members may edit.' })
+  await trial(async (key, seen, instructions) => {
+    await execute(key, 1)
+    expect(instructions[0]).toContain('each distinct testable requirement')
+    expect(instructions[0]).not.toContain('one or two findings for this section')
+    expect(seen).toEqual(['Members may edit.'])
+    expect(JSON.parse(job(key).findings)).toHaveLength(1)
   })
 })
