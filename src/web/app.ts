@@ -1,8 +1,9 @@
+import { Why } from './why'
 import { alertsFor } from './alerts'
 import { Live, readState } from './live'
 import { Spending } from './spending'
 import { Changes } from './changes'
-import { DatePipe } from '@angular/common'
+import { DatePipe, NgTemplateOutlet } from '@angular/common'
 import { Verdict } from './verdict'
 import { DocumentEditor } from './document-editor'
 import { api, deliverPending, enqueue, selectSpace, type PendingChoice } from './delivery'
@@ -15,7 +16,7 @@ import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/
 
 @Component({
   selector: 'jm-app',
-  imports: [Spending, Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
+  imports: [NgTemplateOutlet, Why, Spending, Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
   templateUrl: './app.html',
   host: {
     '[class.one]': 'width<700',

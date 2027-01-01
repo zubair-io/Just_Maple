@@ -84,6 +84,7 @@ test('a changed checklist after disclosure is rejected, even if the writer saves
     body: 'Keep this text.',
   })
   expect(call(owner, owner, 'share', { id: job, generation: 1, anchors: [1, 2, 3] }).conflict).toBeTrue()
+  const handle = one('SELECT handle FROM shared_edits WHERE job=?', job).handle
   const original = one('SELECT selected FROM jobs WHERE id=?', job).selected
   const [x, y, z] = JSON.parse(original)
   for (const changed of [
@@ -94,7 +95,7 @@ test('a changed checklist after disclosure is rejected, even if the writer saves
     [x, y, z, { anchor: id(), item: 'Extra' }],
   ]) {
     run('UPDATE jobs SET selected=? WHERE id=?', JSON.stringify(changed), job)
-    expect(() => call(owner, receiver, 'resolve', { id: job, base: 1 })).toThrow()
+    expect(() => call(owner, receiver, 'resolve', { id: handle, base: 1 })).toThrow()
     expect(documentHeads(receiver)[0].head).toBe(1)
   }
   run('UPDATE jobs SET selected=? WHERE id=?', original, job)
@@ -102,7 +103,7 @@ test('a changed checklist after disclosure is rejected, even if the writer saves
     "CREATE TEMP TRIGGER wrong_text AFTER INSERT ON revisions WHEN new.version=2 BEGIN UPDATE revisions SET body='Unrelated' WHERE doc=new.doc AND version=new.version; END",
   )
   try {
-    expect(() => call(owner, receiver, 'resolve', { id: job, base: 1 })).toThrow(
+    expect(() => call(owner, receiver, 'resolve', { id: handle, base: 1 })).toThrow(
       'Saved checklist failed verification',
     )
     expect(documentHeads(receiver)[0].head).toBe(1)
@@ -110,7 +111,7 @@ test('a changed checklist after disclosure is rejected, even if the writer saves
   } finally {
     run('DROP TRIGGER wrong_text')
   }
-  const receipt = call(owner, receiver, 'resolve', { id: job, base: 1 })
+  const receipt = call(owner, receiver, 'resolve', { id: handle, base: 1 })
   expect(receipt.count).toBe(3)
   expect(receipt.verifier).toBe('checklist-v1')
   expect(documentHeads(receiver)[0].body).toBe('Keep this text.\n\n- [ ] First\n- [ ] Second\n- [ ] Third')

@@ -6,7 +6,18 @@ import { revision } from './revisions'
 db.exec(`CREATE TABLE IF NOT EXISTS approval_checks(
  job TEXT PRIMARY KEY, binding TEXT, items TEXT, expires INTEGER);
  CREATE TABLE IF NOT EXISTS checklist_checks(
- job TEXT PRIMARY KEY, generation INTEGER, result TEXT);`)
+ job TEXT PRIMARY KEY, generation INTEGER, result TEXT);
+ CREATE TABLE IF NOT EXISTS transfer_messages(message TEXT PRIMARY KEY,doc TEXT,version INTEGER);
+ CREATE TABLE IF NOT EXISTS shared_edits(job TEXT PRIMARY KEY,handle TEXT UNIQUE);
+ INSERT OR IGNORE INTO shared_edits SELECT id,lower(hex(randomblob(16))) FROM jobs WHERE state='conflict';
+ CREATE TRIGGER IF NOT EXISTS open_shared_edit AFTER UPDATE OF state ON jobs
+ WHEN NEW.state='conflict' AND OLD.state<>'conflict' BEGIN
+ INSERT OR REPLACE INTO shared_edits VALUES(NEW.id,lower(hex(randomblob(16))));
+ END;
+ CREATE TRIGGER IF NOT EXISTS close_shared_edit AFTER UPDATE OF state ON jobs
+ WHEN OLD.state='conflict' AND NEW.state<>'conflict' BEGIN
+ DELETE FROM shared_edits WHERE job=NEW.id;
+ END;`)
 
 function binding(j: any) {
   const recipients = all('SELECT person,role FROM members WHERE space=? ORDER BY person', j.target)

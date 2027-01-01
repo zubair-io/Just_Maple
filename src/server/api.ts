@@ -56,7 +56,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       editors: editing.get(d.id) || [],
     }))
     const messages = all(
-      `SELECT m.*,p.name,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
+      `SELECT m.*,p.name,EXISTS(SELECT 1 FROM transfer_messages WHERE message=m.id) AS transferred,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
       s.id,
     )
       .reverse()
@@ -83,7 +83,7 @@ export function snapshot(me: any, selected?: Set<string>) {
     const conflicts =
       !s.archived && s.role !== 'viewer'
         ? all(
-            "SELECT j.id,j.selected,j.doc,j.base,p.name requester FROM jobs j JOIN people p ON p.id=j.actor WHERE j.target=? AND j.state='conflict'",
+            "SELECT e.handle id,j.selected,j.doc,j.base,p.name requester FROM jobs j JOIN shared_edits e ON e.job=j.id JOIN people p ON p.id=j.actor WHERE j.target=? AND j.state='conflict'",
             s.id,
           ).map((j) => ({
             ...j,

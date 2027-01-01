@@ -290,7 +290,13 @@ export function share(actor: string, b: any) {
   return applyPatch(actor, { id: j.id, base: j.base }, true)
 }
 export function applyPatch(actor: string, b: any, first = false) {
-  const j = one('SELECT * FROM jobs WHERE id=?', b.id)
+  const j = first
+    ? one('SELECT * FROM jobs WHERE id=?', b.id)
+    : one(
+        'SELECT j.* FROM shared_edits e JOIN jobs j ON e.job=j.id WHERE e.handle=? AND j.target=?',
+        word(b.id),
+        word(b.scope),
+      )
   requireThat(j && j.state === (first ? 'disclosed' : 'conflict'))
   valid(j)
   access(actor, j.target, 'editor')
@@ -315,6 +321,14 @@ export function applyPatch(actor: string, b: any, first = false) {
     now(),
     j.id,
   )
-  append(j.actor, j.target, 'Acceptance checklist', null, detail)
-  return receipt
+  const message = append(j.actor, j.target, 'Acceptance checklist', null, detail)
+  run('INSERT INTO transfer_messages VALUES(?,?,?)', message, j.doc, version)
+  if (first) return receipt
+  return {
+    verifier: receipt.verifier,
+    version: receipt.version,
+    count: receipt.count,
+    doc: receipt.doc,
+    base: receipt.base,
+  }
 }

@@ -6,6 +6,7 @@ import { SpaceChoice } from './space-choice'
 import { presence } from './presence'
 import { transfer } from './ownership'
 import { invalidate } from './api'
+import { explainTransfer } from './transfer-proof'
 import { revision } from './revisions'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
@@ -56,7 +57,8 @@ async function handle(req: Request) {
     return json({})
   }
   requireThat(req.headers.get('host') === new URL(origin).host, 'Unexpected host', 403)
-  if (path === '/events' && req.method === 'GET') {
+  const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
+  if ((path === '/events' || why) && req.method === 'GET') {
     const site = req.headers.get('Sec-Fetch-Site')
     requireThat(
       (!site || site === 'same-origin') &&
@@ -66,6 +68,10 @@ async function handle(req: Request) {
     )
     const current = who(req)
     requireThat(current, 'Sign in again', 401)
+    if (why) {
+      requireThat(current.active)
+      return json(explainTransfer(current.id, why[1], why[2]))
+    }
     return events(req, current)
   }
   if (req.method === 'GET') {
