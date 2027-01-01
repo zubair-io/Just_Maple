@@ -52,7 +52,7 @@ export function planReview(j: any, docs: Document[]) {
   // partition, including reviews begun with the earlier 5000-byte limit.
   const partition = (limit: number) => docs.flatMap((doc) => sections(doc, Math.min(limit, remaining - 1024)))
   const fingerprint = (parts: Part[]) => hash(JSON.stringify([j.actor, j.source, j.prompt, parts]))
-  let parts = partition(1700)
+  let parts = partition(1200)
   const previous = all('SELECT * FROM review_parts WHERE job=? ORDER BY ordinal', j.id)
   if (previous.length && previous[0].manifest !== fingerprint(parts)) parts = partition(5000)
   requireThat(previous.length < parts.length, 'Review checkpoint is unavailable', 409)
