@@ -192,6 +192,13 @@ def replay(db, kind, row):
           :started,:period,:ceiling,:actual,:finished,:slot,:cleared)""",
             row,
         )
+    elif table == "tariffs":
+        sql("INSERT OR REPLACE INTO tariffs VALUES(:scope,:version,:model,:owner,:inputRate,:outputRate,:fixed,:cap)", row)
+    elif table == "charges":
+        sql("INSERT OR REPLACE INTO charges VALUES(:attempt,:scope,:period,:version,:maximum)", row)
+    elif table == "settlements":
+        # The journal retains the accounting facts without private free text.
+        sql("INSERT OR REPLACE INTO settlements VALUES(:attempt,:version,:kind,:amount,:delta,:at,:actor,NULL,NULL)", row)
     elif table == "allowances":
         sql("INSERT OR REPLACE INTO allowances VALUES(:scope,:ceiling)", row)
     elif table not in {"jobs", "notes", "people", "messages", "revisions"}:

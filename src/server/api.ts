@@ -1,3 +1,4 @@
+import { approve, adjust, spending } from './spending'
 import { visibleChanges } from './changes'
 import { withStatus } from './status'
 import { assessments, judge } from './judgments'
@@ -90,7 +91,14 @@ export function snapshot(me: any) {
     return {
       ...s,
       transfer: offerFor(s.id, actor),
-      budget: s.role === 'owner' ? { ...balance(s.id), models: measuredModels(s.id) } : null,
+      budget:
+        s.role === 'owner'
+          ? {
+              ...balance(s.id),
+              models: measuredModels(s.id),
+              spending: spending(s.id, new Date().toISOString().slice(0, 10)),
+            }
+          : null,
       members,
       invitations,
       docs,
@@ -224,6 +232,11 @@ function change(actor: string, b: any) {
     )
     suppress(b.id)
     invalidate(scope)
+    return {}
+  }
+  if (b.action === 'tariff' || b.action === 'adjust') {
+    if (b.action === 'tariff') approve(actor, scope, b)
+    else adjust(actor, scope, b)
     return {}
   }
   if (b.action === 'allowance') {
