@@ -10,37 +10,46 @@ export async function enrollment(page, other, url) {
     )
   const post = (browser, path, data) =>
     browser.request.post(url + '/auth/' + path, { headers: { Origin: url }, data })
+  const exchanged = Promise.withResolvers()
   let step = 0
   await page.route(
     '**/auth/finish',
     async (route) => {
-      const data = route.request().postDataJSON()
+      // Never fetch and synthesize a response carrying a browser session cookie.
+      // Let Chromium apply both Set-Cookie headers on the actual WebAuthn path.
+      const request = route.request()
+      const data = request.postDataJSON()
       if (++step === 1) {
-        const response = await route.fetch()
-        assert.equal(response.status(), 200)
-        assert.deepEqual(counts(), [0, 0, 0], 'Registration alone must not persist an identity')
-        const competing = await post(other, 'begin', {
-          kind: 'register',
-          name: 'Another person',
-          setup: process.env.JM_SETUP,
-        })
-        assert.equal(competing.status(), 409)
-        await route.fulfill({ response })
-      } else {
-        assert.equal((await post(other, 'finish', data)).status(), 403)
-        assert.deepEqual(counts(), [0, 0, 0])
-        const response = await route.fetch()
-        assert.equal(response.status(), 200)
-        assert.deepEqual(counts(), [1, 1, 1])
-        assert.equal((await post(page, 'finish', data)).status(), 401)
-        assert.deepEqual(counts(), [1, 1, 1])
-        database.close()
-        await route.fulfill({ response })
-        console.log('Atomic first owner, competing browser denied, passkey assertion bound and single-use')
+        await route.continue()
+        assert.equal((await request.response()).status(), 200)
+        return
       }
+      assert.deepEqual(counts(), [0, 0, 0], 'Registration alone must not persist an identity')
+      const competing = await post(other, 'begin', {
+        kind: 'register',
+        name: 'Another person',
+        setup: process.env.JM_SETUP,
+      })
+      assert.equal(competing.status(), 409)
+      assert.equal((await post(other, 'finish', data)).status(), 403)
+      assert.deepEqual(counts(), [0, 0, 0])
+      await route.continue()
+      const response = await request.response()
+      assert.equal(response.status(), 200)
+      await response.finished()
+      assert.deepEqual(counts(), [1, 1, 1])
+      exchanged.resolve(data)
     },
     { times: 2 },
   )
+  return async () => {
+    const data = await exchanged.promise
+    assert.equal((await post(page, 'finish', data)).status(), 401)
+    assert.deepEqual(counts(), [1, 1, 1])
+    assert.equal(database.prepare('SELECT count(*) n FROM draft_keys').get().n, 1)
+    database.close()
+    console.log('Browser received the verified session. Competing browser denied and assertion single-use.')
+  }
 }
 
 // Hold one claimant's valid assertion until a different browser claims the link.

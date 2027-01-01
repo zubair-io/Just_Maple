@@ -75,11 +75,12 @@ async function createSpace(name, icon, body, title) {
 async function journey() {
   await a.goto(url)
   const enrollment = process.env.JM_ENROLL === '1' ? await import('./enrollment.mjs') : undefined
-  await enrollment?.enrollment(a, b, url)
+  const verifyEnrollment = await enrollment?.enrollment(a, b, url)
   await field(a, 'Your name', 'Zubair')
   await field(a, 'Host setup key', process.env.JM_SETUP || readFileSync('.local/setup', 'utf8'))
   await click(a, 'Create passkey')
   await see(a, 'Zubair’s Space')
+  await verifyEnrollment?.()
   console.log('Owner passkey registered and asserted')
   if (process.env.JM_NATIVE === '1') await (await import('./native-journey.mjs')).nativeJourney(a, url)
   await createSpace(
