@@ -7,7 +7,12 @@
 - Use passkeys for sign-in. Invite links grant only the intended Space and role. Treat invite tokens like credentials.
 - Keep personal and Space model credentials, budgets and usage separate. Changing models must preserve the agent's identity and history.
 - Bun serves the API, SQLite stores application records and Temporal owns durable execution. Keep side effects in idempotent activities. Report completion only with evidence.
-- Share Angular and Transit UI across the browser and native WebViews. Use design tokens, accessible controls and keyboard navigation. Check narrow and wide layouts.
+
+## UI requirements
+
+- **Use the Transit design system for all Just Maple UI.** Share the Angular interface across browsers and native WebViews. Reuse Transit controls, interaction patterns and generated tokens. Avoid hard-coded theme values and one-off copies. Document missing variants and change tokens at their source.
+- Follow [Brad Frost’s Atomic Design, chapter 2](https://atomicdesign.bradfrost.com/chapter-2/). Compose atoms (controls) into molecules (composer), organisms (conversation panel or Spaces graph), templates (responsive layout) and pages (the layout with authorized data). Use these levels to reason about reuse without adding unnecessary wrappers.
+- Keep provider calls and authorization decisions outside presentation components. Test changed parts in isolation and on realistic pages. Check keyboard and screen reader access, both themes, narrow and wide layouts, long labels and revoked access in the browser and WebView.
 
 ## Before changing code
 
