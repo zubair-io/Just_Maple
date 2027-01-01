@@ -293,6 +293,11 @@ function change(actor: string, b: any) {
 export function command(actor: string, b: any) {
   requireThat(typeof b.key === 'string' && /^[a-f0-9-]{36}$/.test(b.key), 'Missing command ID', 400)
   return db.transaction(() => {
+    requireThat(
+      !one('SELECT 1 FROM fenced_commands WHERE actor=? AND id=?', actor, b.key),
+      'This operation occurred after the restored snapshot. Review before making a new request.',
+      409,
+    )
     const digest = hash(JSON.stringify(b))
     const old = one('SELECT * FROM commands WHERE actor=? AND id=?', actor, b.key)
     if (old) {

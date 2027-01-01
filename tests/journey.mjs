@@ -219,6 +219,7 @@ try {
   await shot(a, 'memory')
   assert.doesNotMatch(JSON.stringify(await state(b)), /Daylight|Starlight/)
   await click(a, 'Dismiss')
+  if (process.env.JM_RECOVERY_TRIAL) await (await import('./recovery.mjs')).pause(a, 'snapshot')
   await click(a, 'Forget')
   await click(a, 'Confirm forget')
   await a
@@ -344,6 +345,8 @@ try {
   else await click(a, 'Remove')
   await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
+  if (process.env.JM_RECOVERY_TRIAL)
+    await (await import('./recovery.mjs')).recovered({ a, b, click, see, state })
   await option(a, 'Signed-in devices')
   await field(a, 'Passkey name', 'Spare security key')
   await click(a, 'Add passkey')

@@ -18,6 +18,8 @@ Keep the launcher running. See [local service recovery](docs/jobs.md#recover-loc
 
 ![Desktop home with two synthetic Spaces](docs/evidence/home.png)
 
+See [backup, restore and the one-time baseline for older previews](docs/recovery.md) before starting an existing populated home.
+
 ## Contributing
 
 Use Git and Python 3.10 or later. From the repository root, enable the local commit checks and run the tests.

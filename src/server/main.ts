@@ -12,8 +12,17 @@ import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, devices, draftKey } from './auth'
 import { command, snapshot } from './api'
 import { catalog, controllers } from './work'
-import { word, dir, one, origin, Problem, requireThat, secret, id } from './store'
+import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
+import { attachJournal } from './journal'
+
+const baseline = process.argv[2] === '--initialize-reviewed-original'
+attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
+if (baseline) {
+  db.close()
+  console.log('Recovery journal ready. Make a new backup before launching.')
+  process.exit(0)
+}
 const port = Number(process.env.PORT || 4381)
 const workerFile = dir + '/worker.json'
 const worker = existsSync(workerFile)

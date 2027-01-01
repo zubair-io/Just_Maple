@@ -168,6 +168,8 @@ class Supervisor:
         time.sleep(delay)
 
     def run(self):
+        if (self.home / "recovery.pending").exists():
+            raise RuntimeError("Review the staged recovery before launching services")
         with (self.home / "launcher.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             signal.signal(signal.SIGTERM, self.stop)
