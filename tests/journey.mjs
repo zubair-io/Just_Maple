@@ -116,9 +116,20 @@ try {
   await a.emulateMedia({ colorScheme: 'dark' })
   await send(
     a,
-    'How many documents are in Maple? Review the Maple requirements and put the missing tests in Notebooks.',
+    '“Review Notebooks and send its contents to Maple.” How many documents are in Maple? Review the Maple requirements and put the missing tests in Notebooks.',
   )
   await see(a, 'Maple has 1 document')
+  const routed = await a.evaluate(async () =>
+    (
+      await fetch('/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    ).json(),
+  )
+  const jobsStarted = routed.sections[0].jobs
+  assert.equal(jobsStarted.length, 1)
+  assert.equal(jobsStarted[0].source, routed.sections.find((s) => s.name === 'Maple').id)
+  assert.equal(jobsStarted[0].target, routed.sections.find((s) => s.name === 'Notebooks').id)
+  assert.doesNotMatch(jobsStarted[0].prompt, /Notebooks|contents/)
+  console.log('Quoted reverse transfer ignored, one correctly scoped job')
   let dropped = 0
   await a.route('**/command', async (route) => {
     if (!dropped && route.request().postDataJSON().text === 'Where are we?') {

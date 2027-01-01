@@ -1,3 +1,4 @@
+import { parseRequest } from './requests'
 import { recordApproval, prepareCheck } from './checklist'
 import { reference, excerpt } from './memory'
 import {
@@ -74,6 +75,18 @@ export function ask(actor: string, b: any) {
     requireThat(here.epoch === b.epoch, 'Space changed. Check the audience before resending.', 409)
   if (b.reader && b.readerEpoch !== undefined)
     requireThat(access(actor, b.reader).epoch === b.readerEpoch, 'Reader permissions changed.', 409)
+  const plan = parseRequest(text)
+  const clarify = (
+    message = 'Which part should I work on? Please name one source Space and give the instruction directly.',
+  ) => ({ message: append(actor, scope, text, null, message) })
+  if (!b.reply && (!plan.visible || plan.ambiguous))
+    return clarify('I haven’t started any work. What would you like me to do?')
+  if (
+    !b.reply &&
+    plan.remember &&
+    (plan.review || plan.transfer || plan.count || plan.question || plan.guarded)
+  )
+    return clarify()
   if (personal && !b.reply && !b.reader && /^remember(?: that)?\s+/i.test(text) && !text.includes('\n')) {
     const value = word(text.replace(/^remember(?: that)?\s+/i, ''), 2000)
     const message = append(actor, scope, text, null, 'Saved to your private memory.')
@@ -91,50 +104,51 @@ export function ask(actor: string, b: any) {
     const answer = jobs.map((j) => j.kind + ' · ' + j.state).join('\n') || 'No recent work here.'
     return { message: append(actor, scope, text, null, answer) }
   }
-  const matches = personal && !b.reply ? refs(actor, text, b.reader) : []
-  const review = !b.reply && /\b(review|audit|missing tests|find gaps)\b/i.test(text)
-  const count = /\b(count|how many)\b/i.test(text) && /\b(documents?|docs?)\b/i.test(text)
+  const review = !b.reply && !!plan.review
+  const count = !b.reply && !!plan.count
+  const route = review || count ? [plan.count, plan.review].join(' ') : plan.visible
+  const matches = personal && !b.reply ? refs(actor, route, b.reader) : []
+  if (!b.reply && (matches.length > 1 || (review && plan.question))) return clarify()
   const follow = b.reply ? reference(actor, scope, b.reply) : null
   if (b.reply) {
     excerpt(follow, text)
   }
   if (follow && b.reader) requireThat(b.reader === follow.source)
-  const source = personal
-    ? b.reader || follow?.source || ((review || count || text.includes('@')) && matches[0]?.id) || actor
+  const requestedSource = personal
+    ? b.reader ||
+      follow?.source ||
+      ((review || count || plan.visible.includes('@')) && matches[0]?.id) ||
+      actor
     : scope
-  const s = access(actor, source)
-  requireThat(!s.archived)
-  if (personal && !b.reader && !follow && matches.length > 1) {
-    requireThat(
-      new Set(matches.map((m) => m.name.toLowerCase())).size === matches.length,
-      'Select the intended Space first',
-      409,
+  const requested = access(actor, requestedSource)
+  requireThat(!requested.archived)
+  const remaining = plan.count
+    .toLowerCase()
+    .replace((matches.find((m) => m.id === requestedSource)?.name || requested.name).toLowerCase(), '')
+    .replace(
+      /\b(please|can|you|could|and|then|also|count|the|how|many|documents?|docs|are|in|does|have)\b|[?@.,!;\s]/g,
+      '',
     )
-  }
-  const target =
-    personal && review && /\b(put|save|copy|send|share|add|transfer)\b/i.test(text)
-      ? matches.find((m) => m.id !== source)?.id
+  const total =
+    count && requestedSource !== actor && !remaining
+      ? one('SELECT COUNT(*) n FROM documents WHERE space=?', requestedSource).n
       : null
+  const counted =
+    total === null ? '' : requested.name + ' has ' + total + ' document' + (total === 1 ? '' : 's') + '.'
+  if (counted && !review && !plan.question && !plan.transfer)
+    return { message: append(actor, scope, text, null, counted, requestedSource) }
+  if (review && count && !counted) return clarify()
+  const independent = personal && !b.reader && !!counted && !review && !!plan.question
+  const source = independent ? actor : requestedSource
+  const s = access(actor, source)
+  const destinations =
+    personal && review && plan.transfer ? refs(actor, plan.transfer).filter((m) => m.id !== source) : []
+  if (review && plan.transfer && destinations.length !== 1)
+    return clarify('Where should I put the findings? Name the source and one destination Space.')
+  const target = destinations[0]?.id
   const dest = target ? access(actor, target, 'editor') : null
   if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
   const docs = documentHeads(source)
-  const counted =
-    !follow && count && source !== actor
-      ? s.name + ' has ' + docs.length + ' document' + (docs.length === 1 ? '' : 's') + '.'
-      : ''
-  if (
-    counted &&
-    /^(how many (documents?|docs?) (are )?(in|does) |count (the )?(documents? in |docs in )?)/i.test(text) &&
-    !review &&
-    matches.length <= 1 &&
-    !/[,;\n]|\b(and|also|then|but|while|or|plus)\b/i.test(text)
-  ) {
-    const rest = text
-      .toLowerCase()
-      .replace((matches.find((m) => m.id === source)?.name || s.name).toLowerCase(), '')
-      .replace(/\b(count|the|how|many|documents?|docs|are|in|does|have)\b|[?@.\s]/g, '')
-    if (!rest) return { message: append(actor, scope, text, null, counted, source) }
-  }
   if (review) requireThat(source !== actor && docs.length, 'Choose a Space with documents to review.', 409)
   const key = id(),
     stamp = now()
@@ -146,8 +160,15 @@ export function ask(actor: string, b: any) {
     : null
   const inputs = docs.map((d) => ({ id: d.id, head: d.head }))
   const state = s.model ? 'queued' : 'blocked'
-  const detail = s.model ? counted || 'Queued' : 'Connect a local model in this Space, then retry.'
-  const prompt = target ? text.replaceAll(matches.find((m) => m.id === target)!.name, '[destination]') : text
+  const detail = s.model
+    ? (!independent && counted) || 'Queued'
+    : 'Connect a local model in this Space, then retry.'
+  const prompt = review
+    ? plan.review
+    : counted && plan.question
+      ? plan.question
+      : plan.visible || 'Explain the provided quotation.'
+  const quoted = !review && plan.quoted && source === scope ? plan.quoted : undefined
   run(
     `INSERT INTO jobs(id,actor,scope,source,target,kind,prompt,state,generation,created,updated,detail,model,epoch,targetEpoch,base,doc,inputs)
     VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
@@ -167,9 +188,9 @@ export function ask(actor: string, b: any) {
     dest?.epoch ?? null,
     checklist?.head || 0,
     checklist?.id || id(),
-    JSON.stringify({ docs: inputs, reply: follow?.id }),
+    JSON.stringify({ docs: inputs, reply: follow?.id, clauses: plan.clauses, quoted }),
   )
-  append(actor, scope, text, key, counted || null, source === actor ? null : source)
+  append(actor, scope, text, key, counted || null, requestedSource === actor ? null : requestedSource)
   return { job: key }
 }
 
