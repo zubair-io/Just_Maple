@@ -141,6 +141,11 @@ def replay(db, kind, row):
     sql = db.execute
     if table == "commands":
         sql("INSERT OR IGNORE INTO fenced_commands VALUES(:actor,:id)", row)
+    elif table == "erasures":
+        check(op == "insert", "Unexpected erasure mutation")
+        check(sql("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='erase_content'").fetchone(),
+              "Snapshot predates safe erasure replay. Reconcile offline before opening.")
+        sql("INSERT OR IGNORE INTO erasures VALUES(:kind,:ref,:version,:operation)", row)
     elif table == "judgments":
         # Missing critiques or withdrawals must never resurrect stale acceptance.
         sql("DELETE FROM judgments WHERE job=:job AND version=:version", row)

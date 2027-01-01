@@ -346,7 +346,12 @@
                 </div>
               }
               @for(m of here.messages;track m.id){
-                <article class="msg person" [class.mine]="m.actor===me.id"><small class="who">{{m.name}}</small><div class="says">{{m.text}}</div></article>
+                <article class="msg person" [class.mine]="m.actor===me.id">
+                @if(!shell&&!offline&&!m.removed&&!here.archived&&(m.actor===me.id||here.role==='owner')){
+                  <details><summary class="who">{{m.name}} · Message options</summary>
+                  <jm-purge [scope]="here.id" [epoch]="here.epoch" [ref]="m.id" (removed)="refresh()" /></details>
+                }@else{<small class="who">{{m.name}}</small>}
+                <div class="says">{{m.removed?'Content removed':m.text}}</div></article>
                 @if(m.answer){<p class="result">{{m.answer}}</p>}
                 @if(m.transferred&&!offline){<jm-why [path]="'/messages/'+m.id+'/why'" />}
                 @if(m.status){
@@ -471,6 +476,10 @@
           <p class="sub">To combine changes, edit your draft below. Review it before saving.</p>
           <button class="pill" [disabled]="clash.head<liveDocument?.head" (click)="acceptComparison(true)">Use revision {{clash.head}} as base</button>
         }
+        @if(doc.removed){<p role="status">Content removed</p>}
+        @if(!shell&&!offline&&doc.version&&!doc.removed&&here.role==='owner'&&!here.archived&&!doc.saving&&doc.body===doc.initial){
+          <jm-purge kind="revision" [scope]="here.id" [epoch]="here.epoch" [ref]="doc.id" [version]="doc.version" (removed)="closeDocument();refresh()" />
+        }
         @if(doc.why&&!offline){<jm-why [saved]="doc.why" />}
         @if(doc.author){
           <p class="sub">{{doc.author}} @if(doc.at){ · {{date(doc.at)}}}
@@ -498,8 +507,8 @@
             @if(doc.version>1){<button class="pill" [disabled]="doc.body!==doc.initial||doc.saving" (click)="edit(doc.id,doc.version-1)">Earlier</button>}
             @if(doc.historical){<button class="pill" (click)="edit(doc.id)">Latest</button>}
             @if(here.role!=='viewer'&&!here.archived&&!clash){
-              @if(doc.historical){<button class="pill go" (click)="compare()">Restore as new revision</button>}
-              @else{<button class="pill go" [disabled]="doc.saving||newer" (click)="save()">{{doc.saving?"Saving…":"Save document"}}</button>}
+              @if(doc.historical&&!doc.removed){<button class="pill go" (click)="compare()">Restore as new revision</button>}
+              @else if(!doc.historical){<button class="pill go" [disabled]="doc.saving||newer" (click)="save()">{{doc.saving?"Saving…":"Save document"}}</button>}
             }
           </div>
         }

@@ -5,6 +5,7 @@ import { existsSync, closeSync, openSync } from 'node:fs'
 // Never record document, message or note bodies, key material or model prompts.
 const fields = {
   commands: 'actor id',
+  erasures: 'kind ref version operation',
   members: 'space person role',
   credentials: 'id person counter',
   people: 'id active',

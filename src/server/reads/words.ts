@@ -63,7 +63,7 @@ export const words: CheckedRead = {
     const d = target(input)
     if (!d) return null
     const row = one('SELECT body FROM revisions WHERE doc=? AND version=?', d.id, d.head)
-    return row ? { document: d.id, revision: d.head, value: countWords(row.body) } : null
+    return row?.body != null ? { document: d.id, revision: d.head, value: countWords(row.body) } : null
   },
   verify(input, { document, revision, value }) {
     const d = target(input)
@@ -75,7 +75,7 @@ export const words: CheckedRead = {
       document,
       revision,
     )
-    if (!row || check(row.body) !== value) return null
+    if (row?.body == null || check(row.body) !== value) return null
     return (
       input.name +
       ' · ' +

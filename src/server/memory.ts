@@ -39,8 +39,8 @@ export function search(actor: string, scope: string, text: string, before?: stri
   const terms = groups.flat()
   const rows = all(
     `SELECT 'decision' kind,id,version,body text,(SELECT at FROM note_history h WHERE h.note=notes.id AND h.version=notes.version) recorded FROM notes WHERE scope=? AND body IS NOT NULL
-  UNION ALL SELECT 'document',d.id,d.head,d.title||char(10)||r.body,(SELECT at FROM revision_info v WHERE v.doc=d.id AND v.version=d.head) FROM documents d JOIN revisions r ON d.id=r.doc AND d.head=r.version WHERE d.space=?
-  UNION ALL SELECT 'message',m.id,1,m.text,m.at FROM messages m WHERE m.scope=? AND (m.protected IS NULL OR m.protected=m.scope)
+  UNION ALL SELECT 'document',d.id,d.head,d.title||char(10)||r.body,(SELECT at FROM revision_info v WHERE v.doc=d.id AND v.version=d.head) FROM documents d JOIN revisions r ON d.id=r.doc AND d.head=r.version WHERE d.space=? AND r.body IS NOT NULL
+  UNION ALL SELECT 'message',m.id,1,m.text,m.at FROM messages m WHERE m.scope=? AND m.text IS NOT NULL AND (m.protected IS NULL OR m.protected=m.scope)
   AND (? IS NULL OR m.rowid<(SELECT rowid FROM messages WHERE job=?))
   AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id)
   AND NOT EXISTS(SELECT 1 FROM suppressed x WHERE x.job=m.job)`,

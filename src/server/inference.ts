@@ -49,7 +49,7 @@ export async function execute(key: string, generation: number) {
         : all(
             `SELECT m.id,m.job,m.text,COALESCE(CASE WHEN w.state='ready' THEN w.detail END,m.answer) answer
       FROM messages m LEFT JOIN jobs w ON m.job=w.id
-      WHERE m.scope=? AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id) AND (m.protected IS NULL OR m.protected=m.scope)
+      WHERE m.scope=? AND m.text IS NOT NULL AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.source=m.id) AND (m.protected IS NULL OR m.protected=m.scope)
       AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=m.job)
       AND m.rowid<(SELECT rowid FROM messages WHERE job=?) ORDER BY m.rowid DESC LIMIT 8`,
             j.source,

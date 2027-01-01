@@ -5,7 +5,7 @@ import { all, append, id, one, requireThat, run } from './store'
 export function listChanges(actor: string, space: any, prompt: string) {
   const sources = all(
     `SELECT r.doc id,r.version,'revision' kind FROM revisions r
-    JOIN documents d ON d.id=r.doc WHERE d.space=? ORDER BY r.rowid DESC LIMIT 5`,
+    JOIN documents d ON d.id=r.doc WHERE d.space=? AND r.body IS NOT NULL AND (r.version=1 OR EXISTS(SELECT 1 FROM revisions prev WHERE prev.doc=r.doc AND prev.version=r.version-1 AND prev.body IS NOT NULL)) ORDER BY r.rowid DESC LIMIT 5`,
     space.id,
   )
   if (!sources.length)
