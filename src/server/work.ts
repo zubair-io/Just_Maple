@@ -165,15 +165,30 @@ export function ask(actor: string, b: any) {
   return { job: key }
 }
 
-export function stop(actor: string, key: string) {
-  const j = one('SELECT * FROM jobs WHERE id=? AND actor=?', key, actor)
-  requireThat(j && ['queued', 'running', 'waiting', 'blocked', 'conflict'].includes(j.state))
-  run(
-    "UPDATE jobs SET state='cancelled',generation=generation+1,detail='Stopped',updated=? WHERE id=?",
-    now(),
-    key,
+export function stop(actor: string, b: any) {
+  const j = one(
+    'SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND generation=?',
+    word(b.id),
+    actor,
+    b.scope,
+    b.generation ?? null,
   )
-  controllers.get(key)?.abort()
+  requireThat(
+    j && !j.receipt && ['queued', 'running', 'waiting', 'blocked', 'conflict'].includes(j.state),
+    'Request changed or already finished. Check its latest status.',
+    409,
+  )
+  const detail = j.selected
+    ? 'Stopped. The approved items were already shared. No checklist revision was saved.'
+    : 'Stopped'
+  run(
+    "UPDATE jobs SET state='cancelled',generation=generation+1,detail=?,updated=? WHERE id=?",
+    detail,
+    now(),
+    j.id,
+  )
+  // The local transport has no cancellation receipt. Fence the generation
+  // immediately and let the bounded call settle before releasing its slot.
   event(actor, j.scope, 'cancelled')
 }
 export function verifyFindings(data: any, docs: any[]) {

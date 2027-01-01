@@ -66,7 +66,7 @@ test('stop discards partial quotations and fences the next generation', async ()
   await trial(async (key, seen) => {
     await execute(key, 1)
     const generation = job(key).generation
-    call(actor, 'stop', { id: key })
+    call(actor, 'stop', { id: key, generation })
     await execute(key, generation)
     expect(job(key).state).toBe('cancelled')
     expect(one('SELECT 1 FROM review_parts WHERE job=?', key)).toBeNull()

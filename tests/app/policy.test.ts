@@ -192,7 +192,7 @@ test('stop holds a running slot, delayed receipts stay with the payer, and caps 
     const second = ask()
     const pending = execute(second, 1)
     expect(balance(space).reserved).toBeGreaterThan(4096)
-    call(b, b, 'stop', { id: second })
+    call(b, b, 'stop', { id: second, generation: 1 })
     expect(next()).toBeNull()
     finish(
       Response.json({

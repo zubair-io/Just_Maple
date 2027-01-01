@@ -101,7 +101,7 @@ function current(j: any, names: Map<string, string>, observed: Observation) {
     waiting: 'Choose what to share or keep the review private.',
     conflict: 'An editor needs to resolve a change in the destination.',
     partial: 'Review kept private. Nothing shared.',
-    cancelled: 'Stopped.',
+    cancelled: j.detail,
     ready:
       j.kind === 'changes' ? 'Revision list ready.' : j.kind === 'review' ? 'Review ready.' : 'Answer ready.',
     blocked: j.detail,

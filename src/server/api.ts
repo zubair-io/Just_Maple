@@ -156,7 +156,7 @@ function change(actor: string, b: any) {
     return {}
   }
   if (b.action === 'stop') {
-    stop(actor, b.id)
+    stop(actor, b)
     return {}
   }
   if (b.action === 'decline') return decline(actor, b)

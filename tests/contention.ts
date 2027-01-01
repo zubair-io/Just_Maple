@@ -8,8 +8,11 @@ process.env.JM_TEMPORAL ||= '127.0.0.1:17233'
 process.env.PORT = '4397'
 process.env.JM_ORIGIN = 'http://localhost:4397'
 process.env.JM_SETUP = crypto.randomUUID()
-const { id, run, one, all } = await import('../src/server/store')
+const { db, id, run, one, all } = await import('../src/server/store')
 const { command } = await import('../src/server/api')
+const { attachJournal } = await import('../src/server/journal')
+process.env.JM_RECOVERY_JOURNAL = resolve(process.env.JM_DATA, 'authority.sqlite')
+attachJournal(db, process.env.JM_RECOVERY_JOURNAL, process.env.JM_ORIGIN)
 const model = process.env.JM_MODEL || 'muse-glimmer-1.5:30b-nvfp4'
 const a = id(),
   b = id()
@@ -77,7 +80,7 @@ try {
     ask(b, 'What colour is a lemon?').job,
     ask(a, 'What is the capital of France?').job,
   ]
-  call(b, b, 'stop', { id: mixed.job })
+  call(b, b, 'stop', { id: mixed.job, generation: 1 })
   assert.equal(one('SELECT state FROM jobs WHERE id=?', mixed.job).state, 'cancelled')
   assert.equal(one('SELECT 1 FROM calls WHERE job=?', mixed.job), null)
   if (long) {

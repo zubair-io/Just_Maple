@@ -184,3 +184,11 @@ In a shared Space choose **Ask privately**. A Viewer already has a private compo
 Choose **Follow up** below the list, check the Space allowance label, and ask “Expand the second result.” This uses that Space's configured model. It receives your question and the selected revision excerpt with attribution. It does not receive the other results, personal history or unrelated documents. The list preserves its original numbering after later edits. A missing revision cannot be replaced by a different item. Membership removal withdraws the Space results from personal chat.
 
 Build the web client, then run `JM_CHANGES=1 tools/trial.sh` against disposable local data. The phone-sized guest has no personal provider. Check the four revisions, a private explanation of revision 3, the measured change in Space usage, and the absence of both answers after removal. The separate Viewer test in `tests/app/policy.test.ts` inspects the model input directly.
+
+### Stop one request while others are running
+
+In chat or Work, choose **Stop** beside your own request. The server checks the requester, conversation and attempt generation. Refresh before trying again if another device already changed the request. A queued request stops without dispatch. Stopping a pending conflict prevents the checklist save and reports that the approved text was already shared. A saved revision remains in history.
+
+For an active local call, **Stop requested** means the app has fenced the result and will discard the answer. The current Ollama request can still consume tokens. The worker waits for its final receipt before releasing the slot because closing the HTTP connection alone gives no proof that generation ended. The normal 120-second call deadline still applies. A lost receipt or timeout keeps the endpoint on hold until the host operator checks it. No subsequent section can start for the stopped request.
+
+Build the client and run `JM_STOP=1 tools/trial.sh` with local Temporal and Ollama. This separate ending uses the Editor's phone-sized browser to stop a queued question in chat and a running request from Work. It checks the other person's controls, the surviving answer, call order, measured usage, and the result after reload. Run `JM_LONG_REVIEW=1 bun tests/contention.ts` separately for the longer restart and fairness trial. Both need their own disposable stores.
