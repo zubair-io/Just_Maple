@@ -1,3 +1,4 @@
+import { recoveryFor, pendingLoss } from './succession'
 import { approve, adjust, spending } from './spending'
 import { visibleChanges } from './changes'
 import { withStatus } from './status'
@@ -91,6 +92,7 @@ export function snapshot(me: any, selected?: Set<string>) {
         : []
     return {
       ...s,
+      recovery: s.id === actor ? null : recoveryFor(s.id, actor),
       transfer: offerFor(s.id, actor),
       budget:
         s.role === 'owner'
@@ -292,6 +294,7 @@ function change(actor: string, b: any) {
   }
   requireThat(s.role === 'owner', 'Owner only', 403)
   if (b.action === 'archive' || b.action === 'unarchive') {
+    requireThat(!pendingLoss(scope), 'Resolve the ownership case first', 409)
     const next = b.action === 'archive' ? 1 : 0
     requireThat(
       Number.isSafeInteger(b.epoch) &&

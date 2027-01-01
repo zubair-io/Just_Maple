@@ -139,6 +139,53 @@
             <button class="row" (click)="go('new')"><tr-icon name="plus"/> New space</button>
           }
           @case('people'){
+            @if(here.recovery?.id){
+              <section class="card" role="status">
+                <h3>Owner access lost</h3>
+                <p>This Space is read-only. {{here.recovery.reason}}</p>
+                @if(here.recovery.editor){
+                  <p>Recovery window · {{here.recovery.ready | date:'medium'}} – {{here.recovery.expires | date:'medium'}}</p>
+                  @if(here.recovery.editor===me.id){
+                    <p>Taking ownership removes the former Owner from this Space. You’ll need to reconnect a model.</p>
+                    @if(here.recovery.canClaim){
+                      <button class="pill go" (click)="ownership(me.id,undefined,here.recovery.id)">Verify and take ownership</button>
+                    }@else{<button class="pill" (click)="refresh()">Check recovery window</button>}
+                  }
+                }@else{<p>No eligible successor. Ownership cannot change.</p>}
+                @if(here.role==='owner'){
+                  <button class="pill" (click)="ownership(me.id,undefined,'veto:'+here.recovery.id)">Veto recovery</button>
+                }
+              </section>
+            }
+            @if(here.role==='owner'&&!here.archived){
+              <details class="card">
+                <summary>Owner recovery</summary>
+                <p>Space ID · {{here.id}}</p>
+                <p>A host operator can report lost access. Only your chosen Editor can take over after 72 hours. You can veto. Your private Space stays yours.</p>
+                @if(here.recovery?.editor){
+                  <button class="pill" (click)="ownership(me.id,undefined,'remove:'+here.recovery.proposal)">Remove successor</button>
+                }@else if(state.passkeys.length<2){
+                  <p>Add a second passkey in Signed-in devices first.</p>
+                }@else{
+                  @for(m of here.members;track m.id){
+                    @if(m.role==='editor'){
+                      <p class="sub">{{m.name}} · {{m.id}}</p>
+                      <button class="pill" (click)="ownership(m.id,undefined,'nominate')">Name {{m.name}} as successor</button>
+                    }
+                  }
+                }
+              </details>
+            }
+            @if(here.recovery?.proposal && here.recovery.editor===me.id && !here.archived){
+              <section class="card">
+                <h3>{{here.recovery.accepted?'You are the successor':'Be the successor?'}}</h3>
+                <p>If the Owner loses access, you can take over this Space after a 72-hour notice and another passkey check.</p>
+                @if(!here.recovery.accepted){
+                  <button class="pill go" (click)="ownership(me.id,undefined,'consent:'+here.recovery.proposal)">Accept nomination</button>
+                }
+                <button class="pill" (click)="ownership(me.id,undefined,'remove:'+here.recovery.proposal)">Withdraw nomination</button>
+              </section>
+            }
             @if(here.transfer;as t){
               <div class="card">
                 <h3>{{t.recipient===me.id?'Become Owner of '+here.name+'?':'Waiting for '+t.name}}</h3>
@@ -153,7 +200,7 @@
               </div>
             }
             @for(m of here.members;track m.id){
-              <div class="row"><span>{{m.name}}<small>{{m.role}}</small></span>
+              <div class="row"><span>{{m.name}}<small>{{m.role}}{{here.recovery?.editor===m.id?(here.recovery.proposal&&!here.recovery.accepted?' · Awaiting consent':' · Successor'):''}}</small></span>
               @if(here.role==='owner' && !here.archived && m.id!==me.id){
                 <button class="pill" (click)="act('role',{person:m.id,role:m.role==='editor'?'viewer':'editor'})">Make {{m.role==='editor'?'Viewer':'Editor'}}</button>
                 <button class="pill" (click)="act('role',{person:m.id,role:'remove'})">Remove</button>
@@ -185,10 +232,10 @@
                 <label>Rename<input class="field" [(ngModel)]="name" [placeholder]="here.name"></label>
                 <button class="pill" (click)="act('rename',{name})">Rename space</button>
               }
-              @if(here.archived){
+              @if(here.archived && !here.recovery?.id){
                 <p class="sub">This Space is read-only. Restoring it leaves old invitations and pending approvals canceled.</p>
                 <button class="pill" (click)="act('unarchive')">Restore</button>
-              }@else{
+              }@else if(!here.archived){
                 <p class="sub">Archiving keeps shared history, stops pending work and cancels invitation links.</p>
                 <button class="pill" (click)="act('archive')">Archive</button>
               }

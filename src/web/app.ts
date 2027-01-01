@@ -173,7 +173,7 @@ class JustMaple extends DocumentEditor {
   }
   get stops(): Stop[] {
     const limit = this.width < 700 ? 4 : 8
-    const displayed = this.spaces.filter((s) => !s.archived)
+    const displayed = this.spaces.filter((s) => !s.archived || s.recovery?.id)
     const list: Stop[] = displayed.slice(0, limit + 1).map((s, i) => {
       const alert = this.alerts.find((a) => a.scope === s.id)
       const others = s.members.filter((m: any) => m.id !== this.me.id)
@@ -473,10 +473,10 @@ class JustMaple extends DocumentEditor {
     if (key === 'new' || key === 'all') return this.go(key)
     this.go(this.alerts.find((a) => a.scope === key)?.page || 'chat', key)
   }
-  async ownership(recipient: string, offer?: string) {
+  async ownership(recipient: string, offer?: string, recovery?: string) {
     const { id: scope, epoch } = this.here
     await this.attempt(async () => {
-      const { key, options } = await api('transfer/begin', { scope, epoch, recipient, offer })
+      const { key, options } = await api('transfer/begin', { scope, epoch, recipient, offer, recovery })
       const response = await startAuthentication({ optionsJSON: options })
       await api('transfer/finish', { key, response })
       this.link = ''

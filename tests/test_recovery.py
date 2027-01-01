@@ -2,10 +2,23 @@ import hashlib
 import sqlite3
 import unittest
 
-from tools.recovery import replay, verify
+from tools.recovery import clear_succession, replay, verify
 
 
 class Recovery(unittest.TestCase):
+    def test_restore_cannot_revive_successor_or_authorize_open_case(self):
+        clear_succession(self.db)  # Older installation.
+        self.db.executescript("""
+            CREATE TABLE successors(editor);
+            INSERT INTO successors VALUES('prior');
+            CREATE TABLE loss_cases(editor,status);
+            INSERT INTO loss_cases VALUES('prior','open'),('past','completed');
+        """)
+        clear_succession(self.db)
+        self.assertFalse(self.db.execute("SELECT * FROM successors").fetchall())
+        self.assertEqual(self.db.execute("SELECT editor FROM loss_cases ORDER BY rowid").fetchall(),
+                         [(None,), ("past",)])
+
     def setUp(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
