@@ -11,7 +11,9 @@ export function alertsFor(spaces: any[], actor: string, choosing: boolean) {
       ? [{ scope: s.id, label: 'Review ownership offer', detail: s.name, page: 'people' }]
       : []),
     ...s.jobs
-      .filter((j: any) => ['waiting', 'blocked'].includes(j.state) && j.actor === actor)
+      .filter(
+        (j: any) => s.role !== 'viewer' && ['waiting', 'blocked'].includes(j.state) && j.actor === actor,
+      )
       .map((j: any) => ({
         scope: s.id,
         label: j.state === 'waiting' ? 'Review ' + j.findings.length + ' findings' : 'Check blocked work',

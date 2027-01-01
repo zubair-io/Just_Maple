@@ -71,7 +71,7 @@ function mark(me: Identity): Mark {
     editing,
     actor: me.id,
     session: me.session,
-    grants: JSON.stringify([me.active, grants]),
+    grants: JSON.stringify([me.active, grants, new Date().toISOString().slice(0, 10)]),
     high: one('SELECT coalesce(max(id),0) n FROM events').n,
     expires: Date.now() + lifetime,
   }
@@ -110,8 +110,8 @@ export function stateFor(me: any, after?: string) {
     // Personal status can also refer to work in a changed Space.
     if (scopes?.has(me.id)) {
       // Private signals include invitation claims and Space-funded private work.
-      // Refresh those owner-only fields without notifying other members.
-      for (const row of all("SELECT space FROM members WHERE person=? AND role='owner'", me.id))
+      // Refresh owner budgets and the current Viewer’s remaining reads privately.
+      for (const row of all("SELECT space FROM members WHERE person=? AND role IN ('owner','viewer')", me.id))
         scopes.add(row.space)
     }
     scopes?.add(me.id)

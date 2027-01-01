@@ -256,6 +256,13 @@
                     <button class="pill" [disabled]="allowance===null||allowance<0">Set limit</button>
                   </form>
                   <p class="sub">Zero pauses new model calls. Each request reserves input space and up to 4,096 output tokens. Missing receipts count as estimates after 15 minutes.</p>
+                  @if(!personal){
+                    <p class="sub">{{here.viewerLimit}} private model read{{here.viewerLimit===1?'':'s'}} per Viewer per UTC day. Zero leaves search and documents available.</p>
+                    <form class="recall" (ngSubmit)="act('viewerLimit',{limit:quota.valueAsNumber})">
+                      <label>Daily reads per Viewer<input #quota class="field" type="number" required min="0" max="20" step="1" [value]="here.viewerLimit"></label>
+                      <button class="pill" [disabled]="!quota.validity.valid">Set reads</button>
+                    </form>
+                  }
                   @if(here.model){
                     @for(binding of [here.id+':'+here.model+':'+(budget.spending?.version??0)];track binding){
                       <jm-spending [model]="here.model" [budget]="budget.spending" (save)="act($event.action,$event.args)" />
@@ -362,7 +369,7 @@
                     @if(j.actor===me.id&&(j.state==='running'||j.state==='queued'||j.state==='conflict')){
                       <button class="pill" [attr.aria-label]="'Stop '+j.prompt.slice(0,80)" [disabled]="offline" (click)="act('stop',{id:j.id,generation:j.generation})">Stop</button>
                     }
-                    @if(j.state==='blocked'&&j.actor===me.id){
+                    @if(j.state==='blocked'&&j.actor===me.id&&here.role!=='viewer'){
                       <button class="pill" (click)="go('models',j.source)">Models</button>
                       <button class="pill" (click)="act('retry',{id:j.id})">Retry</button>
                     }
@@ -430,6 +437,9 @@
           }
         }
         @if(page==='chat'){
+          @if((reply ? choiceSpace(reply.id) : here)?.viewerReads; as reads){
+            <p class="sub" role="status">{{reads.remaining}} of {{reads.limit}} private model read{{reads.limit===1?'':'s'}} left · {{reads.limit?'Resets at 00:00 UTC':'Paused by Owner'}}@if(!reads.remaining){ · Search and documents available}</p>
+          }
           @for(audienceKey of [draftKey];track audienceKey){
           <tr-composer [audience]="audience" [privateMode]="personal||here.role==='viewer'" [disabled]="offline||here.archived"
             [draft]="drafts[draftKey]||''" (draftChange)="editDraft(draftKey,$event)" [hint]="personal?'Ask, or type @ for a space':'Message '+here.name" (send)="send($event)">

@@ -1,3 +1,4 @@
+import { viewerLimit, viewerReads, setViewerLimit } from './viewer'
 import { recoveryFor, pendingLoss } from './succession'
 import { approve, adjust, spending } from './spending'
 import { visibleChanges } from './changes'
@@ -94,6 +95,8 @@ export function snapshot(me: any, selected?: Set<string>) {
       ...s,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
       transfer: offerFor(s.id, actor),
+      viewerReads: s.role === 'viewer' ? viewerReads(actor, s.id) : undefined,
+      viewerLimit: s.role === 'owner' && actor !== s.id ? viewerLimit(s.id) : undefined,
       budget:
         s.role === 'owner'
           ? {
@@ -159,7 +162,9 @@ function change(actor: string, b: any) {
   // without a Space version must refresh before writing to a restored Space.
   if (scope !== actor && b.epoch !== s.epoch) {
     requireThat(
-      b.epoch === undefined && !one("SELECT 1 FROM events WHERE scope=? AND kind='archive'", scope),
+      b.epoch === undefined &&
+        !one('SELECT 1 FROM former_members WHERE space=? AND person=?', scope, actor) &&
+        !one("SELECT 1 FROM events WHERE scope=? AND kind='archive'", scope),
       'Space changed. Refresh and check the audience before trying again.',
       409,
     )
@@ -249,6 +254,10 @@ function change(actor: string, b: any) {
   if (b.action === 'tariff' || b.action === 'adjust') {
     if (b.action === 'tariff') approve(actor, scope, b)
     else adjust(actor, scope, b)
+    return {}
+  }
+  if (b.action === 'viewerLimit') {
+    setViewerLimit(actor, scope, b.limit)
     return {}
   }
   if (b.action === 'allowance') {
