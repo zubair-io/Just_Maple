@@ -1,0 +1,60 @@
+import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client'
+import { NativeConnection, Worker } from '@temporalio/worker'
+import { Context } from '@temporalio/activity'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+import { readFileSync } from 'node:fs'
+const dir = process.env.JM_DATA || '.local/home'
+const { token, queue, port } = JSON.parse(readFileSync(dir + '/worker.json', 'utf8'))
+const address = process.env.JM_TEMPORAL || '127.0.0.1:7233'
+const client = new Client({ connection: await Connection.connect({ address }) })
+async function internal(path, body = {}) {
+  const r = await fetch('http://127.0.0.1:' + port + '/internal/' + path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { authorization: 'Bearer ' + token },
+  })
+  if (!r.ok) throw Error('Server unavailable')
+  return r.json()
+}
+const worker = await Worker.create({
+  connection: await NativeConnection.connect({ address }),
+  taskQueue: queue,
+  workflowsPath: fileURLToPath(new URL('workflows.cjs', import.meta.url)),
+  activities: {
+    async perform(id, generation) {
+      const ctx = Context.current()
+      const beat = setInterval(() => ctx.heartbeat(), 10000)
+      try {
+        await internal('run', { id, generation })
+      } finally {
+        clearInterval(beat)
+      }
+    },
+  },
+})
+let done = false
+async function dispatch() {
+  while (!done) {
+    try {
+      const item = await internal('next')
+      if (item)
+        await client.workflow.start('request', {
+          taskQueue: queue,
+          workflowId: queue + '-' + item.id + '-' + item.generation,
+          workflowIdReusePolicy: 'REJECT_DUPLICATE',
+          args: [item.id, item.generation],
+        })
+    } catch (e) {
+      if (!(e instanceof WorkflowExecutionAlreadyStartedError)) await delay(2000)
+    }
+    await delay(700)
+  }
+}
+dispatch()
+try {
+  await worker.run()
+} finally {
+  done = true
+  await client.connection.close()
+}

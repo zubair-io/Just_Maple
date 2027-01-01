@@ -1,0 +1,210 @@
+@if(problem || offline){
+  <div class="notice" role="alert"><span>{{offline?'Disconnected. Check your home server.':problem}}</span>
+    <button (click)="problem='';refresh()">{{offline?'Retry':'Dismiss'}}</button></div>
+}
+@if(!state){<div class="join">Connecting to Just Maple…</div>}
+@else if(!me || state.pending || invite){
+  <div class="join"><div>
+    <div><h1>Just Maple</h1><p class="sub">{{state.pending?'Waiting for owner approval':invite?'You’ve been invited':state.setup?'Set up your personal Space':'Welcome back'}}</p></div>
+    <div class="r">
+      @if(state.pending){
+        <p>Verify this account ID with the owner.</p><p class="plain">{{me.id}}</p>
+        <button class="pill" (click)="logout()">Sign out</button>
+      } @else {
+        <p class="sub">The host can access stored data. Local models process messages on this Mac.</p>
+        @if(state.setup||invite){
+          <label>Your name<input class="field" [(ngModel)]="name" autocomplete="name"></label>
+          @if(state.setup){<label>Host setup key<input class="field" type="password" [(ngModel)]="setup"></label>}
+          <button class="pill go" [disabled]="busy||!name" (click)="login(true)">Create passkey</button>
+        }
+        @if(!state.setup){<div class="acts"><button class="pill go" [disabled]="busy" (click)="login(false)">{{invite?'Use existing passkey and request access':'Sign in with a passkey'}}</button></div>}
+      }
+    </div>
+  </div></div>
+} @else if(here){
+  <div class="body">
+  @if(page==='home'){
+    <div class="pn isnav wide" style="flex:1">
+      <div class="in"><div class="navp">
+        <tr-line label="Spaces" [stops]="stops" (choose)="open($event)"/>
+        <div class="side">
+          <h2 class="big">{{alerts.length?alerts.length+(alerts.length===1?' needs you':' need you'):'Nothing needs you'}}</h2>
+          @for(a of alerts.slice(0,3);track $index){
+            <button class="card" (click)="go(a.page,a.scope)"><span class="kick">{{label(a.scope)}}</span><span class="q">{{a.label}}</span></button>
+          }
+          @if(here.messages.length){<button class="last" (click)="go('chat')"><small>Last in your conversation</small><span>{{here.messages.at(-1).text}}</span></button>}
+        </div>
+      </div></div>
+      <tr-composer audience="Only you" hint="Ask, or type @ for a space" [draft]="drafts[draftKey]||''" (draftChange)="drafts[draftKey]=$event" [disabled]="offline" (send)="send($event)"/>
+    </div>
+  } @else {
+    @if(width>=700){
+      <aside class="pn menu">
+        <button class="place" (click)="go('home')"><i>{{me.name[0]}}</i><span>{{me.name}}’s Space</span></button>
+        <h2>{{here.name}}</h2>
+        <tr-line label="In this Space" [stops]="menu" [compact]="true" (choose)="go($event)"/>
+        <button class="all" (click)="go('all')">All spaces</button>
+      </aside>
+    }
+    @if(!doc||width>=1000){
+      <tr-panel class="wide act" [heading]="page==='chat'?here.name:page==='new'?'New space':page==='all'?'Your spaces':page==='docs'?'Documents':page==='notes'?'Memory':page[0].toUpperCase()+page.slice(1)"
+        [detail]="page==='chat'?audience:here.name">
+        <div tools><button aria-label="Space options" (click)="go('options')"><tr-icon name="all"/></button></div>
+        @switch(page){
+          @case('options'){
+            <tr-line [stops]="menu" [compact]="true" label="Space options" (choose)="go($event)"/>
+            <button class="row" (click)="go('all')">All spaces</button>
+            <button class="row" (click)="logout()">Sign out</button>
+          }
+          @case('new'){
+            <label>Space name<input class="field" [(ngModel)]="name" maxlength="60"></label>
+            <div class="acts">@for(i of icons;track i){<button class="pill" [class.go]="i===icon" [attr.aria-label]="i" (click)="icon=i"><tr-icon [name]="i"/></button>}</div>
+            <div class="acts"><button class="pill go" (click)="create()">Create space</button></div>
+          }
+          @case('all'){
+            <input class="field" placeholder="Find a space" aria-label="Find a space" [(ngModel)]="query">
+            @for(s of spaces;track s.id){
+              @if(matches(s.name)){<button class="row" (click)="go(s.archived?'people':'chat',s.id)">{{s.name}} · {{s.archived?'Archived':s.role}}</button>}
+            }
+            <button class="row" (click)="go('new')"><tr-icon name="plus"/> New space</button>
+          }
+          @case('people'){
+            @for(m of here.members;track m.id){
+              <div class="row"><span>{{m.name}}<small>{{m.role}}</small></span>
+              @if(here.role==='owner' && m.id!==me.id){
+                <button class="pill" (click)="act('role',{person:m.id,role:m.role==='editor'?'viewer':'editor'})">Make {{m.role==='editor'?'Viewer':'Editor'}}</button>
+                <button class="pill" (click)="act('role',{person:m.id,role:'remove'})">Remove</button>
+              }</div>
+            }
+            @if(here.role==='owner'){
+              @for(i of here.invitations;track i.id){
+                <div class="card"><p>{{i.claimant?'Confirm '+i.name:'Invitation'}} · {{i.role}}</p>
+                  @if(i.claimant){<p class="sub">Check the account ID with them first. {{i.claimant}}</p>
+                    <button class="pill go" (click)="act('confirm',{id:i.id,person:i.claimant})">Confirm {{i.name}}</button>}
+                  <button class="pill" (click)="act('revoke',{id:i.id})">Revoke</button>
+                </div>
+              }
+              @if(!here.archived){
+                <h3 class="sec">Invite someone</h3>
+                <p class="sub">They’ll see all shared history. One person per link. Expires in 24 hours.</p>
+                <div class="acts"><select aria-label="Role" class="pill" [(ngModel)]="role"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
+                <button class="pill go" (click)="inviteSomeone()">Create link</button>
+                <button class="pill" (click)="go('new')">Create empty space instead</button></div>
+                @if(link){<input class="field" aria-label="Invitation link" readonly [value]="link"><button class="pill" (click)="copy()">Copy link</button>}
+                <label>Rename<input class="field" [(ngModel)]="name" [placeholder]="here.name"></label>
+                <button class="pill" (click)="act('rename',{name})">Rename space</button>
+              }
+              <button class="pill" (click)="act('archive')">{{here.archived?'Restore':'Archive'}}</button>
+            }@else{<button class="pill" (click)="act('leave')">Leave space</button>}
+          }
+          @case('models'){
+            <p>Local Ollama · {{here.model||'No model connected'}}</p>
+            <p class="sub">Messages and authorized documents are processed on the host Mac. Local price unavailable.</p>
+            @if(here.role==='owner'){
+              @for(m of models;track m){<button class="row" (click)="act('model',{model:m})"><tr-icon name="chip"/><span>{{m}}</span>@if(m===here.model){<tr-icon name="done"/>}</button>}
+            }
+          }
+          @case('notes'){
+            <p class="sub">{{personal?'Only you':'Visible to everyone here'}}</p>
+            @for(n of here.notes;track n.id){<div class="row"><span>{{n.body}}</span>
+              @if(here.role!=='viewer'){<button class="pill" (click)="act('forget',{id:n.id})">Forget</button>}</div>}
+            @if(here.role!=='viewer'){<textarea class="field" aria-label="New decision" [(ngModel)]="note"></textarea><button class="pill go" (click)="act('note',{body:note});note=''">Remember</button>}
+          }
+          @case('docs'){
+            @for(c of here.conflicts;track c.id){
+              <section class="card"><h3>Resolve edit · revision {{conflict(c)?.head}}</h3>
+                <p>Keep the current document and append these approved items.</p>
+                @for(f of c.selected;track f.anchor){<p>+ {{f.item}}</p>}
+                <button class="pill" (click)="edit(c.doc)">Compare</button>
+                <button class="pill go" (click)="act('resolve',{id:c.id,base:conflict(c)?.head})">Apply to current revision</button>
+              </section>
+            }
+            @if(here.role!=='viewer'){<button class="row" (click)="edit()"><tr-icon name="plus"/>New document</button>}
+            @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}}</small></span></button>}
+          }
+          @case('work'){
+            @for(a of alerts;track $index){<button class="row amber" (click)="go(a.page,a.scope)">{{a.label}} · {{label(a.scope)}}</button>}
+            @for(s of spaces;track s.id){
+              @for(j of s.jobs;track j.id){<button class="row" (click)="go('chat',s.id)"><span>{{j.prompt}}<small>{{s.name}} · {{j.state}} · {{j.detail.slice(0,100)}}</small></span></button>}
+            }
+          }
+          @case('chat'){
+            <div class="thread">
+              @if(!here.messages.length){
+                <h2 class="big">{{personal?'This space is yours':'Nothing said here yet'}}</h2>
+                <div class="acts">
+                @if(!here.model&&here.role==='owner'){<button class="pill go" (click)="go('models')">Connect a model</button>}
+                @if(personal){@for(s of spaces.slice(1);track s.id){<button class="pill" (click)="privately(s.id)">Ask {{s.name}} privately</button>}}
+                @else{<button class="pill" (click)="go('docs')">Documents</button><button class="pill" (click)="go('people')">People</button>}
+                </div>
+              }
+              @for(m of here.messages;track m.id){
+                <article class="msg person" [class.mine]="m.actor===me.id"><small class="who">{{m.name}}</small><div class="says">{{m.text}}</div></article>
+                @if(m.answer){<p class="result">{{m.answer}}</p>}
+                @if(job(m.job);as j){
+                  <div class="result" aria-live="polite">
+                    <small class="sub">Just Maple · {{j.state}}</small>
+                    @if(j.detail!==m.answer){<p>{{j.detail}}</p>}
+                    @if(j.actor===me.id&&(j.state==='running'||j.state==='queued')){<button class="pill" (click)="act('stop',{id:j.id})">Stop</button>}
+                    @if(j.state==='blocked'&&j.actor===me.id){
+                      <button class="pill" (click)="go('models',j.source)">Models</button>
+                      <button class="pill" (click)="act('retry',{id:j.id})">Retry</button>
+                    }
+                    @if(j.findings){
+                      @for(f of j.findings;track f.anchor){
+                        <label class="pick">@if(j.state==='waiting'&&j.actor===me.id){<input type="checkbox" [(ngModel)]="selected[j.id+f.anchor]">}
+                          <span>{{f.item}}<small>“{{f.quote}}” · revision {{f.revision}}</small></span>
+                        </label>
+                      }
+                      @if(j.state==='waiting'&&j.actor===me.id){
+                        <p>Only the checked items go to {{label(j.target)}} ({{audienceOf(j.target)}}). They remain visible to future members. Source quotes stay private.</p>
+                        <div class="acts"><button class="pill go" (click)="share(j)">Share selected with {{label(j.target)}}</button>
+                        <button class="pill" (click)="act('stop',{id:j.id})">Keep private</button></div>
+                      }
+                    }
+                    @if(j.usage){
+                      <details><summary>Why?</summary><p>{{j.usage.model}} · {{j.usage.input}} in · {{j.usage.output}} out · Local price unavailable</p>
+                        @if(j.receipt){<p>Saved revision {{j.receipt.version}} checked against the approved items.</p>}
+                      </details>
+                      @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}
+                    }
+                  </div>
+                }
+              }
+            </div>
+          }
+        }
+        @if(page==='chat'){
+          <tr-composer [audience]="audience" [privateMode]="personal||here.role==='viewer'" [disabled]="offline||here.archived"
+            [draft]="drafts[draftKey]||''" (draftChange)="drafts[draftKey]=$event" [hint]="personal?'Ask, or type @ for a space':'Message '+here.name" (send)="send($event)">
+            @if(!personal&&here.role!=='viewer'){<button type="button" (click)="privately()">Ask privately</button>}
+            @if(reply){<button type="button" (click)="reply=null">Cancel</button>}
+          </tr-composer>
+        }
+      </tr-panel>
+    }
+    @if(doc){
+      <tr-panel class="doc wide act" [heading]="doc.title||'New document'" [detail]="doc.head?'Revision '+doc.version:here.name">
+        <button tools aria-label="Close document" (click)="doc=null"><tr-icon name="x"/></button>
+        @if(!doc.id){<input class="field" aria-label="Title" placeholder="Title" [(ngModel)]="doc.title">}
+        @if(clash){<p class="amber">Changed elsewhere. Compare your draft below.</p><p class="plain">{{clash.body}}</p>
+          <button class="pill" (click)="doc.head=clash.head;clash=null">Use current base for my draft</button>}
+        <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'" [(ngModel)]="doc.body"></textarea>
+        <div class="acts">
+          @if(doc.version>1){<button class="pill" (click)="edit(doc.id,doc.version-1)">Earlier</button>}
+          @if(doc.version < doc.head){<button class="pill" (click)="edit(doc.id)">Latest</button>}
+          @if(here.role!=='viewer'&&!clash){<button class="pill go" (click)="save()">{{doc.version < doc.head?'Restore as new revision':'Save document'}}</button>}
+        </div>
+      </tr-panel>
+    }
+  }
+  </div>
+  <nav class="path" aria-label="Navigation"><div>
+    <button [attr.aria-current]="page==='home'?'page':null" (click)="go('home')">Nav</button>
+    @if(page!=='home'){<tr-icon name="go"/><button (click)="go('chat')">{{here.name}}</button>}
+  </div>
+  <button (click)="go('work')" [class.amber]="alerts.length">{{alerts.length?alerts.length+(alerts.length===1?' needs you':' need you'):'Work'}}</button>
+  <button aria-label="Search spaces" (click)="go('all')"><tr-icon name="find"/></button>
+  <button aria-label="Options" (click)="go('options')"><tr-icon name="tool"/></button>
+  </nav>
+}

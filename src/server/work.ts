@@ -1,0 +1,262 @@
+import {
+  access,
+  all,
+  append,
+  db,
+  documentHeads,
+  event,
+  hash,
+  id,
+  one,
+  requireThat,
+  run,
+  save,
+  spaces,
+  word,
+} from './store'
+
+export const modelBase = 'http://127.0.0.1:11434/v1'
+export async function catalog() {
+  const r = await fetch(modelBase + '/models', { signal: AbortSignal.timeout(3000) })
+  if (!r.ok) throw Error('Local model catalog unavailable')
+  const data: any = await r.json()
+  return data.data.map((m: any) => m.id).filter((s: any) => typeof s === 'string')
+}
+const now = () => Date.now()
+export function valid(j: any) {
+  const s = access(j.actor, j.source)
+  requireThat(
+    s && !s.archived && s.epoch === j.epoch && s.model === j.model,
+    'Space or provider changed',
+    409,
+  )
+  if (j.scope !== j.actor) access(j.actor, j.scope, 'editor')
+  if (j.target) {
+    const t = access(j.actor, j.target, 'editor')
+    requireThat(t.epoch === j.targetEpoch && s.role === 'owner', 'Review sharing permissions again', 409)
+  }
+}
+function refs(actor: string, text: string) {
+  const names = spaces(actor).filter((s) => !s.archived)
+  const matches = names.filter((s) =>
+    new RegExp(
+      '(?:^|[^\\p{L}\\p{N}])' + s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])',
+      'iu',
+    ).test(text),
+  )
+  return matches.sort(
+    (a, b) =>
+      text.toLowerCase().indexOf(a.name.toLowerCase()) - text.toLowerCase().indexOf(b.name.toLowerCase()),
+  )
+}
+export function ask(actor: string, b: any) {
+  const text = word(b.text, 262144),
+    scope = b.scope || actor
+  const here = access(actor, scope, 'editor')
+  const personal = scope === actor
+  if (/^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
+    const jobs = all(
+      'SELECT state,kind FROM jobs WHERE actor=? AND scope=? AND (source=? OR source IN (SELECT space FROM members WHERE person=?)) ORDER BY updated DESC LIMIT 5',
+      actor,
+      scope,
+      actor,
+      actor,
+    )
+    const answer = jobs.map((j) => j.kind + ' · ' + j.state).join('\n') || 'No recent work here.'
+    return { message: append(actor, scope, text, null, answer) }
+  }
+  const matches = personal ? refs(actor, text) : []
+  const review = /\b(review|audit|missing tests|find gaps)\b/i.test(text)
+  const count = /\b(count|how many)\b/i.test(text) && /\b(documents?|docs?)\b/i.test(text)
+  const follow = b.reply
+    ? one('SELECT * FROM jobs WHERE id=? AND actor=? AND scope=?', b.reply, actor, scope)
+    : null
+  if (b.reply) {
+    requireThat(follow)
+    valid(follow)
+  }
+  if (follow && b.reader) requireThat(b.reader === follow.source)
+  const source = personal
+    ? b.reader || follow?.source || ((review || count || text.includes('@')) && matches[0]?.id) || actor
+    : scope
+  const s = access(actor, source)
+  requireThat(!s.archived)
+  if (personal && !b.reader && !follow && matches.length > 1) {
+    requireThat(
+      new Set(matches.map((m) => m.name.toLowerCase())).size === matches.length,
+      'Select the intended Space first',
+      409,
+    )
+  }
+  const target =
+    personal && review && /\b(put|save|copy|send|share|add|transfer)\b/i.test(text)
+      ? matches.find((m) => m.id !== source)?.id
+      : null
+  const dest = target ? access(actor, target, 'editor') : null
+  if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
+  const docs = documentHeads(source)
+  const counted =
+    count && source !== actor
+      ? s.name + ' has ' + docs.length + ' document' + (docs.length === 1 ? '' : 's') + '.'
+      : ''
+  if (
+    counted &&
+    /^(how many (documents?|docs?) (are )?(in|does) |count (the )?(documents? in |docs in )?)/i.test(text) &&
+    !review &&
+    matches.length <= 1 &&
+    !/[,;\n]|\b(and|also|then|but|while|or|plus)\b/i.test(text)
+  ) {
+    const rest = text
+      .toLowerCase()
+      .replace(s.name.toLowerCase(), '')
+      .replace(/\b(count|the|how|many|documents?|docs|are|in|does|have)\b|[?@.\s]/g, '')
+    if (!rest) return { message: append(actor, scope, text, null, counted, source) }
+  }
+  if (review) requireThat(source !== actor && docs.length, 'Choose a Space with documents to review.', 409)
+  const key = id(),
+    stamp = now()
+  const checklist = target
+    ? one(
+        "SELECT * FROM documents WHERE space=? AND title='Acceptance checklist' ORDER BY rowid LIMIT 1",
+        target,
+      )
+    : null
+  const inputs = docs.map((d) => ({ id: d.id, head: d.head }))
+  const state = s.model ? 'queued' : 'blocked'
+  const detail = s.model ? counted || 'Queued' : 'Connect a local model in this Space, then retry.'
+  const prompt = target ? text.replaceAll(dest.name, '[destination]') : text
+  run(
+    `INSERT INTO jobs(id,actor,scope,source,target,kind,prompt,state,generation,created,updated,detail,model,epoch,targetEpoch,base,doc,inputs)
+    VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
+    key,
+    actor,
+    scope,
+    source,
+    target || null,
+    review ? 'review' : 'answer',
+    prompt,
+    state,
+    stamp,
+    stamp,
+    detail,
+    s.model,
+    s.epoch,
+    dest?.epoch ?? null,
+    checklist?.head || 0,
+    checklist?.id || id(),
+    JSON.stringify({ docs: inputs, reply: follow?.id }),
+  )
+  append(actor, scope, text, key, counted || null, source === actor ? null : source)
+  return { job: key }
+}
+
+export function stop(actor: string, key: string) {
+  const j = one('SELECT * FROM jobs WHERE id=? AND actor=?', key, actor)
+  requireThat(j && ['queued', 'running', 'waiting', 'blocked', 'conflict'].includes(j.state))
+  run(
+    "UPDATE jobs SET state='cancelled',generation=generation+1,detail='Stopped',updated=? WHERE id=?",
+    now(),
+    key,
+  )
+  controllers.get(key)?.abort()
+  event(actor, j.scope, 'cancelled')
+}
+export function verifyFindings(data: any, docs: any[]) {
+  requireThat(
+    Array.isArray(data?.findings) && data.findings.length > 0 && data.findings.length <= 16,
+    'No checkable findings',
+    409,
+  )
+  const seen = new Set<string>()
+  const checked = data.findings.map((f: any, i: number) => {
+    const quote = word(f.quote, 1000),
+      item = word(f.item, 1000)
+    requireThat(!/[\r\n]/.test(item), 'A finding must be one item', 409)
+    const d = docs.find((d) => d.body.includes(quote))
+    requireThat(d && !seen.has(item), 'Missing exact quote or duplicate finding', 409)
+    seen.add(item)
+    return { anchor: i + 1, item, quote, document: d.id, revision: d.head }
+  })
+  requireThat(
+    docs.every((d) => checked.some((f: any) => f.document === d.id)),
+    'Missing document coverage',
+    409,
+  )
+  return checked
+}
+export const controllers = new Map<string, AbortController>()
+export function loadInputs(j: any) {
+  const data = JSON.parse(j.inputs)
+  const heads = documentHeads(j.source)
+  requireThat(
+    heads.length === data.docs.length &&
+      heads.every((d) => data.docs.some((a: any) => a.id === d.id && a.head === d.head)),
+    'Documents changed. Start a new review.',
+    409,
+  )
+  return heads
+}
+export function share(actor: string, b: any) {
+  const j = one('SELECT * FROM jobs WHERE actor=? AND id=?', actor, b.id)
+  requireThat(
+    j?.state === 'waiting' && j.target && now() - j.updated < 86400000,
+    'Approval expired or already used',
+    409,
+  )
+  valid(j)
+  loadInputs(j)
+  const selected = JSON.parse(j.findings)
+    .filter((f: any) => b.anchors.includes(f.anchor))
+    .map((f: any) => ({ anchor: id(), item: f.item }))
+  requireThat(selected.length && selected.length === b.anchors.length, 'Choose findings', 400)
+  run(
+    "UPDATE jobs SET selected=?,state='disclosed',detail='Shared selected items',updated=? WHERE id=?",
+    JSON.stringify(selected),
+    now(),
+    j.id,
+  )
+  event(actor, j.target, 'disclosed')
+  return applyPatch(actor, { id: j.id, base: j.base }, true)
+}
+export function applyPatch(actor: string, b: any, first = false) {
+  const j = one('SELECT * FROM jobs WHERE id=?', b.id)
+  requireThat(j && j.state === (first ? 'disclosed' : 'conflict'))
+  valid(j)
+  access(actor, j.target, 'editor')
+  const current = one('SELECT * FROM documents WHERE id=? AND space=?', j.doc, j.target)
+  const base = current?.head || 0
+  if (base !== b.base) {
+    run("UPDATE jobs SET state='conflict',detail='Resolve edit',updated=? WHERE id=?", now(), j.id)
+    return { conflict: true }
+  }
+  const previous = one('SELECT body FROM revisions WHERE doc=? AND version=?', j.doc, base)?.body || ''
+  const items = JSON.parse(j.selected)
+  const patch = items.map((f: any) => '- [ ] ' + f.item).join('\n')
+  const body = (previous ? previous + '\n\n' : '') + patch
+  const version = save(actor, j.target, j.doc, base, 'Acceptance checklist', body, j.id)
+  const observed = one('SELECT * FROM revisions WHERE operation=?', j.id)
+  requireThat(
+    observed.doc === j.doc && observed.version === base + 1 && observed.body === body,
+    'Save check failed',
+    409,
+  )
+  const receipt = {
+    doc: j.doc,
+    version,
+    base,
+    actor,
+    requester: j.actor,
+    count: items.length,
+    digest: hash(body),
+  }
+  const detail = items.length + ' of ' + items.length + ' approved items saved · revision ' + version
+  run(
+    "UPDATE jobs SET state='verified',receipt=?,detail=?,updated=? WHERE id=?",
+    JSON.stringify(receipt),
+    detail,
+    now(),
+    j.id,
+  )
+  append(j.actor, j.target, 'Acceptance checklist', null, detail)
+  return receipt
+}

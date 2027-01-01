@@ -1,0 +1,88 @@
+import { existsSync, writeFileSync, readFileSync } from 'node:fs'
+import { auth, who } from './auth'
+import { command, snapshot } from './api'
+import { catalog } from './work'
+import { access, all, dir, one, origin, Problem, requireThat, secret, id } from './store'
+import { execute, next } from './inference'
+const port = Number(process.env.PORT || 4381)
+const workerFile = dir + '/worker.json'
+const worker = existsSync(workerFile)
+  ? JSON.parse(readFileSync(workerFile, 'utf8'))
+  : { token: secret(), queue: 'jm-' + id() }
+writeFileSync(workerFile, JSON.stringify({ ...worker, port }), { mode: 0o600 })
+const json = (data: any) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
+async function handle(req: Request) {
+  const url = new URL(req.url)
+  const path = url.pathname
+  if (path.startsWith('/internal/')) {
+    requireThat(req.headers.get('Authorization') === 'Bearer ' + worker.token && req.method === 'POST')
+    if (path === '/internal/next') return json(next())
+    const b: any = await req.json()
+    await execute(b.id, b.generation)
+    return json({})
+  }
+  requireThat(req.headers.get('host') === new URL(origin).host, 'Unexpected host', 403)
+  if (req.method === 'GET') {
+    const file = path === '/' ? 'index.html' : path.slice(1)
+    requireThat(/^[a-zA-Z0-9_.-]+\.(js|html|css|woff2)$/.test(file))
+    return new Response(Bun.file('dist/public/' + file), {
+      headers: {
+        'Content-Security-Policy':
+          "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+        'Referrer-Policy': 'no-referrer',
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
+  requireThat(
+    req.method === 'POST' &&
+      req.headers.get('Origin') === origin &&
+      req.headers.get('content-type') === 'application/json',
+    'Wrong origin',
+    403,
+  )
+  const b: any = await req.json()
+  const me = who(req)
+  if (path === '/state')
+    return json(me ? snapshot(me) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
+  if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
+  requireThat(me?.active, 'Sign in again', 401)
+  if (path === '/catalog') return json(await catalog())
+  if (path === '/doc') {
+    const doc = one('SELECT * FROM documents WHERE id=?', b.id)
+    requireThat(doc)
+    access(me.id, doc.space)
+    const revision = one('SELECT * FROM revisions WHERE doc=? AND version=?', doc.id, b.version || doc.head)
+    requireThat(revision)
+    return json({ ...doc, ...revision })
+  }
+  if (path === '/search') {
+    access(me.id, b.scope)
+    const q = String(b.q || '').toLowerCase()
+    return json(
+      all(
+        'SELECT d.id,d.title FROM documents d JOIN revisions r ON d.id=r.doc AND d.head=r.version WHERE space=? AND instr(lower(d.title||r.body),?)>0 LIMIT 50',
+        b.scope,
+        q,
+      ),
+    )
+  }
+  requireThat(path === '/command')
+  return json(command(me.id, b))
+}
+Bun.serve({
+  hostname: '127.0.0.1',
+  port,
+  maxRequestBodySize: 3000000,
+  idleTimeout: 200,
+  async fetch(req) {
+    try {
+      return await handle(req)
+    } catch (e) {
+      if (e instanceof Problem) return Response.json({ error: e.message }, { status: e.status })
+      console.error(e instanceof Error ? e.name : 'Failed request')
+      return Response.json({ error: 'Request failed. Check your connection and try again.' }, { status: 400 })
+    }
+  },
+})
+console.log('Just Maple listening on', origin)

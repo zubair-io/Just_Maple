@@ -1,0 +1,252 @@
+import {
+  access,
+  all,
+  db,
+  event,
+  hash,
+  id,
+  one,
+  requireThat,
+  run,
+  save,
+  secret,
+  spaces,
+  word,
+  origin,
+} from './store'
+import { ask, applyPatch, share, stop, controllers } from './work'
+import { reconcile } from './inference'
+
+const publicPeople = (space: string) =>
+  all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
+export function snapshot(me: any) {
+  reconcile()
+  const actor = me.id
+  const person = { id: actor, name: me.name, model: me.model }
+  if (!me.active) return { person, pending: true }
+  const list = spaces(actor)
+  const allowed = [actor, ...list.map((s) => s.id)]
+  const sections = [
+    { id: actor, name: me.name + '’s Space', role: 'owner', model: me.model, epoch: 1 },
+    ...list,
+  ].map((s) => {
+    const members = publicPeople(s.id)
+    const invitations =
+      s.role === 'owner'
+        ? all(
+            'SELECT i.id,i.role,i.expires,i.claimant,p.name FROM invitations i LEFT JOIN people p ON i.claimant=p.id WHERE i.space=? AND i.expires>?',
+            s.id,
+            Date.now(),
+          )
+        : []
+    const docs = all('SELECT id,title,head FROM documents WHERE space=?', s.id)
+    const messages = all(
+      `SELECT m.*,p.name FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
+      s.id,
+    )
+      .reverse()
+      .map((m) =>
+        m.protected && !allowed.includes(m.protected)
+          ? { ...m, job: null, protected: null, answer: 'Result no longer available' }
+          : m,
+      )
+    const notes = all('SELECT * FROM notes WHERE scope=? AND body IS NOT NULL', s.id)
+    const jobs = all(
+      `SELECT j.*,p.name FROM jobs j JOIN people p ON p.id=j.actor WHERE j.scope=? ORDER BY j.updated DESC LIMIT 100`,
+      s.id,
+    )
+      .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
+      .map(({ inputs, attempt, selected, ...j }) => ({
+        ...j,
+        findings: JSON.parse(j.findings),
+        usage: JSON.parse(j.usage),
+        receipt: JSON.parse(j.receipt),
+      }))
+    const conflicts =
+      !s.archived && s.role !== 'viewer'
+        ? all("SELECT id,selected,doc,base FROM jobs WHERE target=? AND state='conflict'", s.id).map((j) => ({
+            ...j,
+            selected: JSON.parse(j.selected),
+          }))
+        : []
+    return { ...s, members, invitations, docs, messages, notes, jobs, conflicts }
+  })
+  return { person, sections }
+}
+function invalidate(scope: string) {
+  run('UPDATE spaces SET epoch=epoch+1 WHERE id=?', scope)
+  for (const j of all(
+    "SELECT id FROM jobs WHERE (source=? OR target=?) AND state IN ('running','queued','waiting','conflict')",
+    scope,
+    scope,
+  )) {
+    run(
+      "UPDATE jobs SET state='blocked',generation=generation+1,detail='Permissions or model changed. Review again.' WHERE id=?",
+      j.id,
+    )
+    controllers.get(j.id)?.abort()
+  }
+}
+function change(actor: string, b: any) {
+  const scope = word(b.scope)
+  const s = access(actor, scope)
+  if (b.action === 'create') {
+    const key = id()
+    run('INSERT INTO spaces VALUES(?,?,?,1,NULL,0)', key, word(b.name, 60), word(b.icon || 'book', 15))
+    run("INSERT INTO members VALUES(?,?,'owner')", key, actor)
+    return { id: key }
+  }
+  if (b.action === 'ask') return ask(actor, b)
+  if (b.action === 'retry') {
+    const j = one(
+      "SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND state='blocked'",
+      b.id,
+      actor,
+      scope,
+    )
+    requireThat(j && !j.selected, 'Already disclosed. Check the destination first.', 409)
+    const src = access(actor, j.source)
+    requireThat(src.model && !src.archived, 'Connect a model first.', 409)
+    if (j.scope !== actor) access(actor, scope, 'editor')
+    const target = j.target ? access(actor, j.target, 'editor') : null
+    if (target) requireThat(src.role === 'owner')
+    requireThat(!j.target || j.targetEpoch === target.epoch, 'Audience changed. Send a new request.', 409)
+    run(
+      "UPDATE jobs SET generation=generation+1,state='queued',epoch=?,model=?,updated=?,detail='Retry queued',attempt=NULL,findings=NULL WHERE id=?",
+      src.epoch,
+      src.model,
+      Date.now(),
+      j.id,
+    )
+    return {}
+  }
+  if (b.action === 'stop') {
+    stop(actor, b.id)
+    return {}
+  }
+  if (b.action === 'share') return share(actor, b)
+  if (b.action === 'resolve') return applyPatch(actor, b)
+  if (b.action === 'note') {
+    access(actor, scope, 'editor')
+    const body = word(b.body, 2000)
+    if (b.id)
+      requireThat(
+        run(
+          'UPDATE notes SET body=?,version=version+1 WHERE scope=? AND id=? AND body IS NOT NULL AND version=?',
+          body,
+          scope,
+          b.id,
+          b.version,
+        ).changes,
+        'Note changed',
+        409,
+      )
+    else run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, null, body)
+    return {}
+  }
+  if (b.action === 'forget') {
+    access(actor, scope, 'editor')
+    run('UPDATE notes SET body=NULL,version=version+1 WHERE id=? AND scope=?', b.id, scope)
+    invalidate(scope)
+    return {}
+  }
+  if (b.action === 'model') {
+    if (s.model === b.model) return {}
+    access(actor, scope, 'owner')
+    const model = word(b.model, 160)
+    if (actor === scope) run('UPDATE people SET model=? WHERE id=?', model, actor)
+    else run('UPDATE spaces SET model=? WHERE id=?', model, scope)
+    invalidate(scope)
+    return {}
+  }
+  requireThat(scope !== actor)
+  if (b.action === 'save') {
+    const key = b.id || id()
+    const version = save(actor, scope, key, b.base, b.title, b.body, id())
+    return { id: key, version }
+  }
+  if (b.action === 'leave') {
+    requireThat(s.role !== 'owner', 'Transfer ownership before leaving', 409)
+    run('DELETE FROM members WHERE space=? AND person=?', scope, actor)
+    invalidate(scope)
+    return {}
+  }
+  requireThat(s.role === 'owner', 'Owner only', 403)
+  if (b.action === 'archive') {
+    run('UPDATE spaces SET archived=1-archived WHERE id=?', scope)
+    run('DELETE FROM invitations WHERE space=?', scope)
+    invalidate(scope)
+    return {}
+  }
+  access(actor, scope, 'owner')
+  switch (b.action) {
+    case 'rename':
+      run('UPDATE spaces SET name=? WHERE id=?', word(b.name, 60), scope)
+      break
+    case 'invite': {
+      const token = secret()
+      run(
+        'INSERT INTO invitations VALUES(?,?,?,?,?,?,NULL)',
+        id(),
+        hash(token),
+        scope,
+        actor,
+        b.role === 'editor' ? 'editor' : 'viewer',
+        Date.now() + 86400000,
+      )
+      return { url: origin + '/#invite=' + token }
+    }
+    case 'revoke':
+      run('DELETE FROM invitations WHERE id=? AND space=?', b.id, scope)
+      break
+    case 'confirm': {
+      const inv = one(
+        'SELECT * FROM invitations WHERE id=? AND space=? AND owner=? AND claimant=? AND expires>?',
+        b.id,
+        scope,
+        actor,
+        b.person,
+        Date.now(),
+      )
+      requireThat(inv, 'Invitation changed or expired', 409)
+      run('INSERT INTO members VALUES(?,?,?)', scope, inv.claimant, inv.role)
+      run('UPDATE people SET active=1 WHERE id=?', inv.claimant)
+      run('DELETE FROM invitations WHERE id=?', b.id)
+      invalidate(scope)
+      break
+    }
+    case 'role': {
+      requireThat(b.person !== actor && ['remove', 'editor', 'viewer'].includes(b.role), 'Invalid role', 400)
+      if (b.role === 'remove') run('DELETE FROM members WHERE person=? AND space=?', b.person, scope)
+      else run('UPDATE members SET role=? WHERE person=? AND space=?', b.role, b.person, scope)
+      invalidate(scope)
+      break
+    }
+    default:
+      requireThat(false)
+  }
+  return {}
+}
+export function command(actor: string, b: any) {
+  requireThat(typeof b.key === 'string' && /^[a-f0-9-]{36}$/.test(b.key), 'Missing command ID', 400)
+  return db.transaction(() => {
+    const digest = hash(JSON.stringify(b))
+    const old = one('SELECT * FROM commands WHERE actor=? AND id=?', actor, b.key)
+    if (old) {
+      access(actor, b.scope)
+      requireThat(digest === old.hash, 'Command ID reused', 409)
+      requireThat(!['invite', 'share', 'resolve'].includes(b.action), 'Already applied. Refresh status.', 409)
+      return JSON.parse(old.result)
+    }
+    const result = change(actor, b)
+    run(
+      'INSERT INTO commands VALUES(?,?,?,?)',
+      actor,
+      b.key,
+      digest,
+      JSON.stringify(b.action === 'invite' ? {} : result),
+    )
+    event(actor, b.scope, b.action)
+    return result
+  })()
+}

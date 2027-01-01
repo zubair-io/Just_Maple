@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+mkdir -p .local
+export JM_DATA JM_SETUP
+JM_DATA=$(mktemp -d "$PWD/.local/trial.XXXXXX")
+JM_SETUP=$(uuidgen)
+export PORT=${PORT:-4382}
+export JM_ORIGIN="http://localhost:$PORT"
+export JM_TEMPORAL=${JM_TEMPORAL:-127.0.0.1:17233}
+echo "Disposable trial $JM_DATA"
+cleanup() {
+  if [[ -n ${worker:-} ]]; then kill "$worker" 2>/dev/null || true; fi
+  kill "$server" 2>/dev/null || true
+}
+bun src/server/main.ts >"$JM_DATA/api.log" 2>&1 &
+server=$!
+trap cleanup EXIT
+for _ in {1..60}; do
+  if [[ -f "$JM_DATA/worker.json" ]] && kill -0 "$server" && curl --silent --fail "$JM_ORIGIN/" >/dev/null; then break; fi
+  sleep .2
+done
+kill -0 "$server"
+node src/worker/main.mjs >"$JM_DATA/worker.log" 2>&1 &
+worker=$!
+JM_RESTART=1 node tests/journey.mjs &
+trial=$!
+while kill -0 "$trial" 2>/dev/null; do
+  if [[ -f "$JM_DATA/restart" && ! -f "$JM_DATA/restarted" ]]; then
+    kill -KILL "$server"
+    wait "$server" 2>/dev/null || true
+    bun src/server/main.ts >>"$JM_DATA/api.log" 2>&1 &
+    server=$!
+    for _ in {1..50}; do
+      if curl --silent --fail "$JM_ORIGIN/" >/dev/null; then break; fi
+      sleep .2
+    done
+    touch "$JM_DATA/restarted"
+  fi
+  sleep .3
+done
+wait "$trial"

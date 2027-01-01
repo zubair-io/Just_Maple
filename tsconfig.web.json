@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "experimentalDecorators": true,
+    "skipLibCheck": true,
+    "rootDir": ".",
+    "outDir": "dist/compiled"
+  },
+  "angularCompilerOptions": { "strictTemplates": true },
+  "include": ["src/web/**/*.ts", "vendor/transit-angular/src/**/*.ts"]
+}

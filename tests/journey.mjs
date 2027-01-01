@@ -1,0 +1,184 @@
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+const url = process.env.JM_ORIGIN || 'http://localhost:4381'
+if (new URL(url).hostname !== 'localhost') throw Error('Use a disposable localhost home')
+const browser = await chromium.launch(
+  process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
+)
+const errors = []
+async function person(width) {
+  const page = await browser.newPage({ viewport: { width, height: 852 }, colorScheme: 'dark' })
+  page.setDefaultTimeout(6500)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+  page.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.error(e.message.slice(0, 180))
+  })
+  return page
+}
+const a = await person(1280),
+  b = await person(393)
+const click = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
+const field = (p, name, value) => p.getByLabel(name, { exact: true }).fill(value)
+const see = (p, text, timeout = 8000) => p.getByText(text, { exact: false }).first().waitFor({ timeout })
+const shot = async (p, name) => {
+  await p.waitForTimeout(350)
+  await p.screenshot({ path: '.local/evidence/' + name + '.png' })
+}
+const model = process.env.JM_MODEL || 'muse-glimmer-1.5:30b-nvfp4'
+const nav = async (p, name) => {
+  await click(p, 'Nav')
+  await p.locator('.stn').filter({ hasText: name }).first().click()
+}
+const send = async (p, text) => {
+  await p.locator('tr-composer textarea').fill(text)
+  await click(p, 'Send')
+}
+const option = async (p, name) => {
+  await click(p, 'Options')
+  await click(p, name)
+}
+async function createSpace(name, icon, body, title) {
+  await click(a, 'New space')
+  await field(a, 'Space name', name)
+  await click(a, icon)
+  await click(a, 'Create space')
+  await click(a, 'Connect a model')
+  await a.getByText(model, { exact: true }).click()
+  await see(a, 'Local Ollama · ' + model)
+  await option(a, 'Documents')
+  await click(a, 'New document')
+  await field(a, 'Title', title)
+  await field(a, 'Document text', body)
+  await click(a, 'Save document')
+  await see(a, 'Revision 1')
+  await click(a, 'Nav')
+}
+try {
+  await a.goto(url)
+  await field(a, 'Your name', 'Zubair')
+  await field(a, 'Host setup key', process.env.JM_SETUP || readFileSync('.local/setup', 'utf8'))
+  await click(a, 'Create passkey')
+  await see(a, 'Zubair’s Space')
+  console.log('Owner passkey registered and asserted')
+  await createSpace(
+    'Maple',
+    'bulb',
+    'Private marker JK-774. People may share notes. Members may edit a document. Owners may remove access. The app recovers work after a crash.',
+    'Requirements',
+  )
+  await createSpace('Notebooks', 'flag', 'Original heading', 'Acceptance checklist')
+  await nav(a, 'Notebooks')
+  await option(a, 'People')
+  await a.getByLabel('Role', { exact: true }).selectOption('editor')
+  await click(a, 'Create link')
+  const link = await a.getByLabel('Invitation link').inputValue()
+  await b.goto(link)
+  await field(b, 'Your name', 'Alex')
+  await click(b, 'Create passkey')
+  await see(b, 'Waiting for owner approval')
+  await click(a, 'Confirm Alex')
+  await see(b, 'Alex’s Space')
+  console.log('Second passkey authenticated and Editor admitted')
+  await click(a, 'Nav')
+  await see(a, 'Zubair’s Space')
+  assert.equal(await a.locator('textarea').inputValue(), '')
+  await shot(a, 'home')
+  await shot(b, 'phone')
+  for (const width of [320, 393, 820, 1280, 1512]) {
+    await a.setViewportSize({ width, height: 852 })
+    await a.emulateMedia({ colorScheme: 'light' })
+    await a.waitForTimeout(180)
+    assert.equal(await a.evaluate(() => document.documentElement.scrollWidth), width)
+    if (width === 1280) await shot(a, 'light')
+  }
+  await a.setViewportSize({ width: 1280, height: 852 })
+  await a.emulateMedia({ colorScheme: 'dark' })
+  await send(
+    a,
+    'How many documents are in Maple? Review the Maple requirements and put the missing tests in Notebooks.',
+  )
+  await see(a, 'Maple has 1 document')
+  await send(a, 'Where are we?')
+  await see(a, /queued|running|waiting/)
+  console.log('Count first and status answered during work')
+  await nav(b, 'Notebooks')
+  await option(b, 'Documents')
+  await b.getByText('Acceptance checklist').first().click()
+  await field(b, 'Document text', 'Alex edit')
+  await click(b, 'Save document')
+  await see(b, 'Revision 2')
+  await see(a, 'Share selected with Notebooks', 145000)
+  const checks = a.getByRole('checkbox')
+  console.log('Muse findings', await checks.count())
+  assert.ok((await checks.count()) >= 2)
+  await checks.first().check()
+  await shot(a, 'review')
+  await click(a, 'Share selected with Notebooks')
+  await see(b, 'Resolve edit')
+  await shot(b, 'conflict')
+  await click(b, 'Apply to current revision')
+  await see(b, 'Revision 3')
+  await see(a, '1 of 1 approved items saved')
+  await b.getByText('Acceptance checklist').first().click()
+  assert.match(await b.getByLabel('Document text').inputValue(), /^Alex edit\n\n- \[ \] /)
+  const state = async (p) =>
+    p.evaluate(
+      async () =>
+        await (
+          await fetch('/state', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          })
+        ).json(),
+    )
+  assert.doesNotMatch(JSON.stringify(await state(b)), /JK-774/)
+  if (process.env.JM_RESTART === '1') {
+    const dir = process.env.JM_DATA
+    writeFileSync(dir + '/restart', '')
+    for (let i = 0; i < 100 && !existsSync(dir + '/restarted'); i++) await a.waitForTimeout(150)
+    assert.ok(existsSync(dir + '/restarted'))
+    await b.reload()
+    await see(b, 'Alex’s Space')
+    await nav(b, 'Notebooks')
+    await option(b, 'Documents')
+    await see(b, 'Revision 3')
+    console.log('Revision 3 survived forced API process death')
+  }
+  await a.reload()
+  await see(a, 'Zubair’s Space')
+  await nav(a, 'Notebooks')
+  await option(a, 'People')
+  await click(a, 'Remove')
+  await see(b, 'Access changed')
+  assert.equal((await state(b)).sections.length, 1)
+  assert.deepEqual(errors, [])
+  console.log('PASS: selective transfer, preserved edit, verified revision, reload and revocation')
+} catch (e) {
+  for (const [p, label] of [
+    [a, 'desktop'],
+    [b, 'phone'],
+  ]) {
+    console.error(
+      label,
+      (await p.locator('body').innerText()).slice(-580).replace(/#invite=\S+/g, '[hidden]'),
+    )
+    await shot(p, 'failure-' + label)
+  }
+  throw e
+} finally {
+  await browser.close()
+}
