@@ -97,6 +97,7 @@
                     @if(j.actor===me.id&&(j.state==='running'||j.state==='queued'||j.state==='conflict')){
                       <button class="pill" [attr.aria-label]="'Stop '+j.prompt.slice(0,80)" [disabled]="offline" (click)="act('stop',{id:j.id,generation:j.generation})">Stop</button>
                     }
+                    @if(j.reviewScope && !offline){<jm-correct [job]="j" [spaces]="spaces" (correct)="act('correct',$event)" />}
                     @if(j.state==='blocked'&&j.actor===me.id&&here.role!=='viewer'){
                       @if(j.decision?.state==='expired'){
                         <p>Review the current documents in {{label(j.source)}} with the Space model. Choose items again before sharing with {{label(j.target)}}.</p>

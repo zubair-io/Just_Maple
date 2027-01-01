@@ -98,3 +98,43 @@ test('revocation closes the outstanding decision even before delivery', () => {
   expect(() => send('share', { id: job, generation: 1, anchors: [1] })).toThrow()
   expect(documentHeads(target)).toEqual([])
 })
+
+test('correction fences stale approval, preserves the chosen subset on renewal and cannot redirect accepted work', () => {
+  const { actor, source, send, doc, target } = fixture()
+  const extra = send('save', { title: 'Extra', body: 'Excluded', base: 0 }, source).id
+  const next = send('create', { name: 'Release' }).id
+  const job = send('ask', { text: 'Review Brief and copy the findings to Plan' }).job
+  const wait = (at: number) =>
+    run("UPDATE jobs SET state='waiting',updated=?,findings='[]' WHERE id=?", at, job)
+  wait(Date.now())
+  const data = { id: job, generation: 1, target: next, targetEpoch: 1, docs: [doc] }
+  for (const change of [
+    { docs: [] },
+    { docs: [id()] },
+    { targetEpoch: 2 },
+    { docs: [doc, doc] },
+    { target: source },
+  ]) {
+    expect(() => send('correct', { ...data, ...change })).toThrow()
+  }
+  send('correct', data)
+  expect(() => send('correct', data)).toThrow()
+  expect(one('SELECT state FROM review_decisions WHERE job=? AND generation=1', job).state).toBe(
+    'invalidated',
+  )
+  const current = () => one('SELECT * FROM jobs WHERE id=?', job)
+  expect(current()).toMatchObject({ generation: 2, target: next, state: 'queued', findings: null })
+  wait(Date.now())
+  expect(() => send('share', { id: job, generation: 1, anchors: [1] })).toThrow()
+  expect(documentHeads(target)).toHaveLength(0)
+  expect(() => send('correct', { ...data, generation: 2, docs: [extra] })).toThrow()
+  wait(Date.now() - day - 1)
+  run('UPDATE review_decisions SET expires=1 WHERE job=?', job)
+  reconcile()
+  send('renew', { id: job, generation: 2 })
+  expect(JSON.parse(current().inputs).docs).toEqual([{ id: doc, head: 1 }])
+  wait(Date.now())
+  send('decline', { id: job, generation: 3 })
+  expect(() => send('correct', { ...data, generation: 3, target: null })).toThrow()
+  expect(current().target).toBeNull()
+})

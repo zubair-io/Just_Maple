@@ -381,3 +381,11 @@ return to Work, remote sign-out and a stale click. The Swift test constructs
 the actual notification request but substitutes the OS permission and
 delivery calls. Check the banner and a physical click separately on a signed
 Mac. The release iPhone Simulator smoke test checks only the pinned home.
+
+## Correct a review before sharing
+
+In your own conversation, choose **Correct review** on a queued, running or waiting review. Keep the documents you need and choose a destination or keep the result private. The source Owner can propose a destination where they can edit. Rechecking discards the previous preview and its selections. Sharing always needs a fresh decision. To add documents, change the source or revisit accepted work, start a new review.
+
+The server advances the generation inside the same transaction as the scope change. A call already sent to Ollama can finish and still counts toward usage. Its answer cannot publish. Renewing an expired preview keeps the narrowed document list.
+
+Run `JM_CORRECT=1 tools/trial.sh` after building. The disposable host holds a real Muse response across the correction. Two browser accounts check that nothing changes before approval and that the Editor can read the newly approved finding. This covers the explicit control. Interpreting a free-text correction across concurrent reviews still needs separate coverage.

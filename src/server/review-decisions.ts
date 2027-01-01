@@ -82,8 +82,15 @@ export function renewReview(actor: string, b: any) {
     'Source permissions or model changed. Send a new request.',
     409,
   )
-  const docs = documentHeads(j.source).map(({ id, head }) => ({ id, head }))
-  requireThat(docs.length, 'No documents left to review.', 409)
+  const old = JSON.parse(j.inputs)
+  const docs = documentHeads(j.source)
+    .filter((d) => !old.limited || old.docs.some((a: any) => a.id === d.id))
+    .map(({ id, head }) => ({ id, head }))
+  requireThat(
+    docs.length && (!old.limited || docs.length === old.docs.length),
+    'No documents left to review.',
+    409,
+  )
   const dest = one(
     "SELECT id,head FROM documents WHERE space=? AND title='Acceptance checklist' ORDER BY rowid LIMIT 1",
     j.target,
@@ -106,4 +113,74 @@ export function pendingDeadline(j: any) {
   const d = reviewDecision(j, j.actor)
   requireThat(d?.state === 'pending' && d.expires > Date.now(), 'Decision expired or already used', 409)
   return d.expires as number
+}
+
+// Called inside command's transaction. Keep the original user turn and
+// reservations. Only the new generation can publish or request consent.
+export function correctReview(actor: string, b: any) {
+  const j = one(
+    "SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND generation=? AND kind='review' AND state IN ('queued','running','waiting')",
+    b.id,
+    actor,
+    actor,
+    b.generation,
+  )
+  requireThat(
+    b.scope === actor && j && !j.selected && !j.receipt && !one('SELECT 1 FROM suppressed WHERE job=?', j.id),
+    'Review changed. Check the latest result.',
+    409,
+  )
+  if (j.state === 'waiting') pendingDeadline(j)
+  const s = access(actor, j.source)
+  requireThat(
+    !s.archived && s.epoch === j.epoch && s.model && s.model === j.model,
+    'Source changed. Start a new review.',
+    409,
+  )
+  const target = b.target === null ? null : access(actor, b.target, 'editor')
+  if (target)
+    requireThat(
+      s.role === 'owner' &&
+        target.id !== actor &&
+        target.id !== j.source &&
+        !target.archived &&
+        target.epoch === b.targetEpoch,
+      'Check the destination again.',
+      409,
+    )
+  const previous = JSON.parse(j.inputs)
+  const docs = previous.docs.filter((d: any) => Array.isArray(b.docs) && b.docs.includes(d.id))
+  requireThat(
+    !previous.reply &&
+      docs.length &&
+      docs.length === b.docs.length &&
+      (docs.length !== previous.docs.length || b.target !== j.target),
+    'Choose a different destination or fewer documents.',
+    409,
+  )
+  const heads = documentHeads(j.source)
+  requireThat(
+    docs.every((d: any) => heads.some((h) => h.id === d.id && h.head === d.head)),
+    'Documents changed. Start a new review.',
+    409,
+  )
+  const dest =
+    target &&
+    one(
+      "SELECT id,head FROM documents WHERE space=? AND title='Acceptance checklist' ORDER BY rowid LIMIT 1",
+      target.id,
+    )
+  run('DELETE FROM review_parts WHERE job=?', j.id)
+  run(
+    `UPDATE jobs SET generation=generation+1,state='queued',updated=?,detail='Corrected review queued',
+ attempt=NULL,findings=NULL,usage=NULL,inputs=?,target=?,targetEpoch=?,doc=?,base=? WHERE id=?`,
+    Date.now(),
+    JSON.stringify({ ...previous, docs, limited: true }),
+    target?.id ?? null,
+    target?.epoch ?? null,
+    dest?.id || id(),
+    dest?.head || 0,
+    j.id,
+  )
+  return { generation: j.generation + 1 }
 }

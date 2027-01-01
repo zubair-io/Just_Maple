@@ -1,4 +1,4 @@
-import { renewReview, reviewDecision } from './review-decisions'
+import { correctReview, renewReview, reviewDecision } from './review-decisions'
 import './erasure'
 import { viewerLimit, viewerReads, setViewerLimit } from './viewer'
 import { recoveryFor, pendingLoss } from './succession'
@@ -83,6 +83,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
       .map(({ inputs, attempt, selected, ...j }) => ({
         ...j,
+        reviewScope: j.kind === 'review' && j.scope === actor && inputs ? reviewScope(inputs) : undefined,
         decision: reviewDecision(j, actor),
         ...assessments(j),
         changes: visibleChanges(j),
@@ -187,6 +188,7 @@ function change(actor: string, b: any) {
   }
   if (b.action === 'judge') return judge(actor, b)
   if (b.action === 'ask') return ask(actor, b)
+  if (b.action === 'correct') return correctReview(actor, b)
   if (b.action === 'renew') return renewReview(actor, b)
   if (b.action === 'retry') {
     const j = one(
@@ -411,4 +413,9 @@ export function command(actor: string, b: any) {
     event(actor, b.scope, b.action)
     return result
   })()
+}
+
+function reviewScope(inputs: string) {
+  const { docs, limited, reply } = JSON.parse(inputs)
+  return reply ? undefined : { docs, limited: !!limited }
 }
