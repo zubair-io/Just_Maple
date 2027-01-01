@@ -13,6 +13,7 @@ cleanup() {
   kill "$server" 2>/dev/null || true
 }
 runtime=(bun)
+if [[ ${JM_GRAPH:-} == 1 ]]; then runtime+=(--preload ./tests/graph-seed.ts); fi
 if [[ ${JM_MONTH:-} == 1 ]]; then runtime+=(--preload ./tests/month-provider.ts); fi
 if [[ ${JM_POPULATED:-} == 1 || ${JM_MONTH:-} == 1 ]]; then runtime+=(--preload ./tests/populated.ts); fi
 if [[ ${JM_SPENDING:-} == 1 ]]; then runtime+=(--preload ./tests/spending-provider.ts); fi

@@ -1,6 +1,6 @@
 import { Purge } from './purge'
 import { Why } from './why'
-import { alertsFor } from './alerts'
+import { spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
 import { Live, readState } from './live'
 import { Spending } from './spending'
 import { Changes } from './changes'
@@ -13,11 +13,25 @@ import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/cor
 import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
-import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
+import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
 
 @Component({
   selector: 'jm-app',
-  imports: [Purge, NgTemplateOutlet, Why, Spending, Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
+  imports: [
+    Purge,
+    NgTemplateOutlet,
+    Why,
+    Spending,
+    Changes,
+    DatePipe,
+    Verdict,
+    FormsModule,
+    Icon,
+    Network,
+    Line,
+    Panel,
+    Composer,
+  ],
   templateUrl: './app.html',
   host: {
     '[class.one]': 'width<700',
@@ -29,6 +43,7 @@ class JustMaple extends DocumentEditor {
   cd = inject(ChangeDetectorRef)
   state: any = null
   width = innerWidth
+  expanding = false
   page = 'home'
   active = ''
   native = new URLSearchParams(location.hash.slice(1)).get('native')
@@ -171,44 +186,25 @@ class JustMaple extends DocumentEditor {
             .join(', ')
   }
   get alerts() {
-    return alertsFor(this.spaces, this.me?.id, this.decisions.length > 0)
+    return alertsFor(this.spaces, this.me?.id, this.decisions)
+  }
+  get decisionsBySpace() {
+    return groupDecisions(this.alerts)
   }
   get stops(): Stop[] {
-    const limit = this.width < 700 ? 4 : 8
-    const displayed = this.spaces.filter((s) => !s.archived || s.recovery?.id)
-    const list: Stop[] = displayed.slice(0, limit + 1).map((s, i) => {
-      const alert = this.alerts.find((a) => a.scope === s.id)
-      const others = s.members.filter((m: any) => m.id !== this.me.id)
-      return {
-        id: s.id,
-        label: s.name,
-        initial: i ? undefined : this.me.name.slice(0, 1),
-        icon: s.icon,
-        attention: !!alert,
-        detail:
-          alert?.label || (others.length ? 'With ' + others.map((m: any) => m.name).join(', ') : 'Only you'),
-      }
-    })
-    const left = displayed.length - list.length
-    list.push(
-      left
-        ? { id: 'all', label: left + ' more spaces', icon: 'work' }
-        : { id: 'new', label: 'New space', icon: 'plus', add: true },
-    )
-    return list
+    return spaceStops(this.spaces, this.me, this.alerts, this.width < 700 ? 4 : 8)
+  }
+  trail: { page: string; scope: string; query: string; id: string }[] = []
+  visit(id: string, page: string, scope = this.me.id, target = '') {
+    this.trail.push({ page: this.page, scope: this.here.id, query: this.query, id })
+    this.go(page, scope, true)
+    if (target) focusTarget(target)
+  }
+  inspect(a: Decision, source = 'work-' + a.id) {
+    this.visit(source, a.page, a.scope, a.id)
   }
   get menu(): Stop[] {
-    const items = [
-      ['chat', 'Conversation', 'chat'],
-      ['docs', 'Documents', 'page'],
-      ['people', 'People', 'all'],
-      ['work', 'Work', 'work'],
-      ['notes', 'Memory', 'note'],
-      ['models', 'Models', 'chip'],
-    ]
-    return items
-      .filter(([k]) => !this.personal || !['docs', 'people'].includes(k))
-      .map(([id, label, icon]) => ({ id, label, icon, current: this.page === id }))
+    return spaceMenu(this.personal,this.page)
   }
   get draftKey() {
     const reader = this.reply?.id || (this.here?.role === 'viewer' ? this.here.id : '')
@@ -301,7 +297,13 @@ class JustMaple extends DocumentEditor {
   }
   @HostListener('window:keydown.escape') escape() {
     if (this.doc) this.closeDocument()
-    else this.go('home')
+    else {
+      const last = this.trail.pop()
+      if (!last) return this.go('home')
+      this.go(last.page, last.scope, true)
+      this.query = last.query
+      focusTarget(last.id)
+    }
   }
   async attempt(fn: () => Promise<void>) {
     this.problem = ''
@@ -325,6 +327,8 @@ class JustMaple extends DocumentEditor {
       const identityChanged =
         this.me && (this.me.id !== state.person?.id || currentDevice(this.state) !== device)
       if (identityChanged) {
+        this.expanding = false
+        this.trail = []
         this.decisions = []
         this.closeDocument()
         this.personalDraft?.clear()
@@ -445,18 +449,14 @@ class JustMaple extends DocumentEditor {
       sessionStorage.removeItem(key)
     location.reload()
   }
-  go(page: string, scope = this.here?.id) {
+  go(page: string, scope = this.here?.id, keep = false) {
+    this.expanding = false
+    if (!keep) this.trail = []
     this.closeDocument()
     this.active = page === 'home' ? this.me.id : scope
     this.page = page
-    if (page === 'chat' && scope === this.me.id && this.decisions.length)
-      setTimeout(
-        () =>
-          document
-            .querySelector('.thread section[aria-label="Choose a Space"]')
-            ?.scrollIntoView({ block: 'nearest' }),
-        60,
-      )
+    if (!keep && page === 'chat' && scope === this.me.id && this.decisions.length)
+      focusTarget('choose-' + this.decisions[0].key)
     this.reply = null
     this.note = ''
     this.role = 'viewer'
@@ -475,8 +475,10 @@ class JustMaple extends DocumentEditor {
       })
   }
   open(key: string) {
-    if (key === 'new' || key === 'all') return this.go(key)
-    this.go(this.alerts.find((a) => a.scope === key)?.page || 'chat', key)
+    if (key === 'all') return this.visit(key, 'all', this.me.id, 'find-space')
+    const action = this.alerts.find((a) => a.scope === key)
+    if (action) return this.inspect(action, key)
+    this.visit(key, 'chat', key)
   }
   async ownership(recipient: string, offer?: string, recovery?: string) {
     const { id: scope, epoch } = this.here

@@ -58,19 +58,132 @@
   </div>
 } @else if(here){
   <div class="body">
+  <ng-template #threadView>
+            <div class="thread">
+              @if(!here.messages.length){
+                <h2 class="big">{{personal?'This space is yours':'Nothing said here yet'}}</h2>
+                <div class="acts">
+                @if(!here.model&&here.role==='owner'){<button class="pill go" (click)="go('models')">Connect a model</button>}
+                @if(personal){@for(s of spaces.slice(1);track s.id){<button class="pill" (click)="privately(s.id)">Ask {{s.name}} privately</button>}}
+                @else{<button class="pill" (click)="go('docs')">Documents</button><button class="pill" (click)="go('people')">People</button>}
+                </div>
+              }
+              @for(m of here.messages;track m.id){
+                <article class="msg person" [class.mine]="m.actor===me.id">
+                @if(!shell&&!offline&&!m.removed&&!here.archived&&(m.actor===me.id||here.role==='owner')){
+                  <details><summary class="who">{{m.name}} · Message options</summary>
+                  <jm-purge [scope]="here.id" [epoch]="here.epoch" [ref]="m.id" (removed)="refresh()" /></details>
+                }@else{<small class="who">{{m.name}}</small>}
+                <div class="says">{{m.removed?'Content removed':m.text}}</div></article>
+                @if(m.answer){<p class="result">{{m.answer}}</p>}
+                @if(m.transferred&&!offline){<jm-why [path]="'/messages/'+m.id+'/why'" />}
+                @if(m.status){
+                  <section class="result" aria-label="Work status">
+                    <small class="sub">Status at {{m.at | date:'short'}}</small>
+                    @for(item of m.status;track item.id){
+                      <p>{{item.title}}.</p>
+                      <p>{{item.detail}}</p>
+                      @if(item.judgment){<p class="sub">{{item.judgment}}</p>}
+                      @if(item.link;as link){
+                        <button class="pill" [disabled]="offline" (click)="go('docs',link.scope);edit(link.doc,link.version)">Open revision {{link.version}}</button>
+                      }
+                    }@empty{<p>These results are no longer available here.</p>}
+                  </section>
+                }
+                @if(job(m.job);as j){
+                  <div tabindex="-1" [id]="'job-'+j.id" class="result" aria-live="polite">
+                    <small class="sub">Just Maple · {{j.state==='verified'?'checklist save verified':j.state==='cancelled'?(j.queue?'stopping':'stopped'):j.state}}</small>
+                    @if(j.queue){<p>{{j.queue}}</p>}@else if(j.detail!==m.answer && j.detail!=='Stopped' && j.detail!=='Queued'){<p>{{j.detail}}</p>}
+                    @if(j.actor===me.id&&(j.state==='running'||j.state==='queued'||j.state==='conflict')){
+                      <button class="pill" [attr.aria-label]="'Stop '+j.prompt.slice(0,80)" [disabled]="offline" (click)="act('stop',{id:j.id,generation:j.generation})">Stop</button>
+                    }
+                    @if(j.state==='blocked'&&j.actor===me.id&&here.role!=='viewer'){
+                      <button class="pill" (click)="go('models',j.source)">Models</button>
+                      <button class="pill" (click)="act('retry',{id:j.id})">Retry</button>
+                    }
+                    @if(j.changes){
+                      <jm-changes [changes]="j.changes" (open)="go('docs',j.source);edit($event.document,$event.revision)" />
+                      <p class="sub">From saved revisions · No model used</p>
+                      <button class="pill" (click)="privately(j.source,j.id)">Follow up</button>
+                    }
+                    @if(j.findings){
+                      @for(f of j.findings;track f.anchor){
+                        <label class="pick">@if(j.state==='waiting'&&j.actor===me.id){<input type="checkbox" [(ngModel)]="selected[j.id+':'+j.generation+':'+f.anchor]">}
+                          <span>{{f.item}}<small>“{{f.quote}}” · revision {{f.revision}}</small></span>
+                        </label>
+                      }
+                      @if(j.state==='waiting'&&j.actor===me.id){
+                        <p>Only the checked items go to {{label(j.target)}} ({{audienceOf(j.target)}}). They remain visible to future members. Source quotes stay private.</p>
+                        <div class="acts"><button class="pill go" (click)="share(j)">Share selected with {{label(j.target)}}</button>
+                        <button class="pill" (click)="act('decline',{id:j.id,generation:j.generation})">Keep private</button></div>
+                      }
+                    }
+                    @for(a of [j.quality,j.checked];track a ? a.version+':'+here.epoch : $index){
+                      @if(a){
+                        <jm-verdict [assessment]="a" [requester]="j.actor===me.id" [personal]="personal"
+                          [editable]="!offline && !here.archived && here.role!=='viewer'"
+                          (decide)="act('judge',{id:j.id,epoch:here.epoch,saved:a===j.checked,...$event.args},$event.done)" />
+                      }
+                    }
+                    @if(j.usage && !j.changes){
+                      @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
+                      <ng-template #usage>
+                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}
+                        @if(j.usage.byModel?.length>1){
+                          @for(entry of j.usage.byModel;track entry.model){
+                            <p>{{entry.model}} · {{entry.sections}} checked {{entry.sections===1?'section':'sections'}} · {{entry.input??'Unknown'}} in · {{entry.output??'Unknown'}} out</p>
+                          }
+                        }
+                        <p>{{j.usage.byModel?.length>1?'Checked total':j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
+                        </ng-template>
+                      @if(j.receipt&&!offline){
+                        <jm-why [path]="'/work/'+j.id+'/why'"><ng-container [ngTemplateOutlet]="usage"/></jm-why>
+                      }@else{
+                        <details><summary>Why?</summary><ng-container [ngTemplateOutlet]="usage"/></details>
+                      }
+                      @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}
+                    }
+                  </div>
+                }
+              }
+              @if(personal){
+                @for(item of decisions;track item.key){
+                  <section tabindex="-1" [id]="'choose-'+item.key" class="result" aria-label="Choose a Space">
+                    <p class="sub">{{item.text}}</p>
+                    <h3 role="status">{{item.choice.slot==='target'?'Where should the findings go?':'Which Space should I read?'}}</h3>
+                    @for(space of item.choice.options;track space.id){
+                      <button class="row" [disabled]="item.choice.slot==='target'&&choiceSpace(space.id)?.role==='viewer'" (click)="choose(item,$index)">
+                        <tr-icon [name]="choiceSpace(space.id)?.icon||'book'"/>
+                        <span>{{space.name}}<small>{{decisionDetail(space.id)}} @if(choiceSpace(space.id)?.role==='viewer'){ · Read only}</small></span>
+                      </button>
+                    }
+                    <button class="pill" (click)="choose(item,-1)">Cancel request</button>
+                  </section>
+                }
+              }
+            </div>
+  </ng-template>
   @if(page==='home'){
     <div class="pn isnav wide" style="flex:1">
-      <div class="in"><div class="navp">
-        <tr-line label="Spaces" [stops]="stops" (choose)="open($event)"/>
-        <div class="side">
-          <h2 class="big">{{alerts.length?alerts.length+(alerts.length===1?' needs you':' need you'):'Nothing needs you'}}</h2>
-          @for(a of alerts.slice(0,3);track $index){
-            <button class="card" (click)="go(a.page,a.scope)"><span class="kick">{{label(a.scope)}}</span><span class="q">{{a.label}}</span></button>
-          }
-          @if(here.messages.length){<button class="last" (click)="go('chat')"><small>Last in your conversation</small><span>{{here.messages.at(-1).text}}</span></button>}
+      <tr-composer audience="Only you" hint="Ask, or type @ for a space" [draft]="drafts[draftKey]||''" (draftChange)="expanding=!!$event; editDraft(draftKey,$event)" [disabled]="offline" (send)="send($event)"/>
+      @if(expanding){
+        <div class="in"><div class="bd"><button class="row" (click)="expanding=false">Back to spaces</button>
+          <ng-container [ngTemplateOutlet]="threadView"/>
+        </div></div>
+      }@else{
+      <div class="in"><div class="space-map">
+        @let count=alerts.length;
+        <tr-network label="Spaces" [stops]="stops" (choose)="open($event)">
+          <button id="summary" [class.amber]="count" (click)="visit('summary','work',me.id,alerts[0]?'work-'+alerts[0].id:'work-list')">
+            <span aria-live="polite">{{count?count+(count===1?' needs you':' need you'):'Nothing needs you'}}</span>
+          </button>
+        </tr-network>
+        <div class="map-tools">
+          <button id="browse" (click)="visit('browse','all',me.id,'find-space')"><tr-icon name="find"/> All spaces</button>
+          <button id="add" (click)="visit('add','new',me.id,'space-name')"><tr-icon name="plus"/> New space</button>
         </div>
       </div></div>
-      <tr-composer audience="Only you" hint="Ask, or type @ for a space" [draft]="drafts[draftKey]||''" (draftChange)="editDraft(draftKey,$event)" [disabled]="offline" (send)="send($event)"/>
+      }
     </div>
   } @else {
     @if(width>=700){
@@ -127,20 +240,26 @@
             }
           }
           @case('new'){
-            <label>Space name<input class="field" [(ngModel)]="name" maxlength="60"></label>
+            <label>Space name<input id="space-name" class="field" [(ngModel)]="name" maxlength="60"></label>
             <div class="acts">@for(i of icons;track i){<button class="pill" [class.go]="i===icon" [attr.aria-label]="i" (click)="icon=i"><tr-icon [name]="i"/></button>}</div>
             <div class="acts"><button class="pill go" (click)="create()">Create space</button></div>
           }
           @case('all'){
-            <input class="field" placeholder="Find a space" aria-label="Find a space" [(ngModel)]="query">
+            <input class="field" id="find-space" placeholder="Find a space" aria-label="Find a space" [(ngModel)]="query">
+            @let bySpace=decisionsBySpace;
             @for(s of spaces;track s.id){
-              @if(matches(s.name)){<button class="row" (click)="go(s.archived?'people':'chat',s.id)">{{s.name}} · {{s.archived?'Archived':s.role}}</button>}
+              @if(matches(s.name)){
+                <button [id]="'space-'+s.id" class="row" (click)="visit('space-'+s.id,s.archived?'people':'chat',s.id)">{{s.name}} · {{s.archived?'Archived':s.role}}</button>
+                @for(a of bySpace.get(s.id);track a.id){
+                  <button [id]="'list-'+a.id" class="row amber decision" (click)="inspect(a,'list-'+a.id)">{{a.label}} · {{s.name}}</button>
+                }
+              }
             }
             <button class="row" (click)="go('new')"><tr-icon name="plus"/> New space</button>
           }
           @case('people'){
             @if(here.recovery?.id){
-              <section class="card" role="status">
+              <section tabindex="-1" [id]="'recover-'+here.recovery.id" class="card" role="status">
                 <h3>Owner access lost</h3>
                 <p>This Space is read-only. {{here.recovery.reason}}</p>
                 @if(here.recovery.editor){
@@ -177,7 +296,7 @@
               </details>
             }
             @if(here.recovery?.proposal && here.recovery.editor===me.id && !here.archived){
-              <section class="card">
+              <section tabindex="-1" [id]="'nominate-'+here.recovery.proposal" class="card">
                 <h3>{{here.recovery.accepted?'You are the successor':'Be the successor?'}}</h3>
                 <p>If the Owner loses access, you can take over this Space after a 72-hour notice and another passkey check.</p>
                 @if(!here.recovery.accepted){
@@ -187,7 +306,7 @@
               </section>
             }
             @if(here.transfer;as t){
-              <div class="card">
+              <div tabindex="-1" [id]="'transfer-'+t.id" class="card">
                 <h3>{{t.recipient===me.id?'Become Owner of '+here.name+'?':'Waiting for '+t.name}}</h3>
                 <p>The current Owner becomes an Editor. Pending work stops and invitation links expire. The new Owner must reconnect a model.</p>
                 <p class="sub">Both people verify with a passkey within five minutes.</p>
@@ -216,8 +335,8 @@
             }
             @if(here.role==='owner'){
               @for(i of here.invitations;track i.id){
-                <div class="card"><p>{{i.claimant?'Confirm '+i.name:'Invitation'}} · {{i.role}}</p>
-                  @if(i.claimant){<p class="sub">Check the account ID with them first. {{i.claimant}}</p>
+                <div tabindex="-1" [id]="'invite-'+i.id" class="card"><p>{{i.claimant?'Confirm '+i.name:'Invitation'}} · {{i.role}}</p>
+                  @if(i.claimant){<p class="sub">Confirm to grant {{i.role}} access by {{i.expires|date:'medium'}}. Check the account ID first. {{i.claimant}}</p>
                     <button class="pill go" (click)="act('confirm',{id:i.id,person:i.claimant})">Confirm {{i.name}}</button>}
                   <button class="pill" (click)="act('revoke',{id:i.id})">Revoke</button>
                 </div>
@@ -311,7 +430,7 @@
           }
           @case('docs'){
             @for(c of here.conflicts;track c.id){
-              <section class="card"><h3>Resolve edit · revision {{conflict(c)?.head}}</h3>
+              <section tabindex="-1" [id]="'edit-'+c.id" class="card"><h3>Resolve edit · revision {{conflict(c)?.head}}</h3>
                 <p>{{c.requester}} requested these additions {{c.base ? 'to revision '+c.base : 'in a new checklist'}}. Keep the current document and append the approved items.</p>
                 @for(f of c.selected;track f.anchor){<p>+ {{f.item}}</p>}
                 <button class="pill" (click)="edit(c.doc)">Compare</button>
@@ -323,7 +442,8 @@
             @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}} @if(!doc && d.editors?.length){ · {{editingLabel(d.editors)}}}</small></span></button>}
           }
           @case('work'){
-            @for(a of alerts;track $index){<button class="row amber" (click)="go(a.page,a.scope)">{{a.label}} · {{label(a.scope)}}</button>}
+            <h3 tabindex="-1" id="work-list">{{alerts.length?'Needs you':'Nothing needs you'}}</h3>
+            @for(a of alerts;track a.id){<button class="row amber decision" [id]="'work-'+a.id" (click)="inspect(a)"><span>{{a.label}} · {{label(a.scope)}}@if(a.expires){<small>Until {{a.expires|date:'medium'}}</small>}</span></button>}
             @for(s of spaces;track s.id){
               @for(j of s.jobs;track j.id){
                 <div class="work-entry">
@@ -336,109 +456,7 @@
             }
           }
           @case('chat'){
-            <div class="thread">
-              @if(!here.messages.length){
-                <h2 class="big">{{personal?'This space is yours':'Nothing said here yet'}}</h2>
-                <div class="acts">
-                @if(!here.model&&here.role==='owner'){<button class="pill go" (click)="go('models')">Connect a model</button>}
-                @if(personal){@for(s of spaces.slice(1);track s.id){<button class="pill" (click)="privately(s.id)">Ask {{s.name}} privately</button>}}
-                @else{<button class="pill" (click)="go('docs')">Documents</button><button class="pill" (click)="go('people')">People</button>}
-                </div>
-              }
-              @for(m of here.messages;track m.id){
-                <article class="msg person" [class.mine]="m.actor===me.id">
-                @if(!shell&&!offline&&!m.removed&&!here.archived&&(m.actor===me.id||here.role==='owner')){
-                  <details><summary class="who">{{m.name}} · Message options</summary>
-                  <jm-purge [scope]="here.id" [epoch]="here.epoch" [ref]="m.id" (removed)="refresh()" /></details>
-                }@else{<small class="who">{{m.name}}</small>}
-                <div class="says">{{m.removed?'Content removed':m.text}}</div></article>
-                @if(m.answer){<p class="result">{{m.answer}}</p>}
-                @if(m.transferred&&!offline){<jm-why [path]="'/messages/'+m.id+'/why'" />}
-                @if(m.status){
-                  <section class="result" aria-label="Work status">
-                    <small class="sub">Status at {{m.at | date:'short'}}</small>
-                    @for(item of m.status;track item.id){
-                      <p>{{item.title}}.</p>
-                      <p>{{item.detail}}</p>
-                      @if(item.judgment){<p class="sub">{{item.judgment}}</p>}
-                      @if(item.link;as link){
-                        <button class="pill" [disabled]="offline" (click)="go('docs',link.scope);edit(link.doc,link.version)">Open revision {{link.version}}</button>
-                      }
-                    }@empty{<p>These results are no longer available here.</p>}
-                  </section>
-                }
-                @if(job(m.job);as j){
-                  <div class="result" aria-live="polite">
-                    <small class="sub">Just Maple · {{j.state==='verified'?'checklist save verified':j.state==='cancelled'?(j.queue?'stopping':'stopped'):j.state}}</small>
-                    @if(j.queue){<p>{{j.queue}}</p>}@else if(j.detail!==m.answer && j.detail!=='Stopped' && j.detail!=='Queued'){<p>{{j.detail}}</p>}
-                    @if(j.actor===me.id&&(j.state==='running'||j.state==='queued'||j.state==='conflict')){
-                      <button class="pill" [attr.aria-label]="'Stop '+j.prompt.slice(0,80)" [disabled]="offline" (click)="act('stop',{id:j.id,generation:j.generation})">Stop</button>
-                    }
-                    @if(j.state==='blocked'&&j.actor===me.id&&here.role!=='viewer'){
-                      <button class="pill" (click)="go('models',j.source)">Models</button>
-                      <button class="pill" (click)="act('retry',{id:j.id})">Retry</button>
-                    }
-                    @if(j.changes){
-                      <jm-changes [changes]="j.changes" (open)="go('docs',j.source);edit($event.document,$event.revision)" />
-                      <p class="sub">From saved revisions · No model used</p>
-                      <button class="pill" (click)="privately(j.source,j.id)">Follow up</button>
-                    }
-                    @if(j.findings){
-                      @for(f of j.findings;track f.anchor){
-                        <label class="pick">@if(j.state==='waiting'&&j.actor===me.id){<input type="checkbox" [(ngModel)]="selected[j.id+':'+j.generation+':'+f.anchor]">}
-                          <span>{{f.item}}<small>“{{f.quote}}” · revision {{f.revision}}</small></span>
-                        </label>
-                      }
-                      @if(j.state==='waiting'&&j.actor===me.id){
-                        <p>Only the checked items go to {{label(j.target)}} ({{audienceOf(j.target)}}). They remain visible to future members. Source quotes stay private.</p>
-                        <div class="acts"><button class="pill go" (click)="share(j)">Share selected with {{label(j.target)}}</button>
-                        <button class="pill" (click)="act('decline',{id:j.id,generation:j.generation})">Keep private</button></div>
-                      }
-                    }
-                    @for(a of [j.quality,j.checked];track a ? a.version+':'+here.epoch : $index){
-                      @if(a){
-                        <jm-verdict [assessment]="a" [requester]="j.actor===me.id" [personal]="personal"
-                          [editable]="!offline && !here.archived && here.role!=='viewer'"
-                          (decide)="act('judge',{id:j.id,epoch:here.epoch,saved:a===j.checked,...$event.args},$event.done)" />
-                      }
-                    }
-                    @if(j.usage && !j.changes){
-                      @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
-                      <ng-template #usage>
-                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}
-                        @if(j.usage.byModel?.length>1){
-                          @for(entry of j.usage.byModel;track entry.model){
-                            <p>{{entry.model}} · {{entry.sections}} checked {{entry.sections===1?'section':'sections'}} · {{entry.input??'Unknown'}} in · {{entry.output??'Unknown'}} out</p>
-                          }
-                        }
-                        <p>{{j.usage.byModel?.length>1?'Checked total':j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
-                        </ng-template>
-                      @if(j.receipt&&!offline){
-                        <jm-why [path]="'/work/'+j.id+'/why'"><ng-container [ngTemplateOutlet]="usage"/></jm-why>
-                      }@else{
-                        <details><summary>Why?</summary><ng-container [ngTemplateOutlet]="usage"/></details>
-                      }
-                      @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}
-                    }
-                  </div>
-                }
-              }
-              @if(personal){
-                @for(item of decisions;track item.key){
-                  <section class="result" aria-label="Choose a Space">
-                    <p class="sub">{{item.text}}</p>
-                    <h3 role="status">{{item.choice.slot==='target'?'Where should the findings go?':'Which Space should I read?'}}</h3>
-                    @for(space of item.choice.options;track space.id){
-                      <button class="row" [disabled]="item.choice.slot==='target'&&choiceSpace(space.id)?.role==='viewer'" (click)="choose(item,$index)">
-                        <tr-icon [name]="choiceSpace(space.id)?.icon||'book'"/>
-                        <span>{{space.name}}<small>{{decisionDetail(space.id)}} @if(choiceSpace(space.id)?.role==='viewer'){ · Read only}</small></span>
-                      </button>
-                    }
-                    <button class="pill" (click)="choose(item,-1)">Cancel request</button>
-                  </section>
-                }
-              }
-            </div>
+            <ng-container [ngTemplateOutlet]="threadView"/>
           }
         }
         @if(page==='chat'){
