@@ -16,7 +16,8 @@ import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, draftKey } from './auth'
 import { command } from './api'
-import { catalog, controllers } from './work'
+import { controllers } from './work'
+import { connect, disconnect, models } from './providers'
 import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
@@ -149,7 +150,10 @@ async function handle(req: Request, audit: AuditContext) {
   }
   if (path === '/purge/preview' || path.endsWith('/purge')) return json(await purge(path, b, me))
   if (path.startsWith('/transfer/')) return json(await transfer(path.slice(10), b, me, invalidate))
-  if (path === '/catalog') return json(await catalog())
+  if (path === '/catalog') return json(await models(b.scope || me.id, me.id))
+  if (path === '/provider') return json(await connect(me.id, word(b.scope), b, () => invalidate(b.scope)))
+  if (path === '/provider/disconnect')
+    return json(disconnect(me.id, word(b.scope), b, () => invalidate(b.scope)))
   if (path === '/doc') return json(revision(me.id, b.id, b.version))
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))

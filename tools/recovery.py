@@ -234,6 +234,8 @@ def plan_resume(db, enabled):
         AND NOT EXISTS (SELECT 1 FROM suppressed h WHERE h.job=j.id)
         AND NOT EXISTS (SELECT 1 FROM checklist_checks k WHERE k.job=j.id)
     """)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_connections'").fetchone():
+        db.execute("DELETE FROM resume WHERE source IN (SELECT scope FROM provider_connections)")
     return [row[0] for row in db.execute("SELECT id FROM resume ORDER BY id")]
 
 
@@ -258,6 +260,10 @@ def reconcile(db, resume_local=False):
         sql(f"DELETE FROM {table}")
     clear_succession(db)
     resumed = plan_resume(db, resume_local)
+    # A restored secret or endpoint must never silently resume paid inference.
+    for table in ("provider_connections", "provider_receipts"):
+        if sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            sql(f"DELETE FROM {table}")
     sql(
         "UPDATE spaces SET epoch=epoch+1, model=CASE WHEN id IN (SELECT source FROM resume) THEN model END"
     )

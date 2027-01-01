@@ -11,6 +11,7 @@ import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
 import { restore } from './revisions'
 import { balance, queueDetail, measuredModels } from './scheduler'
+import { binding } from './providers'
 import { reference, suppress } from './memory'
 import {
   access,
@@ -46,6 +47,7 @@ export function snapshot(me: any, selected?: Set<string>) {
   ].filter((s) => !selected || selected.has(s.id))
   const sections = visible.map((s) => {
     const members = publicPeople(s.id)
+    const connection = binding(s.id)
     const invitations =
       s.role === 'owner'
         ? all(
@@ -110,6 +112,8 @@ export function snapshot(me: any, selected?: Set<string>) {
     return {
       ...s,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
+      connection: s.role === 'owner' ? connection : null,
+      provider: connection.configured ? 'Connected provider' : 'Local Ollama',
       transfer: offerFor(s.id, actor),
       viewerReads: s.role === 'viewer' ? viewerReads(actor, s.id) : undefined,
       viewerLimit: s.role === 'owner' && actor !== s.id ? viewerLimit(s.id) : undefined,
