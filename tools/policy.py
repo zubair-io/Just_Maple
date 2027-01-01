@@ -10,7 +10,7 @@ SUBJECT = re.compile(r"(feat|fix|docs|style|refactor|perf|test|build|ci|chore|re
 AGENT = re.compile(
     r"\[bot\]|(?<![a-z0-9])(?:claude[ -]?code|codex|copilot|chatgpt|openai|anthropic|"
     r"cursor[ -]?agent|gemini[ -]?cli|muse[ -]?code|ai[ -]?agent)(?![a-z0-9])|"
-    r"^(?:claude|cursor|gemini|muse|devin|qwen|gpt|ai|aider)(?:$|[+@._-])|\.invalid$",
+    r"^(?:agent|bot|claude|cursor|gemini|muse|devin|qwen|gpt|ai|aider)(?:$|[+@])|\.invalid$",
     re.I,
 )
 SOURCE = {".ts", ".tsx", ".js", ".mjs", ".html", ".scss", ".css", ".swift", ".rs", ".py", ".sh"}
@@ -72,9 +72,12 @@ def ci():
         pr = event["pull_request"]
         base, head = pr["base"]["sha"], pr["head"]["sha"]
         number = linked_issue(pr["body"])
-        issue = json.loads(subprocess.check_output(
-            ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}"]
-        ))
+        try:
+            issue = json.loads(subprocess.check_output(
+                ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}"]
+            ))
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f"could not verify issue #{number} in this repository") from error
         if "pull_request" in issue:
             raise ValueError("link an issue instead of a pull request")
     else:
