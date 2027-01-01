@@ -1,3 +1,4 @@
+import { CorrectReview } from './correct-review'
 import { Alerts } from './notifications'
 import { Purge } from './purge'
 import { Why } from './why'
@@ -20,6 +21,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
   selector: 'jm-app',
   imports: [
     Alerts,
+    CorrectReview,
     Purge,
     NgTemplateOutlet,
     Why,

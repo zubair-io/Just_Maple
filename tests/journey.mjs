@@ -124,6 +124,8 @@ async function journey() {
     return (await import('./words.mjs')).trial({ a, b, nav, option, see, send, shot })
   if (process.env.JM_SPENDING === '1')
     return (await import('./spending.mjs')).trial({ a, b, nav, option, see, send, field, click, shot })
+  if (process.env.JM_CORRECT === '1')
+    return (await import('./correct.mjs')).trial({ a, b, nav, option, see, send, field, click, shot })
   if (process.env.JM_SWITCH === '1')
     return (await import('./switch.mjs')).trial({ a, b, nav, option, see, send, field, click, shot, model })
   if (process.env.JM_STOP)

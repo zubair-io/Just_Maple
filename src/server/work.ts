@@ -234,7 +234,9 @@ export const controllers = new Map<string, AbortController>()
 export function loadInputs(j: any) {
   const data = JSON.parse(j.inputs)
   if (data.reply) return []
-  const heads = documentHeads(j.source)
+  const heads = documentHeads(j.source).filter(
+    (d) => !data.limited || data.docs.some((a: any) => a.id === d.id),
+  )
   requireThat(
     heads.length === data.docs.length &&
       heads.every((d) => data.docs.some((a: any) => a.id === d.id && a.head === d.head)),

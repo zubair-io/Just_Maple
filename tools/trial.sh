@@ -19,6 +19,7 @@ if [[ ${JM_MONTH:-} == 1 ]]; then runtime+=(--preload ./tests/month-provider.ts)
 if [[ ${JM_POPULATED:-} == 1 || ${JM_MONTH:-} == 1 ]]; then runtime+=(--preload ./tests/populated.ts); fi
 if [[ ${JM_SPENDING:-} == 1 ]]; then runtime+=(--preload ./tests/spending-provider.ts); fi
 if [[ ${JM_VIEWER:-} == 1 ]]; then runtime+=(--preload ./tests/viewer-provider.ts); fi
+if [[ ${JM_CORRECT:-} == 1 ]]; then runtime+=(--preload ./tests/late-response.ts); fi
 if [[ ${JM_SWITCH:-} == 1 ]]; then runtime+=(--preload ./tests/switch-provider.ts); fi
 "${runtime[@]}" src/server/main.ts >"$JM_DATA/api.log" 2>&1 &
 server=$!
