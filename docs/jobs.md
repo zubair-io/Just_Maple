@@ -295,3 +295,23 @@ The preview counts affected messages, decision versions and revisions. Only an O
 The server binds the passkey challenge to the actor, session, target, Space epoch and planned impact for two minutes. It checks them again during the write. A deleted head stays empty until someone saves a new revision. The journal retains IDs and versions to reapply removals before a restored home opens. Old snapshots lacking the removal trigger cannot be activated through replay of a later erasure. Keep the current authority journal and seal separately from backups. This is application-level removal. Older backup files, SQLite storage pages, prior audit records and providers can retain data.
 
 Run the disposable drill with `JM_PURGE=1 python3 tools/recovery-trial.py`. It uses a separate Temporal instance, Bun, local Ollama and two virtual passkeys. It backs up a home containing both test markers, verifies two permanent removals and a rejected replay, stops the host, and stages that old backup with the later authority journal. It checks both SQL dumps before activation, requires new sign-ins and verifies search, chat, the new answer’s sources and a fresh revision. An independent Bun test releases a delayed answer after removal and inspects the next outgoing request.
+
+## Find the decision that needs me
+
+Run `npm run build` and then `JM_GRAPH=1 tools/trial.sh` with the same
+Chromium and Temporal setup. The disposable fixture creates 0, 4, 20 and
+100 neighbouring Spaces in sequence. Check the personal composer, keyboard
+return path, announcement order and overflow at five widths, both themes and
+two text sizes. The last Space has twelve invitations. The earliest expiry
+must open the same person from Work and from a filtered list. Revoking one
+request must remove exactly one decision.
+
+The client derives attention from authorized records. The model cannot
+light a branch by saying an action is pending. The server keeps unresolved
+requests alongside the recent history window. A resolved request ages out
+normally. This carries forward Paper Aero's verified status and the Pi Roam
+separation between the durable record and the client showing it.
+
+The browser checks use a virtual passkey and an accessibility snapshot.
+Physical VoiceOver, real collaborators and latency on a remote host need
+separate checks.

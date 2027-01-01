@@ -50,3 +50,13 @@
 #app .work-entry{display:flex;align-items:center;gap:12px}
 #app .work-entry .row{flex:1;min-width:0;overflow-wrap:anywhere}
 #app .work-entry .pill{flex:none}
+#app .isnav tr-composer{order:1}
+#app .space-map{min-height:100%;width:min(100%,1220px);margin:auto;display:flex;flex-direction:column;justify-content:center;padding:32px 5%;gap:32px}
+#app #summary,.map-tools button{min-height:44px;line-height:1.3;font-size:1rem;overflow-wrap:anywhere}
+#app #summary{padding:0 8px;color:var(--i2)}
+#app #summary.amber{color:var(--wait)}
+.map-tools{display:flex;gap:4px 24px;flex-wrap:wrap;justify-content:center}
+.map-tools button{display:flex;gap:8px;align-items:center}
+#app .decision{font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
+#app .foot .ln:focus-within,#app [tabindex="-1"]:focus{outline:2px solid var(--mark);outline-offset:2px}
+@container (max-width:53rem){#app #summary{margin-left:54px;text-align:left}}
