@@ -99,9 +99,27 @@ test('a changed checklist after disclosure is rejected, even if the writer saves
     expect(documentHeads(receiver)[0].head).toBe(1)
   }
   run('UPDATE jobs SET selected=? WHERE id=?', original, job)
-  run(
-    "CREATE TEMP TRIGGER wrong_text AFTER INSERT ON revisions WHEN new.version=2 BEGIN UPDATE revisions SET body='Unrelated' WHERE doc=new.doc AND version=new.version; END",
-  )
+  const prefix = 'Keep this text.\n\n'
+  for (const changed of [
+    prefix + '- [ ] First\n- [ ] Second',
+    prefix + '- [ ] First\n- [ ] First\n- [ ] Third',
+    prefix + '- [ ] Second\n- [ ] First\n- [ ] Third',
+  ]) {
+    const literal = "'" + changed.replaceAll("'", "''") + "'"
+    run(`CREATE TEMP TRIGGER wrong_check AFTER INSERT ON revisions WHEN new.version=2 BEGIN
+      UPDATE revisions SET body=${literal} WHERE doc=new.doc AND version=new.version; END`)
+    try {
+      expect(() => call(owner, receiver, 'resolve', { id: handle, base: 1 })).toThrow(
+        'Saved checklist failed verification',
+      )
+      expect(documentHeads(receiver)[0].head).toBe(1)
+      expect(one('SELECT * FROM checklist_checks WHERE job=?', job)).toBeNull()
+    } finally {
+      run('DROP TRIGGER wrong_check')
+    }
+  }
+  run(`CREATE TEMP TRIGGER wrong_check AFTER INSERT ON revisions WHEN new.version=2 BEGIN
+    UPDATE revisions SET operation='unrelated-revision' WHERE doc=new.doc AND version=new.version; END`)
   try {
     expect(() => call(owner, receiver, 'resolve', { id: handle, base: 1 })).toThrow(
       'Saved checklist failed verification',
@@ -109,7 +127,7 @@ test('a changed checklist after disclosure is rejected, even if the writer saves
     expect(documentHeads(receiver)[0].head).toBe(1)
     expect(one('SELECT * FROM checklist_checks WHERE job=?', job)).toBeNull()
   } finally {
-    run('DROP TRIGGER wrong_text')
+    run('DROP TRIGGER wrong_check')
   }
   const receipt = call(owner, receiver, 'resolve', { id: handle, base: 1 })
   expect(receipt.count).toBe(3)
