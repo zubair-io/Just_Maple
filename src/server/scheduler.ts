@@ -1,4 +1,4 @@
-import { db, one, run, requireThat } from './store'
+import { all, db, one, run, requireThat } from './store'
 
 // One physical Ollama endpoint across all bindings. An uncertain call can still
 // occupy the endpoint after its job is cancelled or the server is restarted.
@@ -26,6 +26,13 @@ export function balance(scope: string) {
     period(),
   )
   return { ...totals, limit: one('SELECT ceiling FROM allowances WHERE scope=?', scope)?.ceiling ?? null }
+}
+export function measuredModels(scope: string) {
+  return all(
+    'SELECT model,SUM(actual) tokens FROM calls WHERE payer=? AND period=? AND actual IS NOT NULL GROUP BY model ORDER BY model',
+    scope,
+    period(),
+  )
 }
 export function slot() {
   return one('SELECT attempt,job,started,slot FROM calls WHERE slot IS NOT NULL')
@@ -134,6 +141,8 @@ export function queueDetail(j: any) {
       : 'Stop requested. The local model is finishing its current call. Its answer will be discarded.'
   if (busy?.slot === 'unknown' && ['queued', 'blocked'].includes(j.state))
     return 'Local endpoint on hold. Ask the host operator to confirm it is idle.'
+  if (j.state === 'queued' && busy?.job === j.id)
+    return 'Finishing the previous model call. Its reply will be discarded before continuing.'
   if (j.state === 'queued' && Date.now() - j.updated >= 2000)
     return Date.now() - j.updated >= 300000
       ? 'Waiting over five minutes. Check the worker or stop this request.'

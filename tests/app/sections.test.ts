@@ -62,6 +62,41 @@ test('large review checkpoints across dispatches and accounts for every byte onc
     }
   })
 })
+test('model changes keep verified sections and fence the previous dispatch', async () => {
+  await trial(async (key, seen) => {
+    await execute(key, 1)
+    const previous = job(key).generation
+    call(space, 'model', { model: 'replacement' })
+    expect(job(key).state).toBe('queued')
+    await execute(key, previous)
+    expect(seen.length).toBe(1)
+    for (let i = 0; i < 30 && job(key).state === 'queued'; i++) await execute(key, job(key).generation)
+    expect(job(key).state).toBe('ready')
+    expect(seen.join('')).toBe(body)
+    const usage = JSON.parse(job(key).usage)
+    expect(usage.byModel).toEqual([
+      { model: 'fixture', sections: 1, input: 91, output: 9 },
+      {
+        model: 'replacement',
+        sections: seen.length - 1,
+        input: 91 * (seen.length - 1),
+        output: 9 * (seen.length - 1),
+      },
+    ])
+    call(space, 'model', { model: 'fixture' })
+    expect(job(key).state).toBe('ready')
+  })
+})
+test('changing a model never renews stale permissions', async () => {
+  await trial(async (key, seen) => {
+    run('UPDATE spaces SET epoch=epoch+1 WHERE id=?', space)
+    call(space, 'model', { model: 'next' })
+    expect(job(key).state).toBe('blocked')
+    await execute(key, job(key).generation)
+    expect(seen).toHaveLength(0)
+    call(space, 'model', { model: 'fixture' })
+  })
+})
 test('stop discards partial quotations and fences the next generation', async () => {
   await trial(async (key, seen) => {
     await execute(key, 1)

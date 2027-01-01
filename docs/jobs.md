@@ -192,3 +192,11 @@ In chat or Work, choose **Stop** beside your own request. The server checks the 
 For an active local call, **Stop requested** means the app has fenced the result and will discard the answer. The current Ollama request can still consume tokens. The worker waits for its final receipt before releasing the slot because closing the HTTP connection alone gives no proof that generation ended. The normal 120-second call deadline still applies. A lost receipt or timeout keeps the endpoint on hold until the host operator checks it. No subsequent section can start for the stopped request.
 
 Build the client and run `JM_STOP=1 tools/trial.sh` with local Temporal and Ollama. This separate ending uses the Editor's phone-sized browser to stop a queued question in chat and a running request from Work. It checks the other person's controls, the surviving answer, call order, measured usage, and the result after reload. Run `JM_LONG_REVIEW=1 bun tests/contention.ts` separately for the longer restart and fairness trial. Both need their own disposable stores.
+
+### Continue a shared review after a model change (J17)
+
+An editor asks for a review. The owner changes the local model during the second call. Both people should still see one request and one answer. The owner can distinguish total measured tokens under Models from the checked sections under Why. The earlier call can finish and charge usage without contributing a stale result.
+
+This applies the Paper Aero lesson of keeping context across model changes and the Pi Roam lesson of replaceable execution. SQLite retains verified ranges and source revisions. Temporal carries the job ID and generation. Before resuming, the server checks access, source versions, previous quotations and allowance again. Another member’s private request requires their own retry. A pending transfer requires fresh approval. Changing a model cannot replay an approved save.
+
+After building the app, run `JM_SWITCH=1 tools/trial.sh` with the local Temporal service, Chromium and Ollama available. The disposable host preloads a scripted first model to hold a reply until after the switch. Muse handles the remaining section. This exercises a single local endpoint with two bindings. It does not test migration to another host or paid provider.

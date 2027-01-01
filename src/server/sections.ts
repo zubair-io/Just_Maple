@@ -117,8 +117,14 @@ function checkpoint(j: any, attempt: string, plan: Plan, findings: any[], usage:
     { evidence, usage },
   ]
   const combined = rows.flatMap((r) => r.evidence).map((f, i) => ({ ...f, anchor: i + 1 }))
-  const total = (key: string) =>
-    rows.every((r) => Number.isSafeInteger(r.usage[key])) ? rows.reduce((n, r) => n + r.usage[key], 0) : null
+  const total = (key: string, group = rows) =>
+    group.every((r) => Number.isSafeInteger(r.usage[key]))
+      ? group.reduce((n, r) => n + r.usage[key], 0)
+      : null
+  const byModel = [...new Set(rows.map((r) => r.usage.model))].map((model) => {
+    const group = rows.filter((r) => r.usage.model === model)
+    return { model, sections: group.length, input: total('input', group), output: total('output', group) }
+  })
   const coverage = parts.map(({ document, revision, start, end, digest }, i) => ({
     document,
     revision,
@@ -129,7 +135,14 @@ function checkpoint(j: any, attempt: string, plan: Plan, findings: any[], usage:
   }))
   return {
     findings: combined,
-    usage: { ...usage, input: total('input'), output: total('output'), elapsed: total('elapsed'), coverage },
+    usage: {
+      ...usage,
+      input: total('input'),
+      output: total('output'),
+      elapsed: total('elapsed'),
+      coverage,
+      byModel,
+    },
   }
 }
 export function publishAttempt(
