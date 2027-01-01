@@ -122,3 +122,13 @@ In a browser, open Options → Signed-in devices. Give the spare a name you will
 To retire a lost key, sign in using the working passkey. Select Remove passkey beside the lost one and verify the current key again. The server removes the selected credential and its sessions together. A pending native exchange bound to the removed key can no longer finish. This does not delete the local copy in the device's password manager. The current session's key cannot be removed. No administrator or invitation link can recover a private account after all authenticators are lost.
 
 The browser journey switches virtual authenticators, signs in using the spare and checks the old session from an isolated context. A separate policy test checks the outstanding native code case. Physical security keys and synchronization between devices require a pilot.
+
+### Edit the same document from two accounts
+
+Open a saved document in both accounts. Reading it stays private. Change a line in one window and check the other for the editor's name. The visible tab sends a signal every 15 seconds while it has unsaved changes. It sends no draft text. Saving, reverting or leaving clears the signal. If a tab disappears, its last signal expires after 45 seconds. Access changes take precedence over that timer.
+
+Save in one window while the other still has a draft. In the other window, choose Compare. Keep my draft leaves the local text untouched. Use latest replaces it with the displayed revision. To combine edits, copy the changes you want into your draft, select the displayed revision as the base, then save separately. The server checks the base again. Unsaved document edits live in that tab and are lost if you close it.
+
+Run `JM_EDITING=1 tools/trial.sh` to check reading, the heartbeat, two simultaneous edits, comparison and a manually combined revision. The test reopens the resulting document from the other account and checks its exact text. The server tests cover expiry, delayed signals, multiple tabs and access changes.
+
+As with disconnected workers, presence only indicates recent contact. A saved revision is evidence of a change. Transient editor signals stay out of the durable activity log, agent context and Temporal history.

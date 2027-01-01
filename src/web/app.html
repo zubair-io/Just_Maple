@@ -245,7 +245,8 @@
               </section>
             }
             @if(here.role!=='viewer'){<button class="row" (click)="edit()"><tr-icon name="plus"/>New document</button>}
-            @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}}</small></span></button>}
+            <span role="status">{{receipt}}</span>
+            @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}} @if(!doc && d.editors?.length){ · {{editingLabel(d.editors)}}}</small></span></button>}
           }
           @case('work'){
             @for(a of alerts;track $index){<button class="row amber" (click)="go(a.page,a.scope)">{{a.label}} · {{label(a.scope)}}</button>}
@@ -316,13 +317,28 @@
       <tr-panel class="doc wide act" [heading]="doc.title||'New document'" [detail]="doc.head?'Revision '+doc.version:here.name">
         <button tools aria-label="Close document" (click)="closeDocument()"><tr-icon name="x"/></button>
         @if(!doc.id){<input class="field" aria-label="Title" placeholder="Title" [(ngModel)]="doc.title">}
-        @if(clash){<p class="amber">Changed elsewhere. Compare your draft below.</p><p class="plain">{{clash.body}}</p>
-          <button class="pill" (click)="doc.head=clash.head;clash=null">Use current base for my draft</button>}
+        @if(!doc.historical && liveDocument?.editors?.length){
+          <p class="sub" role="status">{{editingLabel(liveDocument.editors)}}</p>
+        }
+        @if(newer){
+          <p role="status">Revision {{liveDocument.head}} is available</p>
+          @if(!clash||clash.head<liveDocument.head){<button class="pill" (click)="compare()">Compare</button>}
+        }
+        @if(clash){
+          <p>Revision {{clash.head}} · {{clash.author}}</p>
+          <pre class="revision">{{clash.body}}</pre>
+          <div class="acts">
+            <button class="pill" (click)="clash=null">Keep my draft</button>
+            <button class="pill" [disabled]="clash.head<liveDocument?.head" (click)="acceptComparison(false)">Use latest</button>
+          </div>
+          <p class="sub">To combine changes, edit your draft below. Review it before saving.</p>
+          <button class="pill" [disabled]="clash.head<liveDocument?.head" (click)="acceptComparison(true)">Use revision {{clash.head}} as base</button>
+        }
         @if(doc.author){
           <p class="sub">{{doc.author}} @if(doc.at){ · {{date(doc.at)}}}
           @if(doc.restored){ · Restored from revision {{doc.restored}}}</p>
         }
-        <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'||here.archived||doc.historical||doc.saving" [(ngModel)]="doc.body"></textarea>
+        <textarea class="field" aria-label="Document text" [readOnly]="here.role==='viewer'||here.archived||doc.historical||doc.saving" [ngModel]="doc.body" (ngModelChange)="changeBody($event)"></textarea>
         @if(doc.compare;as latest){
           <p>Current revision {{latest.head}} · {{latest.author}}</p>
           <pre class="revision">{{latest.body}}</pre>
@@ -335,7 +351,7 @@
             @if(doc.historical){<button class="pill" (click)="edit(doc.id)">Latest</button>}
             @if(here.role!=='viewer'&&!here.archived&&!clash){
               @if(doc.historical){<button class="pill go" (click)="compare()">Restore as new revision</button>}
-              @else{<button class="pill go" [disabled]="doc.saving" (click)="save()">Save document</button>}
+              @else{<button class="pill go" [disabled]="doc.saving||newer" (click)="save()">{{doc.saving?"Saving…":"Save document"}}</button>}
             }
           </div>
         }

@@ -1,3 +1,4 @@
+import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
 import { restore } from './revisions'
 import { balance, queueDetail } from './scheduler'
@@ -43,7 +44,11 @@ export function snapshot(me: any) {
             Date.now(),
           )
         : []
-    const docs = all('SELECT id,title,head FROM documents WHERE space=?', s.id)
+    const editing = visibleEditors(actor, s.id)
+    const docs = all('SELECT id,title,head FROM documents WHERE space=?', s.id).map((d) => ({
+      ...d,
+      editors: editing.get(d.id) || [],
+    }))
     const messages = all(
       `SELECT m.*,p.name,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
       s.id,
