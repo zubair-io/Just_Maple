@@ -138,6 +138,8 @@ JM_NATIVE=1 tools/trial.sh
 
 The test browser uses a virtual passkey. A pipe stands in for OS callback delivery. Swift redeems the code, rejects replay, loads the personal Space in macOS WebKit and checks that page JavaScript cannot read the cookie. After browser revocation the WebView reloads signed out. Test the actual system sheet, cancellation, HTTPS origin and callback on each signed platform before a pilot.
 
+Run `JM_NATIVE=1 JM_NATIVE_PROVIDER=1 tools/trial.sh` to also check the model form in the same WebView. A disposable local provider stalls its catalog, rejects a key, then returns one model for a valid retry. The trial requires the timeout and rejection to become visible and the button to recover before it accepts the model list. It uses synthetic credentials and does not verify a real provider or physical iPhone Safari.
+
 ### Add or remove a passkey
 
 In a browser, open Options → Signed-in devices. Give the spare a name you will recognize, choose Add passkey and verify the passkey for the current session. Within two minutes choose Create backup passkey and use a separate authenticator. Registering two credentials alone cannot prove that the authenticators are independently held. Test the spare in a separate session before relying on it.

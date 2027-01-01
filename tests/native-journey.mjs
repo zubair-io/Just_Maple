@@ -1,11 +1,27 @@
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
 
 export async function nativeJourney(page, home) {
+  const provider =
+    process.env.JM_NATIVE_PROVIDER === '1'
+      ? createServer((req, res) => {
+          res.setHeader('Content-Type', 'application/json')
+          if (req.url === '/stall/models') res.write('{"data":')
+          else if (req.url === '/v1/models' && req.headers.authorization === 'Bearer native-valid')
+            res.end(JSON.stringify({ data: [{ id: 'native-test-model' }] }))
+          else {
+            res.statusCode = 401
+            res.end('{}')
+          }
+        })
+      : null
+  if (provider) await new Promise((resolve) => provider.listen(0, '127.0.0.1', resolve))
+  const providerURL = provider ? 'http://127.0.0.1:' + provider.address().port : ''
   const child = spawn(
     process.env.JM_PREVIEW === '1' ? '.local/native-preview' : '.local/native-trial',
-    [home],
+    [home, providerURL],
     { stdio: ['pipe', 'pipe', 'inherit'] },
   )
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -47,6 +63,8 @@ export async function nativeJourney(page, home) {
       'The web app must navigate to the exact registered callback',
     )
     child.stdin.write(returned + '\n')
+    if (process.env.JM_NATIVE_PROVIDER === '1')
+      assert.equal(await read(), 'WebKit provider timeout, rejected key and retry recovered')
     assert.equal(await read(), 'signed in')
     await page.goto('about:blank')
     await page.goto(home)
@@ -65,5 +83,9 @@ export async function nativeJourney(page, home) {
     await page.getByText('Zubair’s Space').first().waitFor()
   } finally {
     child.kill()
+    if (provider) {
+      provider.closeAllConnections()
+      await new Promise((resolve) => provider.close(resolve))
+    }
   }
 }

@@ -54,6 +54,10 @@ import UserNotifications
                     if exerciseAlerts && signedIn {
                         try await exercise(view, alerts, notices)
                     }
+                    if signedIn && ProcessInfo.processInfo.environment["JM_NATIVE_PROVIDER"] == "1" {
+                        guard CommandLine.arguments.count > 2 else { exit(21) }
+                        try await exerciseProvider(view, CommandLine.arguments[2])
+                    }
                     print(signedIn ? "signed in" : "revoked")
                     fflush(stdout)
                     return
@@ -71,6 +75,55 @@ import UserNotifications
         }
         view.reload()
         try await check(false)
+    }
+
+    @MainActor static func exerciseProvider(_ view: WKWebView, _ base: String) async throws {
+        func wait(_ expression: String) async throws {
+            for _ in 0..<100 {
+                if try await view.evaluateJavaScript(expression) as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            FileHandle.standardError.write(Data("WebView did not reach: \(expression)\n".utf8))
+            exit(22)
+        }
+        func quoted(_ text: String) throws -> String {
+            String(data: try JSONEncoder().encode(text), encoding: .utf8)!
+        }
+        try await wait("!!document.querySelector('button[aria-label=Options]')")
+        _ = try await view.evaluateJavaScript("document.querySelector('button[aria-label=Options]').click()")
+        try await wait("!!Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='Models')")
+        _ = try await view.evaluateJavaScript("Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='Models').click()")
+        try await wait("!!document.querySelector('jm-provider form')")
+
+        func submit(_ endpoint: String, _ key: String) async throws {
+            let address = try quoted(endpoint), credential = try quoted(key)
+            guard try await view.evaluateJavaScript("""
+              (() => {
+                const form = document.querySelector('jm-provider form')
+                const set = (name, value) => {
+                  const input = form.querySelector(`input[name=${name}]`)
+                  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+                  input.dispatchEvent(new Event('input', {bubbles:true}))
+                }
+                set('endpoint', \(address)); set('credential', \(credential))
+                return true
+              })()
+            """) as? Bool == true else { exit(24) }
+            try await wait("!document.querySelector('jm-provider form button').disabled")
+            _ = try await view.evaluateJavaScript("document.querySelector('jm-provider form button').click()")
+            try await wait("document.querySelector('jm-provider form button').innerText.includes('Testing')")
+        }
+
+        try await submit(base + "/stall", "native-stalled")
+        try await wait("document.body.innerText.includes('Model provider took too long to respond')")
+        try await wait("!document.querySelector('jm-provider form button').disabled")
+        try await submit(base + "/v1", "native-rejected")
+        try await wait("document.body.innerText.includes('Provider rejected the API key')")
+        try await wait("!document.querySelector('jm-provider form button').disabled")
+        try await submit(base + "/v1", "native-valid")
+        try await wait("document.body.innerText.includes('native-test-model')")
+        print("WebKit provider timeout, rejected key and retry recovered")
+        fflush(stdout)
     }
 
     @MainActor static func exercise(_ view: WKWebView, _ alerts: MacReviewAlerts,
