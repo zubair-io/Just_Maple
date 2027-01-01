@@ -61,12 +61,12 @@ test('demotion, removal and archive invalidate old heartbeats', () => {
   for (const action of ['viewer', 'remove', 'archive']) {
     const { space, data, editors } = fixture()
     presence(editor, space, data)
-    if (action === 'archive') call('archive', space)
+    if (action === 'archive') call('archive', space, { epoch: 1 })
     else call('role', space, { person: editor.id, role: action })
     expect(editors()).toEqual([])
     expect(() => presence(editor, space, { ...data, sequence: 2 })).toThrow()
     if (action === 'viewer') call('role', space, { person: editor.id, role: 'editor' })
-    if (action === 'archive') call('archive', space)
+    if (action === 'archive') call('unarchive', space, { epoch: 2 })
     expect(editors()).toEqual([])
     expect(() => presence(editor, space, { ...data, sequence: 3 })).toThrow()
   }

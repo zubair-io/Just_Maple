@@ -153,6 +153,15 @@ export function invalidate(scope: string, replacement?: { owner: string; before:
 function change(actor: string, b: any) {
   const scope = word(b.scope)
   const s = access(actor, scope)
+  // A revision can still match after a full archive/restore cycle. Older clients
+  // without a Space version must refresh before writing to a restored Space.
+  if (scope !== actor && b.epoch !== s.epoch) {
+    requireThat(
+      b.epoch === undefined && !one("SELECT 1 FROM events WHERE scope=? AND kind='archive'", scope),
+      'Space changed. Refresh and check the audience before trying again.',
+      409,
+    )
+  }
   if (b.action === 'create') {
     const key = id()
     run('INSERT INTO spaces VALUES(?,?,?,1,NULL,0)', key, word(b.name, 60), word(b.icon || 'book', 15))
@@ -282,8 +291,15 @@ function change(actor: string, b: any) {
     return {}
   }
   requireThat(s.role === 'owner', 'Owner only', 403)
-  if (b.action === 'archive') {
-    run('UPDATE spaces SET archived=1-archived WHERE id=?', scope)
+  if (b.action === 'archive' || b.action === 'unarchive') {
+    const next = b.action === 'archive' ? 1 : 0
+    requireThat(
+      Number.isSafeInteger(b.epoch) &&
+        run('UPDATE spaces SET archived=? WHERE id=? AND epoch=? AND archived<>?', next, scope, b.epoch, next)
+          .changes,
+      'Space changed. Review its current status before trying again.',
+      409,
+    )
     run('DELETE FROM invitations WHERE space=?', scope)
     invalidate(scope)
     return {}
