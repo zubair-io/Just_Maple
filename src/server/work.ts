@@ -1,3 +1,4 @@
+import { pendingDeadline } from './review-decisions'
 import { readNow } from './reads'
 import { listChanges, changeQuestion } from './changes'
 import { requestStatus } from './status'
@@ -251,11 +252,12 @@ export function decline(actor: string, b: any) {
     b.generation,
   )
   requireThat(
-    j?.target && j.findings && !j.selected && now() - j.updated < 86400000,
+    j?.target && j.findings && !j.selected,
     'Decision expired or already used',
     409,
   )
   valid(j)
+  pendingDeadline(j)
   run(
     `UPDATE jobs SET state='partial',target=NULL,targetEpoch=NULL,doc=NULL,base=NULL,updated=?,
  detail='Review kept private. No items shared.' WHERE id=?`,
@@ -271,12 +273,12 @@ export function share(actor: string, b: any) {
     j?.state === 'waiting' &&
       j.scope === b.scope &&
       j.generation === b.generation &&
-      j.target &&
-      now() - j.updated < 86400000,
+      j.target,
     'Approval expired or already used',
     409,
   )
   valid(j)
+  pendingDeadline(j)
   loadInputs(j)
   requireThat(Array.isArray(b.anchors), 'Choose findings', 400)
   const selected = JSON.parse(j.findings)

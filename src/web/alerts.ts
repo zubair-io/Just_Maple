@@ -33,10 +33,17 @@ export function alertsFor(spaces: any[], actor: string, choices: { key: string }
           'job-' + j.id,
           'Review ' + j.findings.length + ' findings',
           'chat',
-          j.updated + 86400000,
+          j.decision?.expires,
           j.created,
         )
-      if (j.state === 'blocked') add('job-' + j.id, 'Check blocked work', 'chat', undefined, j.created)
+      if (j.state === 'blocked')
+        add(
+          'job-' + j.id,
+          j.decision?.state === 'expired' ? 'Review again' : 'Check blocked work',
+          'chat',
+          undefined,
+          j.created,
+        )
     }
     if (s.role === 'owner')
       for (const i of s.invitations)

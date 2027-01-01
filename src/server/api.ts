@@ -1,3 +1,4 @@
+import { renewReview, reviewDecision } from './review-decisions'
 import './erasure'
 import { viewerLimit, viewerReads, setViewerLimit } from './viewer'
 import { recoveryFor, pendingLoss } from './succession'
@@ -82,6 +83,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
       .map(({ inputs, attempt, selected, ...j }) => ({
         ...j,
+        decision: reviewDecision(j, actor),
         ...assessments(j),
         changes: visibleChanges(j),
         queue: queueDetail(j),
@@ -185,6 +187,7 @@ function change(actor: string, b: any) {
   }
   if (b.action === 'judge') return judge(actor, b)
   if (b.action === 'ask') return ask(actor, b)
+  if (b.action === 'renew') return renewReview(actor, b)
   if (b.action === 'retry') {
     const j = one(
       "SELECT * FROM jobs WHERE id=? AND actor=? AND scope=? AND state='blocked'",
@@ -198,6 +201,8 @@ function change(actor: string, b: any) {
       409,
     )
     requireThat(j && !j.selected, 'Already disclosed. Check the destination first.', 409)
+    requireThat(b.generation === undefined || b.generation === j.generation, 'Review changed.', 409)
+    requireThat(reviewDecision(j, actor)?.state !== 'expired', 'Start a fresh review.', 409)
     const src = access(actor, j.source)
     requireThat(src.model && !src.archived, 'Connect a model first.', 409)
     if (j.scope !== actor) access(actor, scope, 'editor')
