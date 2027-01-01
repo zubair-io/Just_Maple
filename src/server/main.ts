@@ -1,3 +1,4 @@
+import { presence } from './presence'
 import { transfer } from './ownership'
 import { invalidate } from './api'
 import { revision } from './revisions'
@@ -50,8 +51,9 @@ async function handle(req: Request) {
       },
     })
   }
+  const pulse = /^\/spaces\/([a-f0-9-]{36})\/presence$/.exec(path)
   requireThat(
-    req.method === 'POST' &&
+    (pulse ? req.method === 'PUT' : req.method === 'POST') &&
       req.headers.get('Origin') === origin &&
       req.headers.get('content-type') === 'application/json',
     'Wrong origin',
@@ -67,6 +69,19 @@ async function handle(req: Request) {
     )
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)
+  if (pulse) {
+    requireThat(
+      one(
+        'SELECT 1 FROM clients WHERE session=? AND handle=?',
+        me.session,
+        word(req.headers.get('X-Maple-Device')),
+      ),
+      'Session changed',
+      409,
+    )
+    presence(me, pulse[1], b)
+    return json({})
+  }
   if (path === '/draft-key') {
     requireThat(
       one('SELECT 1 FROM clients WHERE session=? AND handle=?', me.session, word(b.device)),

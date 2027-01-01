@@ -1,3 +1,4 @@
+import { DocumentEditor } from './document-editor'
 import { api, deliverPending, enqueue } from './delivery'
 import { PersonalDraft, currentDevice, allowedRequest, purgeChanged } from './drafts'
 import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/core'
@@ -16,7 +17,7 @@ import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/
     '[class.slim]': 'width<700',
   },
 })
-class JustMaple {
+class JustMaple extends DocumentEditor {
   cd = inject(ChangeDetectorRef)
   state: any = null
   width = innerWidth
@@ -92,9 +93,6 @@ class JustMaple {
   problem = ''
   offline = false
   busy = false
-  doc: any = null
-  clash: any = null
-  private docRequest = 0
   reply: any = null
   models: string[] = []
   drafts: Record<string, string> = {}
@@ -250,7 +248,18 @@ class JustMaple {
     } else this.offline = true
     this.cd.markForCheck()
   }
+  refreshView() {
+    this.cd.markForCheck()
+  }
+  @HostListener('window:pagehide') hideEditor() {
+    this.stopPresence()
+  }
+  @HostListener('document:visibilitychange') visibility() {
+    if (document.hidden) this.stopPresence()
+    else void this.refresh()
+  }
   constructor() {
+    super()
     if (this.invite || this.native) history.replaceState(null, '', '/')
     this.refresh()
     setInterval(() => {
@@ -260,6 +269,7 @@ class JustMaple {
   @HostListener('window:offline') disconnected() {
     this.seq++
     this.offline = true
+    this.stopPresence()
   }
   @HostListener('window:online') connected() {
     void this.refresh()
@@ -292,13 +302,12 @@ class JustMaple {
       const identityChanged =
         this.me && (this.me.id !== state.person?.id || currentDevice(this.state) !== device)
       if (identityChanged) {
-        this.docRequest++
+        this.closeDocument()
         this.personalDraft?.clear()
         this.personalDraft = undefined
         for (const key of Object.keys(sessionStorage))
           if (key.startsWith(this.pendingPrefix)) sessionStorage.removeItem(key)
         this.drafts = {}
-        this.doc = null
         this.link = ''
         this.note = ''
         this.reply = null
@@ -310,7 +319,6 @@ class JustMaple {
         this.query = ''
         this.selected = {}
         this.models = []
-        this.clash = null
         this.page = 'home'
       }
       if (!this.personalDraft && !state.pending && device) {
@@ -373,6 +381,7 @@ class JustMaple {
       if (n === this.seq) this.offline = true
     } finally {
       if (n === this.seq || this.offline) this.fetching = false
+      this.syncPresence()
       this.cd.markForCheck()
     }
   }
@@ -408,10 +417,9 @@ class JustMaple {
     location.reload()
   }
   go(page: string, scope = this.here?.id) {
-    this.docRequest++
+    this.closeDocument()
     this.active = page === 'home' ? this.me.id : scope
     this.page = page
-    this.doc = null
     this.reply = null
     this.note = ''
     this.role = 'viewer'
@@ -424,7 +432,6 @@ class JustMaple {
     this.memoryState = {}
     this.name = ''
     this.problem = ''
-    this.clash = null
     if (page === 'models')
       this.attempt(async () => {
         this.models = await api('catalog')
@@ -501,52 +508,6 @@ class JustMaple {
   }
   async copy() {
     await this.attempt(() => navigator.clipboard.writeText(this.link))
-  }
-  closeDocument() {
-    this.docRequest++
-    this.doc = null
-    this.clash = null
-  }
-  edit(id?: string, version?: number) {
-    const request = ++this.docRequest
-    const scope = this.here.id
-    this.attempt(async () => {
-      const d = id ? await api('doc', { id, version }) : { title: '', body: '', head: 0 }
-      if (request === this.docRequest && scope === this.here?.id && this.page === 'docs') {
-        this.doc = { ...d, initial: d.body, historical: d.version < d.head }
-        this.clash = null
-      }
-    })
-  }
-  compare() {
-    const doc = this.doc
-    this.attempt(async () => {
-      const latest = await api('doc', { id: doc.id })
-      if (doc === this.doc) doc.compare = latest
-    })
-  }
-  async save() {
-    const doc = this.doc
-    if (doc.saving) return
-    doc.saving = true
-    const { id, title, head, body, historical, version } = doc
-    const args = historical ? { id, from: version, base: doc.compare.head } : { id, title, base: head, body }
-    await this.act(historical ? 'restore' : 'save', args, () => {
-      if (this.doc === doc) {
-        if (historical) this.edit(id)
-        else this.closeDocument()
-      }
-    })
-    doc.saving = false
-    if (this.doc === doc && this.problem.includes('Document changed')) {
-      if (historical) doc.compare = null
-      else
-        this.attempt(async () => {
-          const current = await api('doc', { id })
-          if (this.doc === doc) this.clash = current
-        })
-    }
-    this.cd.markForCheck()
   }
   conflict(c: any) {
     return this.here.docs.find((d: any) => d.id === c.doc)
