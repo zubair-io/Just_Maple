@@ -1,5 +1,6 @@
 // Acquire before importing the store, migrating data or publishing the worker endpoint.
 import './host-lease'
+import { attention, dispatch, subscribe, unsubscribe } from './notifications'
 import { dueEstimate, estimate } from './spending'
 import { events, stateFor, closeStreams } from './live'
 import { SpaceChoice } from './space-choice'
@@ -59,7 +60,7 @@ async function handle(req: Request) {
   }
   requireThat(req.headers.get('host') === new URL(origin).host, 'Unexpected host', 403)
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
-  if ((path === '/events' || why) && req.method === 'GET') {
+  if ((path === '/events' || path === '/attention' || why) && req.method === 'GET') {
     const site = req.headers.get('Sec-Fetch-Site')
     requireThat(
       (!site || site === 'same-origin') &&
@@ -69,6 +70,10 @@ async function handle(req: Request) {
     )
     const current = who(req)
     requireThat(current, 'Sign in again', 401)
+    if (path === '/attention') {
+      requireThat(current.active)
+      return json(attention(current, req.headers.get('X-Maple-Alert') ?? undefined))
+    }
     if (why) {
       requireThat(current.active)
       return json(explainTransfer(current.id, why[1], why[2]))
@@ -86,6 +91,20 @@ async function handle(req: Request) {
         'Cache-Control': 'no-store',
       },
     })
+  }
+  const alerts = /^\/devices\/([a-f0-9-]{36})\/notifications$/.exec(path)
+  if (alerts) {
+    requireThat(
+      req.headers.get('Origin') === origin && req.headers.get('Content-Type') === 'application/json',
+      'Wrong origin',
+      403,
+    )
+    const current = who(req)
+    requireThat(current?.active, 'Sign in again', 401)
+    if (req.method === 'PUT') subscribe(current, alerts[1], await req.json())
+    else if (req.method === 'DELETE') unsubscribe(current, alerts[1])
+    else requireThat(false)
+    return json({ ok: true })
   }
   const pulse = /^\/spaces\/([a-f0-9-]{36})\/presence$/.exec(path)
   requireThat(
@@ -162,7 +181,20 @@ const staging = workerFile + '.' + id()
 writeFileSync(staging, JSON.stringify({ ...worker, port }), { mode: 0o600, flag: 'wx' })
 renameSync(staging, workerFile)
 recover()
+let polling = false
+const alertsTimer = setInterval(async () => {
+  if (polling) return
+  polling = true
+  try {
+    await dispatch()
+  } catch {
+    console.error('Notification check failed')
+  } finally {
+    polling = false
+  }
+}, 5000)
 function shutdown() {
+  clearInterval(alertsTimer)
   closeStreams()
   const drained = server.stop(false)
   for (const controller of controllers.values()) controller.abort()
