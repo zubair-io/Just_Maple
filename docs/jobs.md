@@ -415,3 +415,18 @@ For an upgrade, stop new requests and stop the old worker before cutover. Keep t
 Run `npm run test:replay` offline. CI replays four synthetic histories. A warning for the deliberately incompatible pre-timer workflow is expected. The live drill uses `node tests/temporal/upgrade.mjs` with the development Temporal instance on loopback port 17233. It creates an isolated queue and uses recording activities in place of inference and billing.
 
 The drill starts a request with the single-call implementation from 05f814a, then runs the deferred implementation from 6619df3 until a retry timer is recorded. It shuts down the old worker, demonstrates rejection of the single-call rollback, checks the candidate and resumes the same run. It checks the exact activity arguments and counts, including a separate usage settlement. Generated histories stay in `.local/upgrade`. Keep historical samples in `tests/temporal/histories` when adding new workflow versions. Review every payload and worker identity before committing new synthetic samples. Never copy production histories into the repository.
+
+## Check refused actions on the host
+
+Use `JM_DENIAL=1 tools/trial.sh` after building. Two isolated browsers enroll with virtual passkeys. An Editor saves a document, tries to grant themselves ownership and becomes a Viewer. The trial sends direct mutation requests, including an attempt to set the already selected model. It then repeats a write with stale and removed access. It compares application records before and after the denials and checks redaction independently in SQLite.
+
+Only authenticated application requests that reach the access checks and return 403, 404 or 409 enter the local `denial_audit` table. A 409 can mean a stale revision or a reused command. A 404 can mean absent or hidden work. Space-choice prompts, authentication ceremonies, unauthenticated failures and internal worker calls are excluded. Use the following on the host with `JM_DATA` pointing to the active home to see counts.
+
+```sh
+sqlite3 -readonly "$JM_DATA/app.sqlite" \
+  'SELECT operation,status,count(*) FROM denial_audit GROUP BY operation,status ORDER BY operation,status'
+```
+
+The host stores a time, sequence, HTTP status, allowlisted operation and installation-specific tags for actor, supplied scope and command ID when present. The scope describes the request and may differ from the affected resource. Tags allow correlation within the home. Anyone holding the database could match known IDs using the local key, so protect it and its backups. No request bodies, arbitrary labels, session keys or error text are copied. Retries receive distinct rows with the same command tag.
+
+These diagnostics live outside the client event stream and recovery journal. They are recorded after the rejected transaction rolls back. If recording fails the request remains denied and a generic host error is emitted. Retention is capped at 10,000 entries. The host prunes entries aged 90 days at startup and hourly. Offline copies and backups have separate lifetimes.

@@ -297,8 +297,8 @@ function change(actor: string, b: any) {
     return {}
   }
   if (b.action === 'model') {
-    if (s.model === b.model) return {}
     access(actor, scope, 'owner')
+    if (s.model === b.model) return {}
     const model = word(b.model, 160)
     if (actor === scope) run('UPDATE people SET model=? WHERE id=?', model, actor)
     else run('UPDATE spaces SET model=? WHERE id=?', model, scope)
