@@ -1,9 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p .local
-export JM_DATA JM_SETUP
+export JM_DATA
 JM_DATA=$(mktemp -d "$PWD/.local/trial.XXXXXX")
-JM_SETUP=$(uuidgen)
 export PORT=${PORT:-4382}
 export JM_ORIGIN="http://localhost:$PORT"
 export JM_TEMPORAL=${JM_TEMPORAL:-127.0.0.1:17233}

@@ -1,5 +1,5 @@
 @if(problem || offline){
-  <div class="notice" role="alert"><span>{{offline?'Disconnected. Check your home server.':problem}}</span>
+  <div class="notice" role="alert"><span>{{offline?'Disconnected. Check the server connection.':problem}}</span>
     <button (click)="problem='';refresh()">{{offline?'Retry':'Dismiss'}}</button></div>
 }
 @if(!state){<div class="join">Connecting to Just Maple…</div>}
@@ -15,8 +15,7 @@
 @else if(!me && shell){
   <div class="join"><div>
     <h1>Just Maple</h1><p class="sub">{{homeOrigin}}</p>
-    @if(state.setup){<p>Open this address in your browser to set up your first passkey.</p>}
-    @else{<a class="pill go" href="/native-signin">Sign in with a passkey</a>}
+    <p>Open this address in your browser to create an account or sign in with a passkey.</p>
   </div></div>
 }
 @else if(inviteUnavailable){
@@ -29,19 +28,16 @@
 }
 @else if(!me || state.pending || invite){
   <div class="join"><div>
-    <div><h1>Just Maple</h1><p class="sub">{{state.pending?'Waiting for owner approval':invite?'You’ve been invited':state.setup?'Set up your personal Space':'Welcome back'}}</p></div>
+    <div><h1>Just Maple</h1><p class="sub">{{state.pending?'Waiting for Space owner approval':invite?'You’ve been invited':'Your Space starts here'}}</p></div>
     <div class="r">
       @if(state.pending){
         <p>Verify this account ID with the owner.</p><p class="plain">{{me.id}}</p>
         <button class="pill" (click)="logout()">Sign out</button>
       } @else {
-        <p class="sub">The host can access stored data. Local models process messages on this Mac.</p>
-        @if(state.setup||invite){
-          <label>Your name<input class="field" [(ngModel)]="name" autocomplete="name"></label>
-          @if(state.setup){<label>Host setup key<input class="field" type="password" [(ngModel)]="setup"></label>}
-          <button class="pill go" [disabled]="busy||!name" (click)="login(true)">Create passkey</button>
-        }
-        @if(!state.setup){<div class="acts"><button class="pill go" [disabled]="busy" (click)="login(false)">{{invite?'Use existing passkey and request access':'Sign in with a passkey'}}</button></div>}
+        <p class="sub">The host can access stored data. A model provider receives the context needed to answer when you connect one.</p>
+        <label>Your name<input class="field" [(ngModel)]="name" autocomplete="name"></label>
+        <button class="pill go" [disabled]="busy||!name" (click)="login(true)">Create account with passkey</button>
+        <div class="acts"><button class="pill" [disabled]="busy" (click)="login(false)">{{invite?'Use existing passkey and request access':'Sign in with a passkey'}}</button></div>
       }
     </div>
   </div></div>
@@ -184,6 +180,7 @@
         </div></div>
       }@else{
       <div class="in"><div class="space-map">
+        @for(pending of state.pendingInvites||[];track pending.name){<p class="sub" role="status">Waiting for Space owner approval to join {{pending.name}}</p>}
         @let count=alerts.length;
         <tr-network label="Spaces" [stops]="stops" (choose)="open($event)">
           <button id="summary" [class.amber]="count" (click)="visit('summary','work',me.id,alerts[0]?'work-'+alerts[0].id:'work-list')">
@@ -380,7 +377,7 @@
             <p>{{here.provider}} · {{here.model||'No model connected'}}</p>
             <p class="sub">Authorized messages and documents go to this connection. The Space Owner controls its allowance.</p>
             @if(here.role==='owner'&&!here.archived){
-              <jm-provider [scope]="here.id" [endpoint]="here.connection?.endpoint||''" [configured]="!!here.connection?.configured" (changed)="models=$event;refresh(true)" />
+              <jm-provider [scope]="here.id" [endpoint]="here.connection?.endpoint||''" [configured]="!!here.connection?.configured" [localAvailable]="!!here.connection?.localAvailable" (changed)="models=$event;refresh(true)" />
               @if(here.budget;as budget){
                 <section class="allowance">
                   <h3>Today · {{personal?'Personal':here.name}}</h3>

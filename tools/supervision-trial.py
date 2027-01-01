@@ -2,7 +2,6 @@
 
 import os
 import re
-import secrets
 import signal
 import socket
 import sqlite3
@@ -50,7 +49,6 @@ def run(home):
         JM_DATA=str(home),
         PORT=api,
         JM_TEMPORAL_PORT=temporal,
-        JM_SETUP=secrets.token_hex(24),
         JM_ORIGIN="http://localhost:" + api,
     )
     log = home / "supervisor.log"

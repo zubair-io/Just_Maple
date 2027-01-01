@@ -120,7 +120,6 @@ class JustMaple extends DocumentEditor {
   }
   name = ''
   inviteUnavailable = false
-  setup = ''
   query = ''
   link = ''
   role = 'viewer'
@@ -432,7 +431,6 @@ class JustMaple extends DocumentEditor {
         const r = await api('auth/begin', {
           kind: 'register',
           name: this.name,
-          setup: this.setup,
           invite: this.invite,
         })
         const response = await startRegistration({ optionsJSON: r.options })
@@ -443,7 +441,6 @@ class JustMaple extends DocumentEditor {
       await api('auth/finish', { key: r.key, response, invite: this.invite })
       this.invite = ''
       this.name = ''
-      this.setup = ''
       await this.refresh()
     })
     this.busy = false

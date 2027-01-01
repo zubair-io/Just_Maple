@@ -4,7 +4,7 @@ This is a loopback engineering preview. Only use disposable data. The real two-p
 
 ## What to try
 
-1. Start a disposable home. Create an owner passkey, then verify it. Make two Spaces and bind the local model to the source in Models.
+1. Start a disposable home. Create a passkey account, then verify it. Your private Space appears. Make two shared Spaces and bind the local model to the source in Models.
 2. In Maple, save requirements as a Markdown document. In Notebooks, create a document titled “Acceptance checklist”. Share an Editor link from People. Use a separate browser profile on the same host to claim it. Compare the displayed account ID out of band before confirming the claimant.
 3. From the private home, ask “How many documents are in Maple? Review the Maple requirements and put the missing tests in Notebooks.” Ask “Where are we?” before the review finishes.
 4. Have the Editor change the checklist. Select only some findings and inspect the audience before sharing. Resolve the conflict in Notebooks. Confirm that the two edits coexist and only the selected text crossed the boundary.
@@ -12,11 +12,11 @@ This is a loopback engineering preview. Only use disposable data. The real two-p
 
 ## Interrupted enrollment
 
-The host key starts a five-minute window in one browser. If the passkey prompt closes, retry there with the key. A fresh attempt replaces the earlier one. Other browsers must wait for expiry. An API restart drops incomplete attempts. The host key itself remains valid while the home is empty, so keep it local. A passkey saved by the OS before cancellation may need to be removed from the password manager.
+Each registration challenge lasts five minutes and is bound to the browser that started it. If the passkey prompt closes, begin again. Other people can register independently. An API restart drops incomplete attempts. A passkey saved by the OS before cancellation may need to be removed from the password manager.
 
-The server commits the new account, credential and browser session together after a successful assertion. An invited person still needs Owner confirmation. If two people claim one link, the first successful assertion reserves it. The other receives an error and no account. Ask the Owner to revoke an unexpected claim and issue a fresh link.
+The server commits the new account, credential and browser session together after a successful assertion. An invited person can use their private Space immediately but still needs the shared Space owner's confirmation to join it. If two people claim one link, the first successful assertion reserves it. The other receives an error and no shared Space access. Ask the owner to revoke an unexpected claim and issue a fresh link.
 
-Run `JM_ENROLL=1 JM_WORDS=1 tools/trial.sh` for the disposable three-browser test. It checks SQLite between prompts, tries a second setup, tests cross-browser submission and replay, then holds one invite assertion until the other person claims the link. The isolated Bun test advances time to cover cancellation and expiry.
+Run `JM_ENROLL=1 JM_WORDS=1 tools/trial.sh` for the disposable browser test. It checks SQLite between prompts, starts two independent signups, tests cross-browser submission and replay, then holds one invite assertion until the other person claims the link. The isolated Bun test advances time to cover expiry.
 
 ## Repeatable trial
 
@@ -178,7 +178,7 @@ One Bun API owns a data folder on a local disk. Leave host.lock.sqlite in place.
 
 ### Recover local services
 
-On macOS or Linux, run `tools/dev.sh` from the repository root. A local Python supervisor starts development Temporal, Bun and the Node worker. Only the API receives the setup key. Wait for the launcher to report all three ready. Closing the browser does not shut down the host. Quit the launcher with Ctrl-C. Startup and crash details are in the data folder's temporal.log, api.log and worker.log. Keep those files private.
+On macOS or Linux, run `tools/dev.sh` from the repository root. A local Python supervisor starts development Temporal, Bun and the Node worker. Wait for the launcher to report all three ready. Closing the browser does not shut down the host. Quit the launcher with Ctrl-C. Startup and crash details are in the data folder's temporal.log, api.log and worker.log. Keep those files private.
 
 Each service has its own budget of three restarts in a minute. Exhausting it stops the local preview and names the failing service. The launcher never decides whether to retry a model request. An interrupted API can leave an uncertain provider call on hold for manual reconciliation. A worker replacement can reconnect to Temporal while the original API continues inference. Clean shutdown stops incoming HTTP requests, aborts active model streams and gives each child up to seven seconds to exit. A pipe per service lets its guard detect a killed launcher. This is development tooling for a single computer. It does not provide failover, detection of every live but hung service, or a production process manager.
 

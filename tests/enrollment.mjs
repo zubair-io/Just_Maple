@@ -28,9 +28,8 @@ export async function enrollment(page, other, url) {
       const competing = await post(other, 'begin', {
         kind: 'register',
         name: 'Another person',
-        setup: process.env.JM_SETUP,
       })
-      assert.equal(competing.status(), 409)
+      assert.equal(competing.status(), 200)
       assert.equal((await post(other, 'finish', data)).status(), 403)
       assert.deepEqual(counts(), [0, 0, 0])
       await route.continue()
@@ -48,7 +47,7 @@ export async function enrollment(page, other, url) {
     assert.deepEqual(counts(), [1, 1, 1])
     assert.equal(database.prepare('SELECT count(*) n FROM draft_keys').get().n, 1)
     database.close()
-    console.log('Browser received the verified session. Competing browser denied and assertion single-use.')
+    console.log('Browser received the verified session. Independent signup remained separate and assertion single-use.')
   }
 }
 
@@ -66,7 +65,7 @@ export async function compete({ person, link, field, click, see }) {
     held.resolve(route)
   })
   await field(rival, 'Your name', 'Other claimant')
-  await click(rival, 'Create passkey')
+  await click(rival, 'Create account with passkey')
   const paused = await Promise.race([held.promise, rival.waitForTimeout(8000).then(() => null)])
   assert.ok(paused, 'The other claimant should reach assertion')
   assert.equal(count(), before)
@@ -75,12 +74,12 @@ export async function compete({ person, link, field, click, see }) {
     assert.equal(rejected.status(), 410)
     await paused.fulfill({ response: rejected })
     await see(rival, 'Invitation no longer available')
-    assert.equal(await rival.getByRole('button', { name: 'Create passkey' }).count(), 0)
+    assert.equal(await rival.getByRole('button', { name: 'Create account with passkey' }).count(), 0)
     await rival.screenshot({ path: '.local/evidence/claimed-link.png' })
     await rival.emulateMedia({ colorScheme: 'light' })
     await rival.screenshot({ path: '.local/evidence/claimed-light.png' })
     await rival.getByRole('link', { name: 'Return to Just Maple' }).click()
-    await see(rival, 'Welcome back')
+    await see(rival, 'Your Space starts here')
     assert.equal(count(), before + 1)
     assert.equal(database.prepare('SELECT count(*) AS n FROM people WHERE name=?').get('Other claimant').n, 0)
     database.close()

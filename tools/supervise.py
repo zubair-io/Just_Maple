@@ -89,17 +89,14 @@ class Supervisor:
         if mode not in ("0", "1"):
             raise RuntimeError("JM_TEMPORAL_EXTERNAL must be 0 or 1")
         self.external = mode == "1"
-        supplied_setup = self.env.pop("JM_SETUP", None)
+        self.env.pop("JM_SETUP", None)
         if self.external:
-            required = ("JM_TEMPORAL", "JM_ORIGIN", "JM_SETUP", "PORT", "JM_RECOVERY_JOURNAL")
-            if not supplied_setup or any(
-                not self.env.get(name) for name in required if name != "JM_SETUP"
-            ):
-                raise RuntimeError("External Temporal needs JM_TEMPORAL, JM_ORIGIN, JM_SETUP, PORT and JM_RECOVERY_JOURNAL")
+            required = ("JM_TEMPORAL", "JM_ORIGIN", "PORT", "JM_RECOVERY_JOURNAL")
+            if any(not self.env.get(name) for name in required):
+                raise RuntimeError("External Temporal needs JM_TEMPORAL, JM_ORIGIN, PORT and JM_RECOVERY_JOURNAL")
             journal = Path(self.env["JM_RECOVERY_JOURNAL"])
             if not journal.is_absolute() or journal.resolve().is_relative_to(home.resolve()):
                 raise RuntimeError("Keep the recovery journal at an absolute path outside JM_DATA")
-        self.setup = supplied_setup or secrets.token_hex(24)
         if not self.external:
             port = int(self.env.get("JM_TEMPORAL_PORT", "17233"))
             self.env["JM_TEMPORAL"] = f"127.0.0.1:{port}"
@@ -162,8 +159,6 @@ class Supervisor:
         while not self.stopping:
             start = secrets.token_hex(16)
             env = dict(self.env, JM_START_ID=start)
-            if name == "api":
-                env["JM_SETUP"] = self.setup
             service = Guard(self.home, name, self.commands[name], env)
             self.services[name] = service
             deadline = time.monotonic() + 25
@@ -200,12 +195,7 @@ class Supervisor:
                 for name in self.commands:
                     self.launch(name)
                 if not self.stopping:
-                    message = "Open " + self.env["JM_ORIGIN"]
-                    if self.external:
-                        message += ". Use the configured first-enrollment setup key."
-                    else:
-                        message += ". First enrollment only, host setup key " + self.setup
-                    print(message, flush=True)
+                    print("Open " + self.env["JM_ORIGIN"], flush=True)
                 while not self.stopping:
                     for name, service in self.services.items():
                         if not service.alive():

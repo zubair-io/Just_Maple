@@ -17,7 +17,6 @@ class Supervision(unittest.TestCase):
             "JM_TEMPORAL_EXTERNAL": "1",
             "JM_TEMPORAL": "127.0.0.1:7233",
             "JM_ORIGIN": "http://localhost:4399",
-            "JM_SETUP": "test-setup-key",
             "PORT": "4399",
             "JM_RECOVERY_JOURNAL": str(Path(home).parent / "outside-authority.sqlite"),
         }
@@ -105,11 +104,10 @@ time.sleep(15)
             self.assertTrue(supervisor.external)
             self.assertEqual(supervisor.env["JM_TEMPORAL"], "127.0.0.1:7233")
             self.assertEqual(list(supervisor.commands), ["api", "worker"])
-            self.assertEqual(supervisor.setup, "test-setup-key")
 
-    def test_external_temporal_requires_an_explicit_address_and_setup_key(self):
+    def test_external_temporal_requires_an_explicit_address(self):
         with tempfile.TemporaryDirectory() as home:
-            for missing in ("JM_TEMPORAL", "JM_SETUP", "JM_ORIGIN", "PORT", "JM_RECOVERY_JOURNAL"):
+            for missing in ("JM_TEMPORAL", "JM_ORIGIN", "PORT", "JM_RECOVERY_JOURNAL"):
                 config = self.external_env(home)
                 config[missing] = ""
                 with patch.dict(os.environ, config):

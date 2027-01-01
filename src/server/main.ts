@@ -121,7 +121,7 @@ async function handle(req: Request, audit: AuditContext) {
   const b: any = await req.json()
   const me = who(req)
   if (path === '/state')
-    return json(me ? stateFor(me, b?.cursor) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
+    return json(me ? stateFor(me, b?.cursor) : {})
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me, req)
   requireThat(me?.active, 'Sign in again', 401)
   audit.actor = me.id
