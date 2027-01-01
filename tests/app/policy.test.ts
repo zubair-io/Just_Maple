@@ -485,3 +485,18 @@ test('a model-free change list preserves Unicode, caps text and leaves unrelated
     'no longer available',
   )
 })
+
+test('a Space model switch cannot redirect a private reader or revive a disclosure', () => {
+  const space = call(a, a, 'create', { name: 'Spruce' }).id
+  call(a, space, 'model', { model: 'old' })
+  call(a, space, 'save', { base: 0, title: 'Brief', body: 'One sentence.' })
+  run("INSERT INTO members VALUES(?,?,'viewer')", space, b)
+  const privateJob = call(b, b, 'ask', { text: 'Review Spruce' }).job
+  const disclosure = call(a, a, 'ask', { text: 'Review Spruce and put the missing tests in Notebooks' }).job
+  expect(one('SELECT target FROM jobs WHERE id=?', disclosure).target).toBe(dest)
+  run("UPDATE jobs SET state='waiting' WHERE id=?", disclosure)
+  call(a, space, 'model', { model: 'new' })
+  for (const key of [privateJob, disclosure]) {
+    expect(one('SELECT state,model FROM jobs WHERE id=?', key)).toEqual({ state: 'blocked', model: 'old' })
+  }
+})

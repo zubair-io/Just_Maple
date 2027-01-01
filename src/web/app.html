@@ -188,6 +188,7 @@
                 <section class="allowance">
                   <h3>Today · {{personal?'Personal':here.name}}</h3>
                   <p>{{budget.actual}} tokens measured · {{budget.reserved}} reserved · {{budget.estimated}} estimated</p>
+                  @for(entry of budget.models;track entry.model){<p class="sub">{{entry.model}} · {{entry.tokens}} measured tokens</p>}
                   <p class="sub">{{budget.limit===null?'No daily limit':'Daily limit of '+budget.limit+' tokens'}} · Resets at 00:00 UTC</p>
                   <form class="recall" (ngSubmit)="act('allowance',{limit:allowance},clearAllowance)">
                     <label>Daily token limit<input class="field" type="number" min="0" step="1" name="limit" [(ngModel)]="allowance"></label>
@@ -325,7 +326,13 @@
                     @if(j.usage && !j.changes){
                       @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
                       <details><summary>Why?</summary>
-                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}<p>{{j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
+                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}
+                        @if(j.usage.byModel?.length>1){
+                          @for(entry of j.usage.byModel;track entry.model){
+                            <p>{{entry.model}} · {{entry.sections}} checked {{entry.sections===1?'section':'sections'}} · {{entry.input??'Unknown'}} in · {{entry.output??'Unknown'}} out</p>
+                          }
+                        }
+                        <p>{{j.usage.byModel?.length>1?'Checked total':j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
                         @if(j.receipt){<p>Saved revision {{j.receipt.version}} checked against the approved items.</p>}
                       </details>
                       @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}

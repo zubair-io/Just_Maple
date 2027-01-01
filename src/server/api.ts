@@ -4,7 +4,7 @@ import { assessments, judge } from './judgments'
 import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
 import { restore } from './revisions'
-import { balance, queueDetail } from './scheduler'
+import { balance, queueDetail, measuredModels } from './scheduler'
 import { suppress } from './memory'
 import {
   access,
@@ -90,7 +90,7 @@ export function snapshot(me: any) {
     return {
       ...s,
       transfer: offerFor(s.id, actor),
-      budget: s.role === 'owner' ? balance(s.id) : null,
+      budget: s.role === 'owner' ? { ...balance(s.id), models: measuredModels(s.id) } : null,
       members,
       invitations,
       docs,
@@ -102,13 +102,38 @@ export function snapshot(me: any) {
   })
   return { person, sections }
 }
-export function invalidate(scope: string) {
+export function invalidate(scope: string, replacement?: { owner: string; before: any; model: string }) {
   run('UPDATE spaces SET epoch=epoch+1 WHERE id=?', scope)
   for (const j of all(
-    "SELECT id FROM jobs WHERE (source=? OR target=?) AND state IN ('running','queued','waiting','conflict')",
+    "SELECT * FROM jobs WHERE (source=? OR target=?) AND state IN ('running','queued','waiting','conflict')",
     scope,
     scope,
   )) {
+    // Only a same-host read can continue. Never redirect someone else's
+    // private question, refresh an approval, or replay a write.
+    if (
+      replacement &&
+      j.source === scope &&
+      j.target !== scope &&
+      (j.scope === scope || j.actor === replacement.owner) &&
+      j.epoch === replacement.before.epoch &&
+      j.model === replacement.before.model &&
+      ['queued', 'running'].includes(j.state) &&
+      ['answer', 'review'].includes(j.kind) &&
+      !j.receipt &&
+      !j.selected &&
+      !one('SELECT 1 FROM suppressed WHERE job=?', j.id)
+    ) {
+      run(
+        "UPDATE jobs SET state='queued',generation=generation+1,attempt=NULL,model=?,epoch=?,updated=?,detail='Local model changed. Continuing from the last checked step.' WHERE id=?",
+        replacement.model,
+        j.epoch + (scope === replacement.owner ? 0 : 1),
+        Date.now(),
+        j.id,
+      )
+      // Let the old reservation settle. Its generation can no longer publish.
+      continue
+    }
     run(
       "UPDATE jobs SET state='blocked',generation=generation+1,detail='Permissions or model changed. Review again.' WHERE id=?",
       j.id,
@@ -217,7 +242,7 @@ function change(actor: string, b: any) {
     const model = word(b.model, 160)
     if (actor === scope) run('UPDATE people SET model=? WHERE id=?', model, actor)
     else run('UPDATE spaces SET model=? WHERE id=?', model, scope)
-    invalidate(scope)
+    invalidate(scope, { owner: actor, before: s, model })
     return {}
   }
   requireThat(scope !== actor)

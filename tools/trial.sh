@@ -12,7 +12,9 @@ cleanup() {
   if [[ -n ${worker:-} ]]; then kill "$worker" 2>/dev/null || true; fi
   kill "$server" 2>/dev/null || true
 }
-bun src/server/main.ts >"$JM_DATA/api.log" 2>&1 &
+runtime=(bun)
+if [[ ${JM_SWITCH:-} == 1 ]]; then runtime+=(--preload ./tests/switch-provider.ts); fi
+"${runtime[@]}" src/server/main.ts >"$JM_DATA/api.log" 2>&1 &
 server=$!
 trap cleanup EXIT
 for _ in {1..60}; do
