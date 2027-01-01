@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,scope TEXT,actor TEXT,te
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,actor TEXT,scope TEXT,source TEXT,target TEXT,kind TEXT,prompt TEXT,state TEXT,
   generation INTEGER,created INTEGER,updated INTEGER,detail TEXT,model TEXT,epoch INTEGER,targetEpoch INTEGER,
   findings TEXT,usage TEXT,base INTEGER,doc TEXT,selected TEXT,receipt TEXT,attempt TEXT,inputs TEXT);
+CREATE TABLE IF NOT EXISTS fenced_commands(actor TEXT,id TEXT,PRIMARY KEY(actor,id));
 CREATE TABLE IF NOT EXISTS commands(actor TEXT,id TEXT,hash TEXT,result TEXT,PRIMARY KEY(actor,id));
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,scope TEXT,actor TEXT,source TEXT,body TEXT,version INTEGER);
 CREATE TABLE IF NOT EXISTS aliases(space TEXT,name TEXT,PRIMARY KEY(space,name));

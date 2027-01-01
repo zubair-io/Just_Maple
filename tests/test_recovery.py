@@ -1,0 +1,86 @@
+import hashlib
+import sqlite3
+import unittest
+
+from tools.recovery import replay, verify
+
+
+class Recovery(unittest.TestCase):
+    def setUp(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.db = db
+        db.executescript("""
+            CREATE TABLE recovery_identity(installation,origin,format);
+            INSERT INTO recovery_identity VALUES('home','http://localhost',1);
+            CREATE TABLE recovery_events(seq,kind,payload,tip);
+            CREATE TABLE members(space,person,role);
+            INSERT INTO members VALUES('s','a','editor');
+            CREATE TABLE credentials(id,person,counter);
+            INSERT INTO credentials VALUES('k','a',3);
+            CREATE TABLE checklist_checks(job,result);
+            CREATE TABLE fenced_commands(actor,id,PRIMARY KEY(actor,id));
+        """)
+        self.start = {
+            "installation": "home",
+            "origin": "http://localhost",
+            "schema": "v1",
+            "format": 1,
+            "seq": 0,
+            "tip": "home",
+        }
+        self.head = self.start.copy()
+        for kind, payload in [
+            ("members.delete", '{"person":"a","space":"s"}'),
+            ("credentials.delete", '{"id":"k"}'),
+        ]:
+            n = self.head["seq"] + 1
+            digest = hashlib.sha256(
+                f"{self.head['tip']}:{n}:{kind}:{payload}".encode()
+            ).hexdigest()
+            db.execute(
+                "INSERT INTO recovery_events VALUES(?,?,?,?)",
+                (n, kind, payload, digest),
+            )
+            self.head.update(seq=n, tip=digest)
+
+    def test_every_record_must_match_the_retained_checkpoint(self):
+        verify(self.db, self.start, self.head)
+        for query in [
+            "DELETE FROM recovery_events WHERE seq=1",
+            "DELETE FROM recovery_events WHERE seq=2",
+            "UPDATE recovery_events SET payload='{}' WHERE seq=1",
+        ]:
+            self.db.execute("SAVEPOINT original")
+            self.db.execute(query)
+            with self.assertRaises(ValueError):
+                verify(self.db, self.start, self.head)
+            self.db.execute("ROLLBACK TO original")
+            self.db.execute("RELEASE original")
+        for key in ["installation", "origin", "schema", "tip", "format"]:
+            with self.assertRaises(ValueError):
+                verify(self.db, {**self.start, key: "wrong"}, self.head)
+
+    def test_no_regrant_or_key_resurrection(self):
+        verify(
+            self.db, self.start, self.head, lambda kind, row: replay(self.db, kind, row)
+        )
+        replay(
+            self.db, "members.insert", {"space": "s", "person": "a", "role": "editor"}
+        )
+        replay(self.db, "credentials.insert", {"id": "k", "person": "a", "counter": 7})
+        for table in ["members", "credentials"]:
+            self.assertEqual(
+                self.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0
+            )
+
+    def test_later_verified_effect_requires_matching_receipt(self):
+        with self.assertRaisesRegex(ValueError, "operator reconciliation"):
+            replay(self.db, "jobs.update", {"id": "j", "receipt": "receipt"})
+
+    def test_commands_missing_from_snapshot_remain_fenced(self):
+        for _ in range(2):
+            replay(self.db, "commands.insert", {"actor": "a", "id": "seen"})
+        self.assertEqual(
+            self.db.execute("SELECT * FROM fenced_commands").fetchall(), [("a", "seen")]
+        )
