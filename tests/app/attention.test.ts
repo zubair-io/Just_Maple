@@ -51,3 +51,17 @@ test('only distinct decisions I can act on, soonest deadline then oldest blocker
   expect(alertsFor([s, s], 'me', [], 20).map((a) => a.id)).toEqual(['invite-now', 'job-old', 'job-new'])
   expect(alertsFor([{ ...s, role: 'viewer' }], 'me', [], 20)).toEqual([])
 })
+
+test('the designated successor sees owner loss during the waiting window', () => {
+  const space = {
+    id: 'shared', role: 'editor', archived: 1, jobs: [], invitations: [], conflicts: [],
+    recovery: { id: 'case', editor: 'alex', canClaim: false, expires: 500 },
+  }
+  expect(alertsFor([space], 'alex', [], 100)).toEqual([{
+    id: 'recover-case', scope: 'shared', label: 'Owner access lost', page: 'people', expires: 500,
+    created: undefined,
+  }])
+  expect(alertsFor([space], 'another', [], 100)).toEqual([])
+  expect(alertsFor([{ ...space, role: 'viewer' }], 'another', [], 100)).toEqual([])
+  expect(alertsFor([space], 'alex', [], 501)).toEqual([])
+})
