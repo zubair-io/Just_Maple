@@ -11,6 +11,8 @@ const rpID = new URL(origin).hostname
 const pending = new Map<
   string,
   {
+    browser?: string
+    staged?: { id: string; publicKey: Uint8Array; counter: number }
     challenge: string
     expires: number
     kind: string
@@ -23,6 +25,11 @@ const pending = new Map<
     session?: string
   }
 >()
+let setup: { browser: string; expires: number } | undefined
+function enrollmentBrowser(request?: Request) {
+  const token = request?.headers.get('Cookie')?.match(/(?:^|; *)jm-enrollment=([^;]+)/)?.[1]
+  return token ? hash(token) : undefined
+}
 const initial = () => !one('SELECT 1 FROM people WHERE active=1')
 const invitation = (token: string) =>
   one('SELECT * FROM invitations WHERE digest=? AND expires>? AND claimant IS NULL', hash(token), Date.now())
@@ -47,7 +54,13 @@ for (const s of all('SELECT id FROM sessions WHERE id NOT IN (SELECT session FRO
   run("INSERT INTO clients VALUES(?,?,'Browser',NULL)", s.id, id())
 function createSession(person: string, credential: string, label: string) {
   const token = secret()
-  run('INSERT INTO sessions VALUES(?,?,?,?)', hash(token), person, credential, Date.now() + sessionSeconds * 1000)
+  run(
+    'INSERT INTO sessions VALUES(?,?,?,?)',
+    hash(token),
+    person,
+    credential,
+    Date.now() + sessionSeconds * 1000,
+  )
   run('INSERT INTO clients VALUES(?,?,?,?)', hash(token), id(), label, Date.now())
   return Response.json({}, { headers: { 'Set-Cookie': cookie(token), 'Cache-Control': 'no-store' } })
 }
@@ -68,7 +81,7 @@ export function devices(me: any) {
     Date.now(),
   )
 }
-export async function auth(path: string, b: any, me: any) {
+export async function auth(path: string, b: any, me: any, request?: Request) {
   if (path === 'nonce') return Response.json(exchange(path, b), { headers: { 'Cache-Control': 'no-store' } })
   if (path === 'redeem')
     return db
@@ -95,9 +108,10 @@ export async function auth(path: string, b: any, me: any) {
       user = id(),
       name = register || b.kind === 'addKey' ? word(b.name, 60) : ''
     const invite = b.invite ? invitation(word(b.invite)) : null
+    if (b.invite) requireThat(invite, 'Invitation no longer available', 410)
     if (register)
       requireThat(
-        invite || (initial() && process.env.JM_SETUP && b.setup === process.env.JM_SETUP),
+        invite || (!b.invite && initial() && process.env.JM_SETUP && b.setup === process.env.JM_SETUP),
         'Invalid setup or invitation',
         403,
       )
@@ -117,9 +131,21 @@ export async function auth(path: string, b: any, me: any) {
         })
     for (const [key, item] of pending) if (item.expires < Date.now()) pending.delete(key)
     requireThat(pending.size < 128, 'Try again later', 429)
+    const token = register ? secret() : undefined
+    const browser = token ? hash(token) : undefined
+    const expires = Date.now() + 300000
+    if (browser && !invite) {
+      requireThat(
+        initial() && (!setup || setup.expires <= Date.now() || setup.browser === enrollmentBrowser(request)),
+        'Setup in progress. Retry in five minutes.',
+        409,
+      )
+      setup = { browser, expires }
+    }
     pending.set(key, {
+      browser,
       challenge: options.challenge,
-      expires: Date.now() + 300000,
+      expires,
       name,
       user,
       kind: b.kind,
@@ -129,12 +155,26 @@ export async function auth(path: string, b: any, me: any) {
       session: me?.session,
       invite: invite?.id || '',
     })
-    return Response.json({ key, options })
+    return Response.json(
+      { key, options },
+      token
+        ? {
+            headers: {
+              'Set-Cookie': cookie(token, 300).replace(/^jm=/, 'jm-enrollment='),
+              'Cache-Control': 'no-store',
+            },
+          }
+        : undefined,
+    )
   }
   requireThat(path === 'finish')
   const item = pending.get(b.key)
-  pending.delete(b.key)
   requireThat(item && item.expires > Date.now(), 'Sign-in expired', 401)
+  if (item.browser) {
+    requireThat(enrollmentBrowser(request) === item.browser, 'Continue in the original browser', 403)
+    if (!item.invite) requireThat(setup?.browser === item.browser && initial(), 'Setup replaced', 409)
+  }
+  pending.delete(b.key)
   const config = {
     expectedChallenge: item.challenge,
     expectedOrigin: origin,
@@ -145,26 +185,28 @@ export async function auth(path: string, b: any, me: any) {
     const result = await verifyRegistrationResponse({ ...config, response: b.response })
     requireThat(result.verified && result.registrationInfo, 'Invalid registration', 401)
     const c = result.registrationInfo.credential
-    db.transaction(() => {
-      if (item.kind === 'attach') {
+    if (item.kind === 'attach') {
+      db.transaction(() => {
         activeKey(me, item.session!)
         requireThat(me.id === item.user)
         run('INSERT INTO credentials VALUES(?,?,?,?)', c.id, item.user, c.publicKey, c.counter)
         run('UPDATE key_labels SET label=? WHERE credential=?', item.name, c.id)
-        return
-      }
-      requireThat(
-        item.invite ? invitation(b.invite)?.id === item.invite : initial(),
-        'Setup no longer available',
-        409,
-      )
-      run('INSERT INTO people VALUES(?,?,0,NULL)', item.user, item.name)
-      run('INSERT INTO credentials VALUES(?,?,?,?)', c.id, item.user, c.publicKey, c.counter)
-    })()
-    return Response.json({ verify: true })
+      }).immediate()
+      return Response.json({ verify: true })
+    }
+    const options = await generateAuthenticationOptions({
+      rpID,
+      userVerification: 'required',
+      allowCredentials: [{ id: c.id }],
+    })
+    const key = id()
+    pending.set(key, { ...item, kind: 'enroll', challenge: options.challenge, staged: c })
+    return Response.json({ key, options }, { headers: { 'Cache-Control': 'no-store' } })
   }
-  const c = one('SELECT * FROM credentials WHERE id=?', b.response.id)
-  requireThat(c, 'Unknown passkey', 401)
+  const c = item.staged
+    ? { ...item.staged, key: item.staged.publicKey, person: item.user }
+    : one('SELECT * FROM credentials WHERE id=?', b.response.id)
+  requireThat(c && c.id === b.response.id, 'Unknown passkey', 401)
   const result = await verifyAuthenticationResponse({
     ...config,
     response: b.response,
@@ -214,6 +256,18 @@ export async function auth(path: string, b: any, me: any) {
   }
   return db
     .transaction(() => {
+      if (item.staged) {
+        requireThat(
+          item.expires > Date.now() &&
+            (item.invite
+              ? invitation(word(b.invite))?.id === item.invite
+              : !b.invite && initial() && setup?.browser === item.browser),
+          item.invite ? 'Invitation no longer available' : 'Setup no longer available',
+          item.invite ? 410 : 409,
+        )
+        run('INSERT INTO people VALUES(?,?,?,NULL)', item.user, item.name, item.invite ? 0 : 1)
+        run('INSERT INTO credentials VALUES(?,?,?,?)', c.id, item.user, c.key, c.counter)
+      } else requireThat(!initial(), 'Complete first setup', 403)
       requireThat(
         run(
           'UPDATE credentials SET counter=? WHERE id=? AND counter=?',
@@ -243,14 +297,11 @@ export async function auth(path: string, b: any, me: any) {
         )
         return Response.json({})
       }
-      if (initial()) {
-        requireThat(!b.invite)
-        run('UPDATE people SET active=1 WHERE id=?', c.person)
-      }
       if (b.invite) {
         const inv = invitation(word(b.invite))
+        requireThat(inv, 'Invitation no longer available', 410)
         requireThat(
-          inv && !one('SELECT 1 FROM members WHERE space=? AND person=?', inv.space, c.person),
+          !one('SELECT 1 FROM members WHERE space=? AND person=?', inv.space, c.person),
           'Invite unavailable',
           409,
         )

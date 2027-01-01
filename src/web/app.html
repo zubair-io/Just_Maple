@@ -19,6 +19,14 @@
     @else{<a class="pill go" href="/native-signin">Sign in with a passkey</a>}
   </div></div>
 }
+@else if(inviteUnavailable){
+  <div class="join"><div role="alert">
+    <h1>Just Maple</h1>
+    <p>Invitation no longer available</p>
+    <p class="sub">Ask the Space owner for a new link. This one may have expired, been claimed, or been revoked.</p>
+    <a class="pill go" href="/">Return to Just Maple</a>
+  </div></div>
+}
 @else if(!me || state.pending || invite){
   <div class="join"><div>
     <div><h1>Just Maple</h1><p class="sub">{{state.pending?'Waiting for owner approval':invite?'You’ve been invited':state.setup?'Set up your personal Space':'Welcome back'}}</p></div>

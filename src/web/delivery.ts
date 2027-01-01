@@ -6,6 +6,7 @@ class Rejected extends Error {
   constructor(
     message: string,
     public choice?: Choice,
+    public status?: number,
   ) {
     super(message)
   }
@@ -32,7 +33,7 @@ export async function api(path: string, body: unknown = {}) {
     body: JSON.stringify(body),
   })
   const result = await res.json()
-  if (!res.ok) throw new Rejected(result.error || 'Request failed', result.choice)
+  if (!res.ok) throw new Rejected(result.error || 'Request failed', result.choice, res.status)
   return result
 }
 

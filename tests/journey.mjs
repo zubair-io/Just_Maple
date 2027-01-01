@@ -74,6 +74,8 @@ async function createSpace(name, icon, body, title) {
 }
 async function journey() {
   await a.goto(url)
+  const enrollment = process.env.JM_ENROLL === '1' ? await import('./enrollment.mjs') : undefined
+  await enrollment?.enrollment(a, b, url)
   await field(a, 'Your name', 'Zubair')
   await field(a, 'Host setup key', process.env.JM_SETUP || readFileSync('.local/setup', 'utf8'))
   await click(a, 'Create passkey')
@@ -99,10 +101,12 @@ async function journey() {
   await a.getByLabel('Role', { exact: true }).selectOption('editor')
   await click(a, 'Create link')
   const link = await a.getByLabel('Invitation link').inputValue()
+  const finishRace = await enrollment?.compete({ person, link, field, click, see })
   await b.goto(link)
   await field(b, 'Your name', 'Alex')
   await click(b, 'Create passkey')
   await see(b, 'Waiting for owner approval')
+  await finishRace?.()
   await click(a, 'Confirm Alex')
   await see(b, 'Alex’s Space')
   console.log('Second passkey authenticated and Editor admitted')
