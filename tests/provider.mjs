@@ -59,6 +59,7 @@ export async function trial({ a, b, nav, option, click, field, see, send }) {
     await click(a, 'Test and connect')
     await see(a, 'Provider rejected the API key')
     assert.equal(await a.getByRole('button', { name: 'Test and connect' }).isEnabled(), true)
+    await a.screenshot({ path: '.local/evidence/provider-rejected-phone.png' })
     await field(a, 'API key', key)
     await click(a, 'Test and connect')
     await see(a, 'trial-model')
