@@ -118,6 +118,33 @@ test('an invalid model quote is charged and retried once without losing review c
     globalThis.fetch = old
   }
 })
+test('a confident final with no review evidence retries once, then blocks without an effect', async () => {
+  const destination = call(actor, 'create', { name: 'Checklist target' }).id
+  const key = call(actor, 'ask', {
+    text: 'Review Archive requirements and copy the missing tests to Checklist target',
+  }).job
+  expect(job(key).target).toBe(destination)
+  const old = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({
+    usage: { prompt_tokens: 20, completion_tokens: 8 },
+    choices: [{ message: { content: 'Done. The checklist is complete.' }, finish_reason: 'stop' }],
+  })) as typeof fetch
+  try {
+    await execute(key, 1)
+    expect(job(key).state).toBe('queued')
+    expect(job(key).generation).toBe(2)
+    await execute(key, 2)
+    expect(job(key).state).toBe('blocked')
+    expect(job(key).detail).toContain('two invalid review sections')
+    expect(job(key).receipt).toBeNull()
+    expect(job(key).findings).toBeNull()
+    expect(documentHeads(destination)).toEqual([])
+    expect(one('SELECT 1 FROM checklist_checks WHERE job=?', key)).toBeNull()
+    expect(one('SELECT COUNT(*) n FROM calls WHERE job=?', key).n).toBe(2)
+  } finally {
+    globalThis.fetch = old
+  }
+})
 test('model changes keep verified sections and fence the previous dispatch', async () => {
   await trial(async (key, seen) => {
     await execute(key, 1)
