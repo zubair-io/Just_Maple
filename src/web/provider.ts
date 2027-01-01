@@ -83,16 +83,16 @@ export class Provider {
   busy = false
   error = ''
   editing = false
+  private request?: { key: string; endpoint: string; credential: string; scope: string }
   async connect() {
     this.busy = true
     this.error = ''
     try {
-      const result = await api('provider', {
-        key: crypto.randomUUID(),
-        scope: this.scope(),
-        endpoint: this.address.trim(),
-        credential: this.credential,
-      })
+      const endpoint = this.address.trim(), credential = this.credential, scope = this.scope()
+      if (!this.request || this.request.endpoint !== endpoint || this.request.credential !== credential || this.request.scope !== scope)
+        this.request = { key: crypto.randomUUID(), endpoint, credential, scope }
+      const result = await api('provider', this.request, 12000)
+      this.request = undefined
       this.credential = ''
       this.editing = false
       this.changed.emit(result.models)

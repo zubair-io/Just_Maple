@@ -90,3 +90,20 @@ test('personal connection remains separate from a shared Space', async () => {
     globalThis.fetch = old
   }
 })
+
+test('a stalled model list stops testing without saving a connection', async () => {
+  const person = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', person, person)
+  const old = globalThis.fetch
+  globalThis.fetch = (async () => new Response(new ReadableStream({ start() {} }))) as typeof fetch
+  try {
+    const start = performance.now()
+    await expect(
+      connect(person, person, { key: id(), endpoint: 'https://stalled.example/v1', credential: 'test-key' }, () => invalidate(person)),
+    ).rejects.toThrow('too long')
+    expect(performance.now() - start).toBeLessThan(9500)
+    expect(one('SELECT scope FROM provider_connections WHERE scope=?', person)).toBeNull()
+  } finally {
+    globalThis.fetch = old
+  }
+}, 10000)
