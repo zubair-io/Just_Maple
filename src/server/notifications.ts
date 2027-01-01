@@ -198,3 +198,70 @@ export async function dispatch(send = sendPush, at?: number) {
       run('DELETE FROM web_alerts WHERE session=? AND subscription=?', row.session, row.subscription)
   }
 }
+
+// Native sign-in uses a nonpersistent WebView per window. Reserve at most one
+// generic alert per decision phase and window, with no future OS scheduling.
+db.exec(`
+ CREATE TABLE IF NOT EXISTS mac_alerts(
+ session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE);
+ CREATE TABLE IF NOT EXISTS mac_receipts(
+ session TEXT REFERENCES sessions(id) ON DELETE CASCADE, job TEXT, generation INTEGER,
+ reminder INTEGER, token TEXT UNIQUE, expires INTEGER,
+ PRIMARY KEY(session,job,generation,reminder));
+ CREATE INDEX IF NOT EXISTS mac_expiry ON mac_receipts(expires);
+`)
+
+export function macAlerts(me: Session, b: { action: string; token?: string }, now = Date.now()) {
+  return db.transaction(() => {
+    const session = me.session
+    requireThat(
+      one(
+        `SELECT 1 FROM clients c JOIN sessions s ON c.session=s.id
+  JOIN people p ON p.id=s.person AND p.active=1
+  WHERE s.id=? AND s.person=? AND c.label='Apple app' AND s.expires>?`,
+        session,
+        me.id,
+        now,
+      ),
+      'Sign in on this Mac.',
+      403,
+    )
+    const due: string[] = [],
+      active: string[] = []
+    requireThat(['enable', 'disable', 'poll', 'check'].includes(b.action), 'Unknown alert request', 400)
+    if (b.action === 'enable') run('INSERT OR IGNORE INTO mac_alerts VALUES(?)', session)
+    if (b.action === 'disable') {
+      run('DELETE FROM mac_alerts WHERE session=?', session)
+      run('UPDATE mac_receipts SET token=NULL WHERE session=?', session)
+    }
+    const enabled = !!one('SELECT 1 FROM mac_alerts WHERE session=?', session)
+    if (enabled && (b.action === 'poll' || b.action === 'check')) {
+      run('DELETE FROM mac_receipts WHERE expires<=?', now)
+      const rows = all(
+        `SELECT d.job,d.generation,d.expires,(d.expires<=?) AS reminder ${authorized}
+ WHERE ${fresh} AND s.id=? AND p.id=? ORDER BY d.expires`,
+        now + 3600000,
+        now,
+        now,
+        session,
+        me.id,
+      )
+      for (const d of rows) {
+        const phase = [session, d.job, d.generation, d.reminder]
+        const prior = one(
+          'SELECT token FROM mac_receipts WHERE session=? AND job=? AND generation=? AND reminder=?',
+          ...phase,
+        )
+        if (prior?.token) {
+          if (b.action === 'poll' || prior.token === b.token) active.push(prior.token)
+        } else if (!prior && b.action === 'poll') {
+          const token = id()
+          run('INSERT INTO mac_receipts VALUES(?,?,?,?,?,?)', ...phase, token, d.expires)
+          due.push(token)
+          active.push(token)
+        }
+      }
+    }
+    return { enabled, due, active }
+  })()
+}

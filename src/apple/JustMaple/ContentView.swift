@@ -46,11 +46,18 @@ struct ContentView: View {
     @MainActor
     func makeWebView(_ coordinator: Coordinator) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        #if os(macOS)
+        configuration.applicationNameForUserAgent = "JustMapleNative JustMapleMac"
+        #else
         configuration.applicationNameForUserAgent = "JustMapleNative"
+        #endif
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = coordinator
         if let home = coordinator.home {
+            #if os(macOS)
+            coordinator.alerts = MacReviewAlerts(view: view, home: home, notices: MacNotices.shared)
+            #endif
             view.load(URLRequest(url: home))
         } else {
             Task { @MainActor in unavailable = true }
@@ -105,6 +112,9 @@ struct ContentView: View {
             }
         }
 
+        #if os(macOS)
+        var alerts: MacReviewAlerts?
+        #endif
         let home: URL?
         let unavailable: Binding<Bool>
 
@@ -123,6 +133,16 @@ struct ContentView: View {
                 decisionHandler(.cancel)
                 return
             }
+            #if os(macOS)
+            if url.path == "/native-alerts" {
+                decisionHandler(.cancel)
+                if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
+                    action.targetFrame?.isMainFrame == true {
+                    Task { await alerts?.configure() }
+                }
+                return
+            }
+            #endif
             if url.path == "/native-signin" {
                 decisionHandler(.cancel)
                 if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame {
@@ -143,6 +163,9 @@ struct ContentView: View {
 #if os(macOS)
 extension MapleWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.alerts?.stop()
+    }
     func updateNSView(_ view: WKWebView, context: Context) {}
 }
 #else

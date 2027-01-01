@@ -215,6 +215,9 @@
           }
           @case('devices'){
             <p class="sub">Signing out a session stops its access. A saved passkey can still sign in again.</p>
+            @if(macShell){
+              <a class="row" href="/native-alerts"><i><tr-icon name="tool"/></i><span>Mac review alerts<small>Manage notifications while this window is open</small></span></a>
+            }
             @if(shell){<p>Open this home in a browser to verify a passkey and sign out another session.</p>}
             @for(d of state.devices;track d.handle){
               @if(d.current&&!shell){<jm-alerts [device]="d.handle"/>}

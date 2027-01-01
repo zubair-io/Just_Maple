@@ -37,8 +37,8 @@ jobs:
       - name: Check the native shell and build the handoff trial
         run: |
           xcrun swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-macos14.0" src/apple/JustMaple/*.swift
-          xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/native-trial"
+          xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift src/apple/JustMaple/MacReviewAlerts.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/native-trial"
           xcrun swiftc src/apple/JustMaple/NativeExchange.swift tests/AppleHome.swift -o "$RUNNER_TEMP/validate-home"
           "$RUNNER_TEMP/validate-home"
-          xcrun swiftc -D DEBUG -D JM_PREVIEW src/apple/JustMaple/NativeExchange.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/preview-trial"
+          xcrun swiftc -D DEBUG -D JM_PREVIEW src/apple/JustMaple/NativeExchange.swift src/apple/JustMaple/MacReviewAlerts.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/preview-trial"
           tools/apple-preview.sh mac https://maple.example.org

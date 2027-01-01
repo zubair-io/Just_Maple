@@ -60,3 +60,5 @@
 #app .decision{font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
 #app .foot .ln:focus-within,#app [tabindex="-1"]:focus{outline:2px solid var(--mark);outline-offset:2px}
 @container (max-width:53rem){#app #summary{margin-left:54px;text-align:left}}
+#app a.row{color:var(--ink);text-decoration:none}
+#app a.row:hover tr-icon,#app a.row:focus-visible tr-icon{color:var(--active)}
