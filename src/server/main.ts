@@ -1,3 +1,5 @@
+import { transfer } from './ownership'
+import { invalidate } from './api'
 import { revision } from './revisions'
 import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
@@ -60,6 +62,7 @@ async function handle(req: Request) {
     return json(me ? snapshot(me) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me)
   requireThat(me?.active, 'Sign in again', 401)
+  if (path.startsWith('/transfer/')) return json(await transfer(path.slice(10), b, me, invalidate))
   if (path === '/catalog') return json(await catalog())
   if (path === '/doc') return json(revision(me.id, b.id, b.version))
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))

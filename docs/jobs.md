@@ -27,6 +27,16 @@ The test records screenshots under .local/evidence and exits nonzero if an asser
 | Decline | A second review stays private, the requester can reuse its findings and the destination remains at revision 4 |
 | Remove | Editor loses the Space in both UI and state response |
 
+## Transfer a Space while both people have access
+
+In People, expand Transfer ownership under the intended Editor and check the account ID. The Owner verifies a passkey to make a five-minute offer. The Editor opens the offer in People or Work and verifies a separate passkey to accept. Either person can withdraw before acceptance. A role change, archive, provider change, or revocation of the signing session cancels the offer.
+
+A successful transfer changes both roles together, invalidates outstanding invitations and blocks pending jobs. The former Owner stays as an Editor. The new Owner chooses a model again in Models. The Space keeps its token limit and usage. Each personal conversation stays with its original account. This requires a present Owner. Recovery after losing all passkeys remains separate.
+
+Run `JM_TRANSFER=1 tools/trial.sh` with the browser trial environment. It checks denial, demotion, decline, both directions of transfer, a replayed acceptance, invitation removal, the budget and model rebinding before the regular sharing journey.
+
+![An Editor reviewing an ownership offer](evidence/ownership.png)
+
 ## Revision and sharing checks
 
 Earlier revisions open read-only. Restore compares the selected revision to the latest one. Confirmation copies the server's stored text into a new revision, including leading spaces and trailing newlines. If another edit lands during confirmation the requester must compare again. Restoring never changes prior history. The app cannot reconstruct whitespace trimmed by earlier versions.
