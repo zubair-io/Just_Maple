@@ -1,3 +1,4 @@
+import { Changes } from './changes'
 import { DatePipe } from '@angular/common'
 import { Verdict } from './verdict'
 import { DocumentEditor } from './document-editor'
@@ -11,7 +12,7 @@ import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/
 
 @Component({
   selector: 'jm-app',
-  imports: [DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
+  imports: [Changes, DatePipe, Verdict, FormsModule, Icon, Line, Panel, Composer],
   templateUrl: './app.html',
   host: {
     '[class.one]': 'width<700',
@@ -144,8 +145,15 @@ class JustMaple extends DocumentEditor {
     return this.here?.id === this.me?.id
   }
   get audience() {
-    if (this.personal) return this.reply ? 'Only you · ' + this.reply.name + ' model' : 'Only you'
-    if (this.here.role === 'viewer') return 'Ask privately · ' + this.here.name
+    if (this.personal) {
+      if (!this.reply || this.reply.id === this.me.id) return 'Only you'
+      const space = this.spaces.find((s: any) => s.id === this.reply.id)
+      return 'Only you · ' + this.reply.name + (space?.model ? ' model · Space allowance' : ' · No model')
+    }
+    if (this.here.role === 'viewer')
+      return (
+        'Ask privately · ' + this.here.name + (this.here.model ? ' model · Space allowance' : ' · No model')
+      )
     return this.here.members.length === 1
       ? 'Only you'
       : 'Shared with ' +

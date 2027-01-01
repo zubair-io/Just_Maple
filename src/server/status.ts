@@ -79,7 +79,7 @@ function current(j: any, names: Map<string, string>, observed: Observation) {
   const title =
     j.name +
     ' requested ' +
-    (j.kind === 'review' ? 'a review' : 'an answer') +
+    (j.kind === 'changes' ? 'recent document changes' : j.kind === 'review' ? 'a review' : 'an answer') +
     (j.source === j.actor ? '' : ' in ' + names.get(j.source))
   if (j.generation !== observed.generation || j.state !== observed.state) {
     const history: Record<string, string> = {
@@ -102,7 +102,8 @@ function current(j: any, names: Map<string, string>, observed: Observation) {
     conflict: 'An editor needs to resolve a change in the destination.',
     partial: 'Review kept private. Nothing shared.',
     cancelled: 'Stopped.',
-    ready: j.kind === 'review' ? 'Review ready.' : 'Answer ready.',
+    ready:
+      j.kind === 'changes' ? 'Revision list ready.' : j.kind === 'review' ? 'Review ready.' : 'Answer ready.',
     blocked: j.detail,
   }
   return {

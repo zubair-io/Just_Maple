@@ -1,3 +1,4 @@
+import { listChanges, changeQuestion } from './changes'
 import { requestStatus } from './status'
 import { refs } from './space-choice'
 import { parseRequest } from './requests'
@@ -88,6 +89,8 @@ export function ask(actor: string, b: any) {
     : scope
   const requested = access(actor, requestedSource)
   requireThat(!requested.archived)
+  if (personal && !b.reply && requestedSource !== actor && changeQuestion(text, requested.name))
+    return listChanges(actor, requested, text)
   const remaining = plan.count
     .toLowerCase()
     .replace((matches.find((m) => m.id === requestedSource)?.name || requested.name).toLowerCase(), '')

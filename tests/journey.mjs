@@ -164,7 +164,10 @@ async function journey() {
   await nav(b, 'Notebooks')
   await b.getByLabel('Shared with Zubair', { exact: true }).fill('Shared draft')
   await click(b, 'Ask privately')
-  assert.equal(await b.getByLabel('Only you · Notebooks model', { exact: true }).inputValue(), '')
+  assert.equal(
+    await b.getByLabel('Only you · Notebooks model · Space allowance', { exact: true }).inputValue(),
+    '',
+  )
   await b.locator('tr-composer textarea').fill('Private draft')
   await nav(b, 'Notebooks')
   await b.getByRole('button', { name: 'Ask privately', exact: true }).waitFor()
@@ -359,6 +362,8 @@ async function journey() {
     console.log('Long review delivered', result.findings.length, 'verified quotations')
   }
   await nav(a, 'Notebooks')
+  if (process.env.JM_CHANGES)
+    await (await import('./changes.mjs')).changes({ a, b, send, click, see, state, shot, option })
   if (process.env.JM_JUDGMENTS)
     await (await import('./judgments.mjs')).shared({ a, b, send, option, see, shot })
   if (process.env.JM_EDITING === '1')
@@ -371,7 +376,21 @@ async function journey() {
   if (process.env.JM_OFFLINE === '1')
     await (await import('./reconnect.mjs')).revokeOffline({ a, b, nav, click, see })
   else await click(a, 'Remove')
-  await see(b, 'Access changed')
+  if (process.env.JM_CHANGES) {
+    await b.getByText('Result no longer available', { exact: true }).nth(1).waitFor()
+    const revoked = await state(b)
+    assert.equal(revoked.sections[0].jobs.length, 0)
+    assert.doesNotMatch(
+      JSON.stringify(revoked),
+      /Acceptance checklist|Recent document changes|Alex edit|Notebooks/,
+    )
+    assert.equal(await b.locator('jm-changes').count(), 0)
+    assert.doesNotMatch(
+      await b.locator('body').innerText(),
+      /Acceptance checklist|Recent document changes|Alex edit|Notebooks/,
+    )
+    console.log('Both private answers withdrawn from the browser and the server response after removal')
+  } else await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
   if (process.env.JM_JUDGMENTS)
     assert.ok(!JSON.stringify(await state(b)).includes('Alex edit matches revision 4'))

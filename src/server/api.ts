@@ -1,3 +1,4 @@
+import { visibleChanges } from './changes'
 import { withStatus } from './status'
 import { assessments, judge } from './judgments'
 import { visibleEditors } from './presence'
@@ -70,6 +71,7 @@ export function snapshot(me: any) {
       .map(({ inputs, attempt, selected, ...j }) => ({
         ...j,
         ...assessments(j),
+        changes: visibleChanges(j),
         queue: queueDetail(j),
         findings: JSON.parse(j.findings),
         usage: JSON.parse(j.usage),
