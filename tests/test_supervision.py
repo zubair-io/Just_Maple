@@ -6,11 +6,22 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.supervise import Guard, RestartBudget, Supervisor
 
 
 class Supervision(unittest.TestCase):
+    def external_env(self, home):
+        return {
+            "JM_TEMPORAL_EXTERNAL": "1",
+            "JM_TEMPORAL": "127.0.0.1:7233",
+            "JM_ORIGIN": "http://localhost:4399",
+            "JM_SETUP": "test-setup-key",
+            "PORT": "4399",
+            "JM_RECOVERY_JOURNAL": str(Path(home).parent / "outside-authority.sqlite"),
+        }
+
     def test_crash_loop_is_bounded_and_recovers_after_a_quiet_minute(self):
         budget = RestartBudget()
         self.assertEqual([budget.delay(i) for i in range(3)], [0.25, 0.5, 1])
@@ -86,3 +97,50 @@ time.sleep(15)
                 self.assertFalse(supervisor.ready(name, "fresh"))
                 marker.write_text("fresh")
                 self.assertTrue(supervisor.ready(name, "fresh"))
+
+    def test_external_temporal_is_not_launched_or_stopped_with_the_app(self):
+        with tempfile.TemporaryDirectory() as home:
+            with patch.dict(os.environ, self.external_env(home)):
+                supervisor = Supervisor(Path(home), "temporal")
+            self.assertTrue(supervisor.external)
+            self.assertEqual(supervisor.env["JM_TEMPORAL"], "127.0.0.1:7233")
+            self.assertEqual(list(supervisor.commands), ["api", "worker"])
+            self.assertEqual(supervisor.setup, "test-setup-key")
+
+    def test_external_temporal_requires_an_explicit_address_and_setup_key(self):
+        with tempfile.TemporaryDirectory() as home:
+            for missing in ("JM_TEMPORAL", "JM_SETUP", "JM_ORIGIN", "PORT", "JM_RECOVERY_JOURNAL"):
+                config = self.external_env(home)
+                config[missing] = ""
+                with patch.dict(os.environ, config):
+                    with self.assertRaisesRegex(RuntimeError, "External Temporal needs"):
+                        Supervisor(Path(home), "temporal")
+
+    def test_external_temporal_recovery_journal_must_be_separate(self):
+        with tempfile.TemporaryDirectory() as home:
+            config = self.external_env(home)
+            config["JM_RECOVERY_JOURNAL"] = str(Path(home) / "authority.sqlite")
+            with patch.dict(os.environ, config):
+                with self.assertRaisesRegex(RuntimeError, "outside JM_DATA"):
+                    Supervisor(Path(home), "temporal")
+
+    def test_external_temporal_must_be_healthy_before_bun_starts(self):
+        with tempfile.TemporaryDirectory() as home:
+            with patch.dict(os.environ, self.external_env(home)):
+                supervisor = Supervisor(Path(home), "temporal")
+            with patch.object(supervisor, "ready", return_value=False):
+                with self.assertRaisesRegex(RuntimeError, "Bun was not started"):
+                    supervisor.run()
+            self.assertEqual(supervisor.services, {})
+
+    def test_entry_point_rejects_empty_data_directory(self):
+        environment = {**os.environ, "JM_DATA": ""}
+        result = subprocess.run(
+            [sys.executable, "tools/supervise.py", "temporal"],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("JM_DATA must name an existing absolute directory", result.stderr)

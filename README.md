@@ -14,7 +14,7 @@ tools/dev.sh
 
 Keep the launcher running. See [local service recovery](docs/jobs.md#recover-local-services) for restart behavior and the forced-crash test. Open the localhost URL printed by the launcher. Only first enrollment needs the host setup key printed in that terminal. Register, then verify a passkey. Configure the local model in each Space that needs it. If you lose all your passkeys there is no account reset. The [Apple sign-in trial](docs/jobs.md#apple-sign-in-and-lost-sessions) uses a disposable Mac WebView. The system callback on a signed device and real home deployment remain unverified.
 
-[Jobs, limitations and recovery tests](docs/jobs.md) · [Transit Angular](https://github.com/zubair-io/transit-angular)
+[Jobs, limitations and recovery tests](docs/jobs.md) · [Pilot host launch contract](docs/pilot-host.md) · [Transit Angular](https://github.com/zubair-io/transit-angular)
 
 ![Desktop home with two synthetic Spaces](docs/evidence/home.png)
 

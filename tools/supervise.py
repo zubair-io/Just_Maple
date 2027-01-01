@@ -1,4 +1,4 @@
-"""Local preview only. Supervise processes, leaving job recovery to Bun and Temporal."""
+"""Supervise Bun and Node, with managed Temporal only for local previews."""
 
 import fcntl
 import os
@@ -85,28 +85,48 @@ class Supervisor:
         self.home = home
         self.binary = binary
         self.env = dict(os.environ)
-        self.setup = self.env.pop("JM_SETUP", None) or secrets.token_hex(24)
-        self.port = int(self.env.get("JM_TEMPORAL_PORT", "17233"))
-        self.env.update(JM_DATA=str(home), JM_TEMPORAL=f"127.0.0.1:{self.port}")
+        mode = self.env.pop("JM_TEMPORAL_EXTERNAL", "0")
+        if mode not in ("0", "1"):
+            raise RuntimeError("JM_TEMPORAL_EXTERNAL must be 0 or 1")
+        self.external = mode == "1"
+        supplied_setup = self.env.pop("JM_SETUP", None)
+        if self.external:
+            required = ("JM_TEMPORAL", "JM_ORIGIN", "JM_SETUP", "PORT", "JM_RECOVERY_JOURNAL")
+            if not supplied_setup or any(
+                not self.env.get(name) for name in required if name != "JM_SETUP"
+            ):
+                raise RuntimeError("External Temporal needs JM_TEMPORAL, JM_ORIGIN, JM_SETUP, PORT and JM_RECOVERY_JOURNAL")
+            journal = Path(self.env["JM_RECOVERY_JOURNAL"])
+            if not journal.is_absolute() or journal.resolve().is_relative_to(home.resolve()):
+                raise RuntimeError("Keep the recovery journal at an absolute path outside JM_DATA")
+        self.setup = supplied_setup or secrets.token_hex(24)
+        if not self.external:
+            port = int(self.env.get("JM_TEMPORAL_PORT", "17233"))
+            self.env["JM_TEMPORAL"] = f"127.0.0.1:{port}"
+        self.env["JM_DATA"] = str(home)
         self.services = {}
         self.stopping = False
         root = Path.cwd()
         self.commands = {
-            "temporal": [
-                binary,
-                "server",
-                "start-dev",
-                "--ip",
-                "127.0.0.1",
-                "--port",
-                str(self.port),
-                "--headless",
-                "--db-filename",
-                str(home / "temporal.db"),
-            ],
             "api": ["bun", str(root / "src/server/main.ts")],
             "worker": ["node", str(root / "src/worker/main.mjs")],
         }
+        if not self.external:
+            self.commands = {
+                "temporal": [
+                    binary,
+                    "server",
+                    "start-dev",
+                    "--ip",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                    "--headless",
+                    "--db-filename",
+                    str(home / "temporal.db"),
+                ],
+                **self.commands,
+            }
         self.env["JM_ROOT"] = str(root)
         self.budgets = {name: RestartBudget() for name in self.commands}
 
@@ -172,19 +192,20 @@ class Supervisor:
             raise RuntimeError("Review the staged recovery before launching services")
         with (self.home / "launcher.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if self.external and not self.ready("temporal", ""):
+                raise RuntimeError("External Temporal is unavailable; Bun was not started")
             signal.signal(signal.SIGTERM, self.stop)
             signal.signal(signal.SIGINT, self.stop)
             try:
                 for name in self.commands:
                     self.launch(name)
                 if not self.stopping:
-                    print(
-                        "Open "
-                        + self.env["JM_ORIGIN"]
-                        + ". First enrollment only, host setup key "
-                        + self.setup,
-                        flush=True,
-                    )
+                    message = "Open " + self.env["JM_ORIGIN"]
+                    if self.external:
+                        message += ". Use the configured first-enrollment setup key."
+                    else:
+                        message += ". First enrollment only, host setup key " + self.setup
+                    print(message, flush=True)
                 while not self.stopping:
                     for name, service in self.services.items():
                         if not service.alive():
@@ -204,4 +225,7 @@ if __name__ == "__main__":
         guard_child()
     else:
         os.umask(0o077)
-        Supervisor(Path(os.environ["JM_DATA"]).resolve(), sys.argv[1]).run()
+        data = os.environ.get("JM_DATA", "")
+        if not data or not Path(data).is_absolute() or not Path(data).is_dir():
+            raise RuntimeError("JM_DATA must name an existing absolute directory")
+        Supervisor(Path(data).resolve(), sys.argv[1]).run()
