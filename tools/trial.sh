@@ -29,11 +29,20 @@ for _ in {1..60}; do
   sleep .2
 done
 kill -0 "$server"
-node src/worker/main.mjs >"$JM_DATA/worker.log" 2>&1 &
+node_args=(node)
+if [[ -n ${JM_CRASH:-} ]]; then node_args+=(--import ./tests/crash-hook.mjs); fi
+"${node_args[@]}" src/worker/main.mjs >"$JM_DATA/worker.log" 2>&1 &
 worker=$!
 JM_RESTART=1 node tests/journey.mjs &
 trial=$!
 while kill -0 "$trial" 2>/dev/null; do
+  if [[ -f "$JM_DATA/replace-worker" && ! -f "$JM_DATA/restarted" ]]; then
+    kill -KILL "$worker"
+    wait "$worker" 2>/dev/null || true
+    node src/worker/main.mjs >>"$JM_DATA/worker.log" 2>&1 &
+    worker=$!
+    touch "$JM_DATA/restarted"
+  fi
   if [[ -f "$JM_DATA/restart" && ! -f "$JM_DATA/restarted" ]]; then
     kill -KILL "$server"
     wait "$server" 2>/dev/null || true
