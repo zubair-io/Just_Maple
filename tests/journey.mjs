@@ -249,9 +249,10 @@ async function journey() {
         ).json(),
     )
   assert.doesNotMatch(JSON.stringify(await state(b)), /JK-774/)
-  const verifyRemoval = process.env.JM_WHY === '1'
-    ? await (await import('./why.mjs')).why({a,b,state,job:jobsStarted[0],shot,click,option})
-    : undefined
+  // The revocation check at the end needs the proof captured before removal.
+  const verifyRemoval = await (await import('./why.mjs')).why({
+    a, b, state, job: jobsStarted[0], shot, click, option,
+  })
   if (process.env.JM_JUDGMENTS) await (await import('./judgments.mjs')).judgments({ a, b, see, shot, state })
   await option(a, 'Memory')
   await field(a, 'New decision', 'The prototype is called Starlight')
