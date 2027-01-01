@@ -21,7 +21,19 @@ async function post(page, path, args) {
     { path, args },
   )
 }
-export async function recovered({ a, b, click, see, state }) {
+export async function recovered({ a, b, click, see, state, send }) {
+  await pause(a, 'pause-worker')
+  await a.reload()
+  await see(a, 'Zubair’s Space')
+  const prompt = 'Review Maple requirements'
+  await send(a, prompt)
+  async function request() {
+    return (await state(a)).sections[0].jobs.find((j) => j.prompt === prompt)
+  }
+  for (let i = 0; i < 50 && !(await request()); i++) await a.waitForTimeout(100)
+  const queued = await request()
+  assert.equal(queued?.state, 'queued')
+  console.log('Review saved with no Temporal worker online')
   const notebooks = (await state(a)).sections.find((s) => s.name === 'Notebooks')
   const doc = notebooks.docs.find((d) => d.title === 'Acceptance checklist').id
   for (const [phase, version] of [
@@ -47,6 +59,16 @@ export async function recovered({ a, b, click, see, state }) {
       assert.equal(hits.code, 200)
       assert.deepEqual(hits.data, [])
     }
+    if (phase === 'app-ahead') {
+      const deadline = Date.now() + 145000
+      while (Date.now() < deadline && ['queued', 'running'].includes((await request())?.state))
+        await a.waitForTimeout(300)
+      const result = await request()
+      assert.equal(result.id, queued.id)
+      assert.equal(result.state, 'ready', result.detail)
+      assert.ok(result.findings.length)
+      console.log('Original review resumed with', result.findings.length, 'verified quotations')
+    } else assert.equal(await request(), undefined)
     const own = await state(a)
     assert.doesNotMatch(JSON.stringify(own), /Starlight|Daylight/)
     const restored = await post(a, 'doc', { id: doc })

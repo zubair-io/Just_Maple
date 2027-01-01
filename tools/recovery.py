@@ -195,7 +195,30 @@ def replay(db, kind, row):
         raise ValueError("Unknown journal event")
 
 
-def reconcile(db):
+def plan_resume(db, enabled):
+    db.execute("CREATE TEMP TABLE resume(id TEXT PRIMARY KEY,source TEXT)")
+    if not enabled:
+        return []
+    # No pending disclosure or external effect can cross the restore boundary.
+    # The dispatcher checks access, inputs and the budget again before inference.
+    db.execute("""
+        INSERT INTO resume
+        SELECT j.id,j.source FROM jobs j JOIN people p ON p.id=j.actor AND p.active=1
+        LEFT JOIN spaces s ON s.id=j.source
+        LEFT JOIN members m ON m.space=s.id AND m.person=j.actor
+        WHERE j.state IN ('queued','running') AND j.kind IN ('answer','review')
+        AND j.target IS NULL AND j.selected IS NULL AND j.receipt IS NULL
+        AND (j.scope=j.actor OR (j.scope=s.id AND m.role IN ('owner','editor')))
+        AND ((j.source=j.actor AND j.epoch=1 AND p.model=j.model)
+           OR (s.archived=0 AND s.epoch=j.epoch AND m.role IS NOT NULL AND s.model=j.model))
+        AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.job=j.id AND c.generation=j.generation)
+        AND NOT EXISTS (SELECT 1 FROM suppressed h WHERE h.job=j.id)
+        AND NOT EXISTS (SELECT 1 FROM checklist_checks k WHERE k.job=j.id)
+    """)
+    return [row[0] for row in db.execute("SELECT id FROM resume ORDER BY id")]
+
+
+def reconcile(db, resume_local=False):
     sql = db.execute
     for table in (
         "sessions",
@@ -206,12 +229,21 @@ def reconcile(db):
         "approval_checks",
     ):
         sql(f"DELETE FROM {table}")
-    sql("UPDATE spaces SET model=NULL,epoch=epoch+1")
-    sql("UPDATE people SET model=NULL")
+    resumed = plan_resume(db, resume_local)
+    sql(
+        "UPDATE spaces SET epoch=epoch+1, model=CASE WHEN id IN (SELECT source FROM resume) THEN model END"
+    )
+    sql("UPDATE people SET model=NULL WHERE id NOT IN (SELECT source FROM resume)")
+    sql(
+        """UPDATE jobs SET state='queued',generation=generation+1,attempt=NULL,detail='Queued',
+        epoch=CASE WHEN actor=source THEN 1 ELSE epoch+1 END,updated=?
+        WHERE id IN (SELECT id FROM resume)""",
+        (time.time_ns() // 1000000,),
+    )
     sql("UPDATE calls SET slot='unknown' WHERE slot='busy'")
     paused = sql("""UPDATE jobs SET state='cancelled',generation=generation+1,selected=NULL,attempt=NULL,
               detail='Interrupted by restore. Check the result before requesting new work.'
-              WHERE state IN ('waiting','queued','running','conflict','disclosed','blocked')""").rowcount
+              WHERE state IN ('waiting','queued','running','conflict','disclosed','blocked') AND id NOT IN (SELECT id FROM resume)""").rowcount
     check(
         not sql("""SELECT 1 FROM spaces s WHERE
            (SELECT count(*) FROM members m JOIN people p ON p.id=m.person
@@ -241,6 +273,7 @@ def reconcile(db):
         receipts += 1
     return {
         "cancelled": paused,
+        "resumed": resumed,
         "verified": receipts,
         "held_calls": sql("SELECT count(*) FROM calls WHERE slot='unknown'").fetchone()[
             0
@@ -250,7 +283,7 @@ def reconcile(db):
     }
 
 
-def stage(snapshot, workflow, journal, seal_file, out):
+def stage(snapshot, workflow, journal, seal_file, out, resume_local=False):
     base, flows, head = (
         read(snapshot / "manifest.json"),
         read(workflow / "manifest.json"),
@@ -290,7 +323,12 @@ def stage(snapshot, workflow, journal, seal_file, out):
         with db:
             verify(log, flows, head)
             verify(log, base, head, apply)
-            report = reconcile(db)
+            report = reconcile(
+                db,
+                resume_local
+                and base["seq"] == head["seq"]
+                and base["tip"] == head["tip"],
+            )
             db.execute("UPDATE recovery_cursor SET seq=:seq,tip=:tip", head)
     report.update(
         post_snapshot_events=counts,
@@ -357,6 +395,8 @@ def main():
     ]:
         sub = commands.add_parser(func.__name__)
         sub.set_defaults(handler=func)
+        if func is stage:
+            sub.add_argument("--resume-local", action="store_true")
         for name in fields.split():
             sub.add_argument(name, type=str if name == "origin" else Path)
     args = vars(cli.parse_args())
