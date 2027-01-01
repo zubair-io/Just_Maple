@@ -7,7 +7,8 @@ export async function trial({ a, b, nav, option, see, send, field, click, shot }
     const sessions = db
       .prepare('SELECT expires-created lifetime FROM sessions JOIN clients ON sessions.id=clients.session')
       .all()
-    assert.equal(sessions.length, 2)
+    // The shared journey also enrolls an independent account for isolation.
+    assert.equal(sessions.length, 3)
     for (const { lifetime } of sessions) assert.ok(Math.abs(lifetime - 604800000) < 1000)
     await option(a, 'Models')
     await a.getByText('Set a cost limit', { exact: true }).click()
