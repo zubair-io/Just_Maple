@@ -16,3 +16,4 @@ DerivedData/
 xcuserdata/
 __pycache__/
 *.pyc
+.local/

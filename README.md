@@ -2,9 +2,23 @@
 
 One personal conversation across private and shared Spaces. Each Space has its own coordinator, members and permissions.
 
-Open `src/apple/JustMaple.xcodeproj` in Xcode to run the starter app. The planned stack is Bun, SQLite, Temporal, Angular with Transit, and native WebView shells.
+## Run the local engineering preview
 
-## Getting started
+Use Node 26, npm, Bun 1.4, the Temporal CLI and Ollama. This is a disposable localhost environment. Use a browser for passkeys. Keep the server, its setup key and development databases private.
+
+```sh
+git submodule update --init --recursive
+npm ci
+tools/dev.sh
+```
+
+Open the localhost URL printed by the launcher. Only first enrollment needs the host setup key printed in that terminal. Register, then verify a passkey. Configure the local model in each Space that needs it. If you lose all your passkeys there is no account reset. Real home deployment and native passkey handoff remain unverified.
+
+[Jobs, limitations and recovery tests](docs/jobs.md) · [Transit Angular](https://github.com/zubair-io/transit-angular)
+
+![Desktop home with two synthetic Spaces](docs/evidence/home.png)
+
+## Contributing
 
 Use Git and Python 3.10 or later. From the repository root, enable the local commit checks and run the tests.
 
@@ -17,8 +31,9 @@ Read [the contributor guide](CLAUDE.md) before opening a pull request. [AGENTS.m
 
 ## Pull requests
 
-Open a ready PR from a focused branch with a standalone issue link such as `Closes #1`. Main requires resolved review conversations, a rebase merge and three GitHub Actions checks.
+Open a ready PR from a focused branch with a standalone issue link such as `Closes #1`. Main requires resolved review conversations, a rebase merge and three required GitHub Actions checks plus an app build.
 
 - **Repository policy** checks the linked issue and every proposed commit for attribution, subject, linear history and source file size.
 - **Tooling tests** exercise those rules in disposable Git repositories.
+- **Angular and Bun** compiles the application and runs the server tests.
 - **Secret scan** runs Gitleaks against the proposed history.

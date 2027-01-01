@@ -1,0 +1,40 @@
+@import '../../vendor/transit-angular/transit.css';
+#app{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app .navp{width:100%}
+#app .navp tr-line{display:block}
+#app .stn b{overflow-wrap:anywhere}
+#app .pn.menu{width:clamp(270px,27vw,410px);padding:26px 24px;overflow:auto}
+#app .menu h2{margin:22px 0}
+#app .menu tr-line{display:block;margin-top:26px}
+.menu .all{margin-top:auto;padding-top:24px}
+#app .doc{max-width:62%;flex:1.5}
+#app .doc .in{display:flex;flex-direction:column}
+#app .doc .bd{width:100%;flex:1;display:flex;flex-direction:column}
+#app .doc textarea{flex:1;min-height:220px;white-space:pre-wrap;resize:vertical}
+.field{display:block;background:var(--float);width:100%;padding:12px 16px;margin:10px 0 16px;border-bottom:1px solid var(--i3);border-radius:6px 6px 0 0;overflow-wrap:anywhere}
+.field:focus-visible{outline:2px solid var(--mark)}
+#app .row{overflow-wrap:anywhere}
+#app .row>span{flex:1}
+#app .row small{display:block;color:var(--i2);font-size:15px}
+#app .pill:hover{box-shadow:inset 0 0 0 1px var(--ink)}
+#app .pill:disabled{opacity:.5}
+#app .hear button{margin-left:auto;font-size:15px;text-decoration:underline}
+#app .says,.plain{white-space:pre-wrap;overflow-wrap:anywhere}
+#app .msg.mine{margin-left:auto}
+#app .q{overflow-wrap:anywhere}
+#app .result{padding:16px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#app .result button{min-height:44px}
+#app .pick{width:100%;cursor:pointer}
+#app .pick input{accent-color:var(--mark);width:20px;height:20px;flex:none}
+#app .pick small{display:block;font-size:15px;line-height:22px;color:var(--i2);margin-top:6px}
+#app .notice{background:var(--side);border-bottom:1px solid var(--wait);padding:8px 20px;display:flex;justify-content:space-between;gap:12px}
+#app .path{gap:12px}
+#app .path button{min-width:44px}
+#app .sub{overflow-wrap:anywhere}
+#app .join label{display:block;margin:16px 0}
+#app .side .big{font-size:38px}
+#app .net .rt i{background:var(--side)}
+#app .net .rt.on i{background:var(--mark)}
+#app .foot textarea{font-size:17px}
+@media(max-width:999px){#app .navp .side{display:none}#app .doc{max-width:none}}
+@media(max-width:699px){#app .pn.menu{display:none}#app .path{gap:5px}#app .path button{font-size:15px}#app .hear{font-size:17px}#app .stn.me b{font-size:clamp(28px,10vw,40px)}}

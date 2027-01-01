@@ -1,0 +1,305 @@
+import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/core'
+import { bootstrapApplication } from '@angular/platform-browser'
+import { FormsModule } from '@angular/forms'
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
+import { Icon, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
+
+async function api(path: string, body: unknown = {}) {
+  const res = await fetch('/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const result = await res.json()
+  if (!res.ok) throw Error(result.error || 'Request failed')
+  return result
+}
+@Component({
+  selector: 'jm-app',
+  imports: [FormsModule, Icon, Line, Panel, Composer],
+  templateUrl: './app.html',
+  host: {
+    '[class.one]': 'width<700',
+    '[class.two]': 'width>=700 && width<1000',
+    '[class.slim]': 'width<700',
+  },
+})
+class JustMaple {
+  cd = inject(ChangeDetectorRef)
+  state: any = null
+  width = innerWidth
+  page = 'home'
+  active = ''
+  invite = new URLSearchParams(location.hash.slice(1)).get('invite') || ''
+  name = ''
+  setup = ''
+  query = ''
+  link = ''
+  role = 'viewer'
+  problem = ''
+  offline = false
+  busy = false
+  doc: any = null
+  clash: any = null
+  reply: any = null
+  models: string[] = []
+  drafts: Record<string, string> = {}
+  selected: Record<string, boolean> = {}
+  note = ''
+  icon = 'bulb'
+  icons = ['bulb', 'flag', 'sprout', 'house', 'book', 'heart', 'cam', 'code', 'plane', 'cup']
+  private seq = 0
+  private fetching = false
+  get me() {
+    return this.state?.person
+  }
+  get spaces(): any[] {
+    return this.state?.sections || []
+  }
+  get here() {
+    return this.spaces.find((s) => s.id === this.active) || this.spaces[0]
+  }
+  get personal() {
+    return this.here?.id === this.me?.id
+  }
+  get audience() {
+    if (this.personal) return this.reply ? 'Only you · ' + this.reply.name + ' model' : 'Only you'
+    if (this.here.role === 'viewer') return 'Ask privately · ' + this.here.name
+    return this.here.members.length === 1
+      ? 'Only you'
+      : 'Shared with ' +
+          this.here.members
+            .filter((m: any) => m.id !== this.me.id)
+            .map((m: any) => m.name)
+            .join(', ')
+  }
+  get alerts() {
+    return this.spaces.flatMap((s) => [
+      ...s.jobs
+        .filter((j: any) => ['waiting', 'blocked'].includes(j.state) && j.actor === this.me.id)
+        .map((j: any) => ({
+          scope: s.id,
+          label: j.state === 'waiting' ? 'Review ' + j.findings.length + ' findings' : 'Check blocked work',
+          detail: j.detail,
+          page: 'chat',
+        })),
+      ...s.invitations
+        .filter((i: any) => i.claimant)
+        .map((i: any) => ({
+          scope: s.id,
+          label: 'Confirm ' + i.name,
+          detail: 'Requested ' + i.role,
+          page: 'people',
+        })),
+      ...s.conflicts.map(() => ({
+        scope: s.id,
+        label: 'Resolve edit',
+        detail: 'Acceptance checklist',
+        page: 'docs',
+      })),
+    ])
+  }
+  get stops(): Stop[] {
+    const limit = this.width < 700 ? 4 : 8
+    const displayed = this.spaces.filter((s) => !s.archived)
+    const list: Stop[] = displayed.slice(0, limit + 1).map((s, i) => {
+      const alert = this.alerts.find((a) => a.scope === s.id)
+      const others = s.members.filter((m: any) => m.id !== this.me.id)
+      return {
+        id: s.id,
+        label: s.name,
+        initial: i ? undefined : this.me.name.slice(0, 1),
+        icon: s.icon,
+        attention: !!alert,
+        detail:
+          alert?.label || (others.length ? 'With ' + others.map((m: any) => m.name).join(', ') : 'Only you'),
+      }
+    })
+    const left = displayed.length - list.length
+    list.push(
+      left
+        ? { id: 'all', label: left + ' more spaces', icon: 'work' }
+        : { id: 'new', label: 'New space', icon: 'plus', add: true },
+    )
+    return list
+  }
+  get menu(): Stop[] {
+    const items = [
+      ['chat', 'Conversation', 'chat'],
+      ['docs', 'Documents', 'page'],
+      ['people', 'People', 'all'],
+      ['work', 'Work', 'work'],
+      ['notes', 'Memory', 'note'],
+      ['models', 'Models', 'chip'],
+    ]
+    return items
+      .filter(([k]) => !this.personal || !['docs', 'people'].includes(k))
+      .map(([id, label, icon]) => ({ id, label, icon, current: this.page === id }))
+  }
+  get draftKey() {
+    return this.reply?.id || this.here?.id
+  }
+  constructor() {
+    if (this.invite) history.replaceState(null, '', '/')
+    this.refresh()
+    setInterval(() => {
+      if (!this.fetching && !document.hidden && this.me) this.refresh()
+    }, 850)
+  }
+  @HostListener('window:resize') resized() {
+    this.width = innerWidth
+  }
+  @HostListener('window:keydown.escape') escape() {
+    if (this.doc) this.doc = null
+    else this.go('home')
+  }
+  async attempt(fn: () => Promise<void>) {
+    this.problem = ''
+    try {
+      await fn()
+    } catch (e: any) {
+      this.problem = e.message
+    } finally {
+      this.cd.markForCheck()
+    }
+  }
+  async refresh() {
+    const n = ++this.seq
+    this.fetching = true
+    try {
+      const state = await api('state')
+      if (n !== this.seq) return
+      this.offline = false
+      const old = this.here
+      this.state = state
+      if (old && (!this.spaces.some((s) => s.id === old.id) || this.here?.role !== old.role)) {
+        this.go('home')
+        delete this.drafts[old.id]
+        this.problem = 'Access changed. Your Spaces have been refreshed.'
+      }
+      if (this.reply && !this.spaces.some((s) => s.id === this.reply.id)) this.reply = null
+    } catch {
+      this.offline = true
+    } finally {
+      this.fetching = false
+      this.cd.markForCheck()
+    }
+  }
+  async login(register: boolean) {
+    this.busy = true
+    await this.attempt(async () => {
+      if (register) {
+        const r = await api('auth/begin', {
+          kind: 'register',
+          name: this.name,
+          setup: this.setup,
+          invite: this.invite,
+        })
+        const response = await startRegistration({ optionsJSON: r.options })
+        await api('auth/finish', { key: r.key, response, invite: this.invite })
+      }
+      const r = await api('auth/begin', { kind: 'login', invite: this.invite })
+      const response = await startAuthentication({ optionsJSON: r.options })
+      await api('auth/finish', { key: r.key, response, invite: this.invite })
+      this.invite = ''
+      this.name = ''
+      this.setup = ''
+      await this.refresh()
+    })
+    this.busy = false
+    this.cd.markForCheck()
+  }
+  async logout() {
+    await api('auth/signout')
+    location.reload()
+  }
+  go(page: string, scope = this.here?.id) {
+    this.active = page === 'home' ? this.me.id : scope
+    this.page = page
+    this.doc = null
+    this.reply = null
+    this.link = ''
+    this.query = ''
+    this.name = ''
+    this.problem = ''
+    this.clash = null
+    if (page === 'models')
+      this.attempt(async () => {
+        this.models = await api('catalog')
+      })
+  }
+  open(key: string) {
+    if (key === 'new' || key === 'all') return this.go(key)
+    this.go(this.alerts.find((a) => a.scope === key)?.page || 'chat', key)
+  }
+  async act(action: string, args: any = {}, after?: (r: any) => void) {
+    await this.attempt(async () => {
+      const r = await api('command', { key: crypto.randomUUID(), scope: this.here.id, action, ...args })
+      await this.refresh()
+      after?.(r)
+    })
+  }
+  create() {
+    this.act('create', { name: this.name, icon: this.icon }, (r) => this.go('chat', r.id))
+  }
+  send(text: string) {
+    const key = this.draftKey
+    const scope = this.here.role === 'viewer' ? this.me.id : this.here.id
+    const reader = this.here.role === 'viewer' ? this.here.id : this.reply?.id
+    this.act('ask', { text, scope, reader, reply: this.reply?.job }, () => {
+      if (this.drafts[key] === text) this.drafts[key] = ''
+      this.go('chat', scope)
+      setTimeout(() => document.querySelector('.thread')?.lastElementChild?.scrollIntoView(), 60)
+    })
+  }
+  privately(source = this.here.id, job?: string) {
+    this.go('chat', this.me.id)
+    this.reply = { id: source, name: this.label(source), job }
+  }
+  audienceOf(key: string) {
+    return this.spaces
+      .find((s) => s.id === key)
+      ?.members.map((m: any) => m.name)
+      .join(', ')
+  }
+  label(key: string) {
+    return this.spaces.find((s) => s.id === key)?.name
+  }
+  job(key: string) {
+    return this.here.jobs.find((j: any) => j.id === key)
+  }
+  share(j: any) {
+    const anchors = j.findings.filter((f: any) => this.selected[j.id + f.anchor]).map((f: any) => f.anchor)
+    this.act('share', { id: j.id, anchors })
+  }
+  inviteSomeone() {
+    this.act('invite', { role: this.role }, (r) => (this.link = r.url))
+  }
+  async copy() {
+    await this.attempt(() => navigator.clipboard.writeText(this.link))
+  }
+  edit(id?: string, version?: number) {
+    this.attempt(async () => {
+      const scope = this.here.id
+      const d = id ? await api('doc', { id, version }) : { title: '', body: '', head: 0 }
+      if (scope === this.here.id) {
+        this.doc = d
+        this.clash = null
+      }
+    })
+  }
+  save() {
+    const { id, title, head, body } = this.doc
+    this.act('save', { id, title, base: head, body }, () => (this.doc = null)).then(() => {
+      if (this.problem.includes('Document changed'))
+        this.attempt(async () => (this.clash = await api('doc', { id })))
+    })
+  }
+  conflict(c: any) {
+    return this.here.docs.find((d: any) => d.id === c.doc)
+  }
+  matches(text: string) {
+    return text.toLowerCase().includes(this.query.toLowerCase())
+  }
+}
+bootstrapApplication(JustMaple).catch(console.error)
