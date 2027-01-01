@@ -20,7 +20,13 @@ export function alertsFor(spaces: any[], actor: string, choices: { key: string }
     if (r?.id && (s.role === 'owner' || (r.editor === actor && r.canClaim)))
       add('recover-' + r.id, 'Owner access lost', 'people', r.expires)
     if (s.archived) continue
-    if (s.id === actor) for (const c of choices) add('choose-' + c.key, 'Choose a Space', 'chat')
+    if (s.id === actor) {
+      for (const c of choices) add('choose-' + c.key, 'Choose a Space', 'chat')
+      for (const turn of s.messages || []) {
+        if (turn.corrections?.length)
+          add('narrow-' + turn.id, 'Choose a review', 'chat', undefined, turn.at)
+      }
+    }
     if (r?.proposal && !r.accepted && r.editor === actor)
       add('nominate-' + r.proposal, 'Review nomination', 'people')
     if (s.transfer?.recipient === actor)

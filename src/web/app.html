@@ -77,6 +77,9 @@
                 <div class="says">{{m.removed?'Content removed':m.text}}</div></article>
                 @if(m.answer){<p class="result">{{m.answer}}</p>}
                 @if(m.transferred&&!offline){<jm-why [path]="'/messages/'+m.id+'/why'" />}
+                @if(m.corrections && !offline){
+                  <jm-narrow [turn]="m" [spaces]="spaces" (choose)="act('narrow',$event)"/>
+                }
                 @if(m.status){
                   <section class="result" aria-label="Work status">
                     <small class="sub">Status at {{m.at | date:'short'}}</small>

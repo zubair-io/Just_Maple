@@ -388,4 +388,12 @@ In your own conversation, choose **Correct review** on a queued, running or wait
 
 The server advances the generation inside the same transaction as the scope change. A call already sent to Ollama can finish and still counts toward usage. Its answer cannot publish. Renewing an expired preview keeps the narrowed document list.
 
-Run `JM_CORRECT=1 tools/trial.sh` after building. The disposable host holds a real Muse response across the correction. Two browser accounts check that nothing changes before approval and that the Editor can read the newly approved finding. This covers the explicit control. Interpreting a free-text correction across concurrent reviews still needs separate coverage.
+Run `JM_CORRECT=1 tools/trial.sh` after building. The disposable host holds a real Muse response across the correction. Two browser accounts check that nothing changes before approval and that the Editor can read the newly approved finding. This covers the explicit control.
+
+### Narrow a review from personal chat
+
+Try “Actually only review the first document” or “Just check the last file”. Document positions follow the review’s original input order. The server offers up to six eligible personal reviews with at least two documents. Check the source, document revision, audience and original instruction before choosing a row. Nothing runs until you choose. With more matches, use **Correct review** on the specific result. Other kinds of changes, including a new destination, still use that control.
+
+An outstanding choice appears on the Spaces graph. Its links are checked against current access and the original generation each time the conversation loads. A stale choice cannot dispatch a replacement. Choosing a row returns focus to the original review. Dismissing leaves the reviews alone.
+
+Run `JM_CORRECT=1 JM_NARROW=1 tools/trial.sh` with local Muse. The trial holds a response, queues another review, asks in chat, reloads, reopens the graph decision and chooses by keyboard at phone width. It checks the two generations before explicitly stopping the other review, then verifies the fresh share as the Editor.

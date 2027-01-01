@@ -1,3 +1,4 @@
+import { narrow, withCorrections } from './narrow'
 import { correctReview, renewReview, reviewDecision } from './review-decisions'
 import './erasure'
 import { viewerLimit, viewerReads, setViewerLimit } from './viewer'
@@ -59,9 +60,13 @@ export function snapshot(me: any, selected?: Set<string>) {
       editors: editing.get(d.id) || [],
     }))
     const messages = all(
-      `SELECT m.*,m.text IS NULL removed,p.name,EXISTS(SELECT 1 FROM transfer_messages WHERE message=m.id) AS transferred,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE m.scope=? AND (
+      `SELECT m.*,n.position,n.candidates,m.text IS NULL removed,p.name,EXISTS(SELECT 1 FROM transfer_messages WHERE message=m.id) AS transferred,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor LEFT JOIN narrowing n ON n.message=m.id WHERE m.scope=? AND (
         m.rowid IN (SELECT rowid FROM messages WHERE scope=? ORDER BY rowid DESC LIMIT 100)
-        OR m.job IN (SELECT j.id FROM jobs j WHERE j.scope=? AND j.actor=? AND j.state IN ('blocked','waiting')
+        OR (n.message IS NOT NULL AND EXISTS(
+          SELECT 1 FROM json_each(n.candidates) c JOIN jobs r ON r.id=json_extract(c.value,'$.id')
+          WHERE r.generation=json_extract(c.value,'$.generation') AND r.state IN ('running','queued','waiting')
+          AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=r.id)))
+        OR m.job IN (SELECT j.id FROM jobs j WHERE j.scope=? AND j.actor=? AND (j.state IN ('blocked','waiting') OR (j.kind='review' AND j.state IN ('running','queued')))
           AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=j.id))
       ) ORDER BY m.rowid DESC`,
       s.id,s.id,s.id,actor,
@@ -76,7 +81,7 @@ export function snapshot(me: any, selected?: Set<string>) {
     const jobs = all(
       `SELECT j.*,p.name FROM jobs j JOIN people p ON p.id=j.actor WHERE j.scope=? AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=j.id) AND (
         j.rowid IN (SELECT rowid FROM jobs WHERE scope=? AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=jobs.id) ORDER BY updated DESC LIMIT 100)
-        OR (j.actor=? AND j.state IN ('blocked','waiting'))
+        OR (j.actor=? AND (j.state IN ('blocked','waiting') OR (j.kind='review' AND j.state IN ('running','queued'))))
       ) ORDER BY j.updated DESC`,
       s.id,s.id,actor,
     )
@@ -119,7 +124,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       members,
       invitations,
       docs,
-      messages: withStatus(messages, jobs, list),
+      messages: withCorrections(withStatus(messages, jobs, list), jobs),
       notes,
       jobs,
       conflicts,
@@ -188,6 +193,7 @@ function change(actor: string, b: any) {
   }
   if (b.action === 'judge') return judge(actor, b)
   if (b.action === 'ask') return ask(actor, b)
+  if (b.action === 'narrow') return narrow(actor, b)
   if (b.action === 'correct') return correctReview(actor, b)
   if (b.action === 'renew') return renewReview(actor, b)
   if (b.action === 'retry') {

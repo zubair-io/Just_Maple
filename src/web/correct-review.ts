@@ -129,3 +129,66 @@ export class CorrectReview {
       })
   }
 }
+
+@Component({
+  selector: 'jm-narrow',
+  template: `
+    <section class="result" tabindex="-1" [id]="'narrow-' + turn().id" aria-label="Review correction">
+      <h3>
+        {{ turn().corrections.length > 1 ? 'Which review should change?' : 'Recheck only this document?' }}
+      </h3>
+      <p>
+        Rechecking replaces the findings, clears selections and uses the Space allowance. Sharing still needs
+        approval.
+      </p>
+      @for (c of turn().corrections; track c.id) {
+        <button
+          class="row"
+          [disabled]="!available(c)"
+          (click)="choose.emit({ message: turn().id, id: c.id, generation: c.generation })"
+        >
+          <span
+            >Recheck {{ document(c)?.title || 'Unavailable' }} · revision {{ c.document.head }}
+            <small
+              >{{ space(c.source)?.name }} · {{ c.target ? 'For ' + space(c.target)?.name : 'Private' }} ·
+              {{ time(c.created) }}</small
+            >
+            <small>{{ c.prompt }}</small></span
+          >
+        </button>
+      }
+      <button class="pill" (click)="choose.emit({ message: turn().id, id: null })">
+        Keep reviews unchanged
+      </button>
+    </section>
+  `,
+  styles: [
+    `
+      button.row span {
+        overflow-wrap: anywhere;
+        white-space: normal;
+        min-width: 0;
+      }
+      small {
+        display: block;
+      }
+    `,
+  ],
+})
+export class NarrowReview {
+  turn = input.required<any>()
+  spaces = input.required<any[]>()
+  choose = output<any>()
+  space(id: string) {
+    return this.spaces().find((s) => s.id === id)
+  }
+  document(c: any) {
+    return this.space(c.source)?.docs.find((d: any) => d.id === c.document.id)
+  }
+  available(c: any) {
+    return this.document(c)?.head === c.document.head && (!c.target || !!this.space(c.target))
+  }
+  time(at: number) {
+    return new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' })
+  }
+}
