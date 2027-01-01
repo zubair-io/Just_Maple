@@ -1,5 +1,6 @@
 // Acquire before importing the store, migrating data or publishing the worker endpoint.
 import './host-lease'
+import { type AuditContext, recordDenial, expireDenials } from './denials'
 import { attention, macAlerts, dispatch, subscribe, unsubscribe } from './notifications'
 import { dueEstimate, estimate } from './spending'
 import { events, stateFor, closeStreams } from './live'
@@ -33,7 +34,7 @@ const worker = existsSync(workerFile)
   ? JSON.parse(readFileSync(workerFile, 'utf8'))
   : { token: secret(), queue: 'jm-' + id() }
 const json = (data: any) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
-async function handle(req: Request) {
+async function handle(req: Request, audit: AuditContext) {
   const url = new URL(req.url)
   const path = url.pathname
   if (path.startsWith('/internal/')) {
@@ -70,6 +71,7 @@ async function handle(req: Request) {
     )
     const current = who(req)
     requireThat(current, 'Sign in again', 401)
+    audit.actor = current.id
     if (path === '/attention') {
       requireThat(current.active)
       return json(attention(current, req.headers.get('X-Maple-Alert') ?? undefined))
@@ -101,6 +103,7 @@ async function handle(req: Request) {
     )
     const current = who(req)
     requireThat(current?.active, 'Sign in again', 401)
+    audit.actor = current.id
     if (req.method === 'PUT') subscribe(current, alerts[1], await req.json())
     else if (req.method === 'DELETE') unsubscribe(current, alerts[1])
     else requireThat(false)
@@ -120,6 +123,8 @@ async function handle(req: Request) {
     return json(me ? stateFor(me, b?.cursor) : { setup: !one('SELECT 1 FROM people WHERE active=1') })
   if (path.startsWith('/auth/')) return auth(path.slice(6), b, me, req)
   requireThat(me?.active, 'Sign in again', 401)
+  audit.actor = me.id
+  audit.body = b
   if (path === '/mac-alerts') return json(macAlerts(me, b))
   if (pulse) {
     requireThat(
@@ -163,15 +168,24 @@ const server = Bun.serve({
   maxRequestBodySize: 3000000,
   idleTimeout: 200,
   async fetch(req) {
+    const audit: AuditContext = {}
     try {
-      return await handle(req)
+      return await handle(req, audit)
     } catch (e) {
       if (e instanceof SpaceChoice)
         return Response.json(
           { error: e.message, choice: e.choice },
           { status: e.status, headers: { 'Cache-Control': 'no-store' } },
         )
-      if (e instanceof Problem) return Response.json({ error: e.message }, { status: e.status })
+      if (e instanceof Problem) {
+        try {
+          recordDenial(audit, new URL(req.url).pathname, e.status)
+        } catch {
+          // Preserve the denial even if local diagnostics cannot be written.
+          console.error('Unable to record access decision')
+        }
+        return Response.json({ error: e.message }, { status: e.status })
+      }
       console.error(e instanceof Error ? e.name : 'Failed request')
       return Response.json({ error: 'Request failed. Check your connection and try again.' }, { status: 400 })
     }
@@ -182,6 +196,15 @@ const staging = workerFile + '.' + id()
 writeFileSync(staging, JSON.stringify({ ...worker, port }), { mode: 0o600, flag: 'wx' })
 renameSync(staging, workerFile)
 recover()
+function maintainAudit() {
+  try {
+    expireDenials()
+  } catch {
+    console.error('Unable to prune access decisions')
+  }
+}
+maintainAudit()
+const auditTimer = setInterval(maintainAudit, 3600000)
 let polling = false
 const alertsTimer = setInterval(async () => {
   if (polling) return
@@ -195,6 +218,7 @@ const alertsTimer = setInterval(async () => {
   }
 }, 5000)
 function shutdown() {
+  clearInterval(auditTimer)
   clearInterval(alertsTimer)
   closeStreams()
   const drained = server.stop(false)
