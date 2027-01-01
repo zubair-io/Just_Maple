@@ -1,3 +1,4 @@
+import { reference, excerpt } from './memory'
 import {
   access,
   all,
@@ -36,18 +37,32 @@ export function valid(j: any) {
     requireThat(t.epoch === j.targetEpoch && s.role === 'owner', 'Review sharing permissions again', 409)
   }
 }
-function refs(actor: string, text: string) {
+function refs(actor: string, text: string, reader?: string) {
   const names = spaces(actor).filter((s) => !s.archived)
-  const matches = names.filter((s) =>
-    new RegExp(
-      '(?:^|[^\\p{L}\\p{N}])' + s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])',
-      'iu',
-    ).test(text),
-  )
-  return matches.sort(
+  const matches = names
+    .flatMap((s) => [
+      s,
+      ...all('SELECT name FROM aliases WHERE space=?', s.id).map((a) => ({ ...s, name: a.name })),
+    ])
+    .filter((s) =>
+      new RegExp(
+        '(?:^|[^\\p{L}\\p{N}])' + s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])',
+        'iu',
+      ).test(text),
+    )
+  const sorted = matches.sort(
     (a, b) =>
       text.toLowerCase().indexOf(a.name.toLowerCase()) - text.toLowerCase().indexOf(b.name.toLowerCase()),
   )
+  if (reader && !/\b(put|save|copy|send|share|add|transfer)\b/i.test(text))
+    return sorted.filter((m) => m.id === reader).slice(0, 1)
+  for (const m of sorted)
+    requireThat(
+      !sorted.some((n) => n.id !== m.id && n.name.toLowerCase() === m.name.toLowerCase()),
+      'Select the intended Space first',
+      409,
+    )
+  return sorted.filter((m, i) => sorted.findIndex((n) => n.id === m.id) === i)
 }
 export function ask(actor: string, b: any) {
   const text = word(b.text, 262144),
@@ -59,13 +74,13 @@ export function ask(actor: string, b: any) {
     requireThat(here.epoch === b.epoch, 'Space changed. Check the audience before resending.', 409)
   if (b.reader && b.readerEpoch !== undefined)
     requireThat(access(actor, b.reader).epoch === b.readerEpoch, 'Reader permissions changed.', 409)
-  if (personal && /^remember(?: that)?\s+/i.test(text) && !text.includes('\n')) {
+  if (personal && !b.reply && !b.reader && /^remember(?: that)?\s+/i.test(text) && !text.includes('\n')) {
     const value = word(text.replace(/^remember(?: that)?\s+/i, ''), 2000)
     const message = append(actor, scope, text, null, 'Saved to your private memory.')
     run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, message, value)
     return { message }
   }
-  if (/^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
+  if (!b.reply && /^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
     const jobs = all(
       'SELECT state,kind FROM jobs WHERE actor=? AND scope=? AND (source=? OR source IN (SELECT space FROM members WHERE person=?)) ORDER BY updated DESC LIMIT 5',
       actor,
@@ -76,15 +91,12 @@ export function ask(actor: string, b: any) {
     const answer = jobs.map((j) => j.kind + ' · ' + j.state).join('\n') || 'No recent work here.'
     return { message: append(actor, scope, text, null, answer) }
   }
-  const matches = personal ? refs(actor, text) : []
-  const review = /\b(review|audit|missing tests|find gaps)\b/i.test(text)
+  const matches = personal && !b.reply ? refs(actor, text, b.reader) : []
+  const review = !b.reply && /\b(review|audit|missing tests|find gaps)\b/i.test(text)
   const count = /\b(count|how many)\b/i.test(text) && /\b(documents?|docs?)\b/i.test(text)
-  const follow = b.reply
-    ? one('SELECT * FROM jobs WHERE id=? AND actor=? AND scope=?', b.reply, actor, scope)
-    : null
+  const follow = b.reply ? reference(actor, scope, b.reply) : null
   if (b.reply) {
-    requireThat(follow)
-    valid(follow)
+    excerpt(follow, text)
   }
   if (follow && b.reader) requireThat(b.reader === follow.source)
   const source = personal
@@ -107,7 +119,7 @@ export function ask(actor: string, b: any) {
   if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
   const docs = documentHeads(source)
   const counted =
-    count && source !== actor
+    !follow && count && source !== actor
       ? s.name + ' has ' + docs.length + ' document' + (docs.length === 1 ? '' : 's') + '.'
       : ''
   if (
@@ -119,7 +131,7 @@ export function ask(actor: string, b: any) {
   ) {
     const rest = text
       .toLowerCase()
-      .replace(s.name.toLowerCase(), '')
+      .replace((matches.find((m) => m.id === source)?.name || s.name).toLowerCase(), '')
       .replace(/\b(count|the|how|many|documents?|docs|are|in|does|have)\b|[?@.\s]/g, '')
     if (!rest) return { message: append(actor, scope, text, null, counted, source) }
   }
@@ -135,7 +147,7 @@ export function ask(actor: string, b: any) {
   const inputs = docs.map((d) => ({ id: d.id, head: d.head }))
   const state = s.model ? 'queued' : 'blocked'
   const detail = s.model ? counted || 'Queued' : 'Connect a local model in this Space, then retry.'
-  const prompt = target ? text.replaceAll(dest.name, '[destination]') : text
+  const prompt = target ? text.replaceAll(matches.find((m) => m.id === target)!.name, '[destination]') : text
   run(
     `INSERT INTO jobs(id,actor,scope,source,target,kind,prompt,state,generation,created,updated,detail,model,epoch,targetEpoch,base,doc,inputs)
     VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
@@ -198,6 +210,7 @@ export function verifyFindings(data: any, docs: any[]) {
 export const controllers = new Map<string, AbortController>()
 export function loadInputs(j: any) {
   const data = JSON.parse(j.inputs)
+  if (data.reply) return []
   const heads = documentHeads(j.source)
   requireThat(
     heads.length === data.docs.length &&

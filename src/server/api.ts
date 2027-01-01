@@ -1,3 +1,4 @@
+import { suppress } from './memory'
 import {
   access,
   all,
@@ -41,18 +42,18 @@ export function snapshot(me: any) {
         : []
     const docs = all('SELECT id,title,head FROM documents WHERE space=?', s.id)
     const messages = all(
-      `SELECT m.*,p.name FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
+      `SELECT m.*,p.name,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor WHERE scope=? ORDER BY m.rowid DESC LIMIT 100`,
       s.id,
     )
       .reverse()
       .map((m) =>
-        m.protected && !allowed.includes(m.protected)
+        m.unavailable || (m.protected && !allowed.includes(m.protected))
           ? { ...m, job: null, protected: null, answer: 'Result no longer available' }
           : m,
       )
     const notes = all('SELECT * FROM notes WHERE scope=? AND body IS NOT NULL', s.id)
     const jobs = all(
-      `SELECT j.*,p.name FROM jobs j JOIN people p ON p.id=j.actor WHERE j.scope=? ORDER BY j.updated DESC LIMIT 100`,
+      `SELECT j.*,p.name FROM jobs j JOIN people p ON p.id=j.actor WHERE j.scope=? AND NOT EXISTS(SELECT 1 FROM suppressed WHERE job=j.id) ORDER BY j.updated DESC LIMIT 100`,
       s.id,
     )
       .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
@@ -104,6 +105,11 @@ function change(actor: string, b: any) {
       actor,
       scope,
     )
+    requireThat(
+      !one('SELECT 1 FROM suppressed WHERE job=?', b.id),
+      'That result is no longer available.',
+      409,
+    )
     requireThat(j && !j.selected, 'Already disclosed. Check the destination first.', 409)
     const src = access(actor, j.source)
     requireThat(src.model && !src.archived, 'Connect a model first.', 409)
@@ -129,10 +135,11 @@ function change(actor: string, b: any) {
   if (b.action === 'note') {
     access(actor, scope, 'editor')
     const body = word(b.body, 2000)
-    if (b.id)
+    if (b.id) {
       requireThat(
         run(
-          'UPDATE notes SET body=?,version=version+1 WHERE scope=? AND id=? AND body IS NOT NULL AND version=?',
+          'UPDATE notes SET actor=?,body=?,version=version+1 WHERE scope=? AND id=? AND body IS NOT NULL AND version=?',
+          actor,
           body,
           scope,
           b.id,
@@ -141,11 +148,18 @@ function change(actor: string, b: any) {
         'Note changed',
         409,
       )
-    else run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, null, body)
+      suppress(b.id)
+      invalidate(scope)
+    } else run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, null, body)
     return {}
   }
   if (b.action === 'forget') {
     access(actor, scope, 'editor')
+    requireThat(
+      one('SELECT 1 FROM notes WHERE id=? AND scope=? AND version=?', b.id, scope, b.version ?? 1),
+      'Note changed',
+      409,
+    )
     requireThat(
       run(
         'UPDATE notes SET body=NULL,version=version+1 WHERE id=? AND scope=? AND body IS NOT NULL',
@@ -153,6 +167,7 @@ function change(actor: string, b: any) {
         scope,
       ).changes,
     )
+    suppress(b.id)
     invalidate(scope)
     return {}
   }
@@ -187,6 +202,7 @@ function change(actor: string, b: any) {
   access(actor, scope, 'owner')
   switch (b.action) {
     case 'rename':
+      run('INSERT OR IGNORE INTO aliases VALUES(?,?)', scope, s.name)
       run('UPDATE spaces SET name=? WHERE id=?', word(b.name, 60), scope)
       break
     case 'invite': {

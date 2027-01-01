@@ -84,3 +84,85 @@ test('personal memory keeps its source and handles a lost response exactly once'
   expect(one('SELECT body FROM notes WHERE id=?', note.id).body).toBeNull()
   expect(one('SELECT text FROM messages WHERE id=?', first.message).text).toBe(request.text)
 })
+
+const { search, versions } = await import('../../src/server/memory')
+const { execute } = await import('../../src/server/inference')
+async function capture(job: string) {
+  const old = globalThis.fetch
+  let request: any
+  try {
+    globalThis.fetch = (async (_: unknown, init: any) => {
+      request = JSON.parse(init.body)
+      return Response.json({ choices: [{ message: { content: 'Derived answer' } }] })
+    }) as any
+    await execute(job, 1)
+    const result = one('SELECT state,detail FROM jobs WHERE id=?', job)
+    expect(result.state, result.detail).toBe('ready')
+    return JSON.parse(request.messages[1].content)
+  } finally {
+    globalThis.fetch = old
+  }
+}
+test('older messages survive 10k turns, corrections and forget suppress original and derived context', async () => {
+  const { append, db } = await import('../../src/server/store')
+  const person = id()
+  run('INSERT INTO people VALUES(?,?,1,?)', person, 'Test', 'local')
+  append(person, person, 'The canopy opens in June')
+  append(b, b, 'The canopy opens in September')
+  db.transaction(() => {
+    for (let i = 0; i < 10000; i++) append(person, person, 'Unrelated ' + i)
+  })()
+  const { message } = call(person, person, 'ask', { text: 'Remember that Skylight is green' })
+  const n = one('SELECT id FROM notes WHERE source=?', message)
+  const first = call(person, person, 'ask', { text: 'When does the canopy open?' })
+  const packet = await capture(first.job)
+  expect(packet.retrieved.map((x: any) => x.text)).toEqual(['The canopy opens in June'])
+  expect(packet.notes[0].body).toBe('Skylight is green')
+  const child = call(person, person, 'ask', { reply: first.job, text: 'Explain' })
+  await capture(child.job)
+  call(person, person, 'note', { id: n.id, version: 1, body: 'Skylight is purple' })
+  expect(() => call(person, person, 'note', { id: n.id, version: 1, body: 'stale' })).toThrow()
+  expect(versions(person, person, n.id)).toHaveLength(2)
+  expect(() => call(person, person, 'ask', { reply: child.job, text: 'Explain' })).toThrow()
+  const updated = await capture(call(person, person, 'ask', { text: 'What colour?' }).job)
+  expect(JSON.stringify(updated)).not.toMatch(/green|Derived answer/)
+  expect(updated.notes[0].body).toContain('purple')
+  call(person, person, 'forget', { id: n.id, version: 2 })
+  expect(one('SELECT * FROM note_history WHERE note=?', n.id)).toBeNull()
+  expect(search(person, person, 'Skylight')).toEqual([])
+  expect(one('SELECT text FROM messages WHERE id=?', message).text).toContain('green')
+  const after = await capture(call(person, person, 'ask', { text: 'What colour?' }).job)
+  expect(JSON.stringify(after)).not.toMatch(/Skylight|Derived answer/)
+})
+test('renames, ambiguous names, model change, reorder and access loss preserve the original boundary', async () => {
+  const space = call(a, a, 'create', { name: 'Birches' }).id
+  call(a, space, 'model', { model: 'first' })
+  const doc = call(a, space, 'save', { base: 0, title: 'Short', body: 'one two' })
+  run("INSERT INTO members VALUES(?,?,'viewer')", space, b)
+  const { job } = call(b, b, 'ask', { text: 'Review Birches' })
+  const items = verifyFindings(
+    {
+      findings: [
+        { quote: 'one', item: 'First test' },
+        { quote: 'two', item: 'Second test' },
+      ],
+    },
+    documentHeads(space),
+  )
+  run("UPDATE jobs SET state='ready',findings=? WHERE id=?", JSON.stringify(items), job)
+  call(a, space, 'rename', { name: 'Woodland' })
+  expect(call(b, b, 'ask', { text: 'How many documents in Birches?' }).message).toBeTruthy()
+  call(b, b, 'create', { name: 'Birches' })
+  expect(() => call(b, b, 'ask', { text: 'Review Birches' })).toThrow('Select the intended Space')
+  call(a, space, 'model', { model: 'second' })
+  call(a, space, 'save', { ...doc, base: 1, title: 'Short', body: 'two one' })
+  const follow = call(b, b, 'ask', { text: 'Expand the second finding', reply: job })
+  const packet = await capture(follow.job)
+  expect(packet.referencedResult).toEqual([{ ...items[1], outdated: true }])
+  expect(packet.documents).toEqual([])
+  expect(one('SELECT model FROM jobs WHERE id=?', follow.job).model).toBe('second')
+  call(a, space, 'role', { person: b, role: 'remove' })
+  expect(() => search(b, space, 'two')).toThrow()
+  run("INSERT INTO members VALUES(?,?,'viewer')", space, b)
+  expect(() => call(b, b, 'ask', { text: 'Expand the second finding', reply: job })).toThrow()
+})

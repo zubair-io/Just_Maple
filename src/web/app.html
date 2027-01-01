@@ -106,9 +106,39 @@
           }
           @case('notes'){
             <p class="sub">{{personal?'Only you':'Visible to everyone here'}}</p>
-            @for(n of here.notes;track n.id){<div class="row"><span>{{n.body}}</span>
-              @if(here.role!=='viewer'){<button class="pill" (click)="act('forget',{id:n.id})">Forget</button>}</div>}
-            @if(here.role!=='viewer'){<textarea class="field" aria-label="New decision" [(ngModel)]="note"></textarea><button class="pill go" (click)="act('note',{body:note});note=''">Remember</button>}
+            <form class="recall" (ngSubmit)="lookup()">
+              <label>Search this Space<input class="field" name="query" maxlength="200" [(ngModel)]="query"></label>
+              <button class="pill" [disabled]="!query.trim()">Search</button>
+            </form>
+            @if(memoryState.results;as rows){
+              @for(r of rows; track $index){
+                <p class="sub">{{memoryState.history?r.name+' · '+date(r.at):r.kind}} · v{{r.version}}</p>
+                <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{r.body||r.text}}</p>
+              }@empty{<p>No matches</p>}
+              <button class="pill" (click)="memoryState.results=null">Dismiss</button>
+            }
+            @if(!memoryState.results||memoryState.history){<h3 class="decisions">Decisions</h3>
+            @for(n of here.notes;track n.id){
+              <p style="overflow-wrap:anywhere">{{n.body}}</p>
+              <div class="acts">
+                <button class="pill" (click)="lookup(n)">History</button>
+                @if(here.role!=='viewer'){
+                  <button class="pill" (click)="memoryState={edit:n};note=n.body">Correct</button>
+                  <button class="pill" (click)="memoryState.forget=n">Forget</button>
+                }
+              </div>
+              @if(memoryState.forget?.id===n.id){
+                <p>Erase all versions of this decision? Original chat messages remain readable.</p>
+                <button class="pill" (click)="act('forget',{id:n.id,version:memoryState.forget.version})">Confirm forget</button>
+                <button class="pill" (click)="memoryState.forget=null">Cancel</button>
+              }
+            }
+            }
+            @if(here.role!=='viewer'&&!memoryState.results){
+              <label>{{memoryState.edit?'Correct decision':'New decision'}}<textarea class="field" [(ngModel)]="note" maxlength="2000"></textarea></label>
+              <button class="pill go" [disabled]="!note.trim()" (click)="saveDecision()">{{memoryState.edit?'Save correction':'Remember'}}</button>
+              @if(memoryState.edit){<button class="pill" (click)="memoryState={};note=''">Cancel</button>}
+            }
           }
           @case('docs'){
             @for(c of here.conflicts;track c.id){
@@ -163,7 +193,9 @@
                       }
                     }
                     @if(j.usage){
-                      <details><summary>Why?</summary><p>{{j.usage.model}} · {{j.usage.input}} in · {{j.usage.output}} out · Local price unavailable</p>
+                      @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
+                      <details><summary>Why?</summary>
+                        @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}<p>{{j.usage.model}} · {{j.usage.input}} in · {{j.usage.output}} out · Local price unavailable</p>
                         @if(j.receipt){<p>Saved revision {{j.receipt.version}} checked against the approved items.</p>}
                       </details>
                       @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}

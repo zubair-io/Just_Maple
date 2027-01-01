@@ -38,3 +38,11 @@ The Pi Roam review highlighted replaceable execution, replay safety and attentio
 ## Remaining gates
 
 The current local client refreshes scoped snapshots. It lacks cursor-based event delivery, cross-device or tab-close draft recovery, general multi-step planning, a complete memory graph, passkey management and native system-browser handoff. Only the local Ollama adapter is connected. Do not assume fair scheduling, production quotas, encrypted operator storage, failover, restore, push delivery, ownership succession or full history deletion. The Apple container is a build target. Browser sign-in is the tested path. Never expose this development server or Temporal to the internet.
+
+## Find a decision and follow up
+
+Open Memory in the personal Space or a shared Space. Search looks for words in that Space's current decisions, document heads and eligible authored messages. Use History to see prior wording, contributor and date. Correct checks the version you started editing. Forget removes the version records and suppresses the original memory command and dependent answers from future retrieval. The original command remains in its conversation. Separately entered copies, backups, exports and previously disclosed text are outside this operation.
+
+Open Why on a result to check its inputs. Follow up on a review and ask about the second finding. The request uses the original numbered finding, with an older-revision indicator if necessary. It runs on the current Space model without resending the thread or entire document. An ambiguous former Space name requires selection. Removing a reader prevents reuse of their private results even if they rejoin.
+
+The disposable test uses synthetic decisions, two virtual passkeys, an API restart and local inference. The policy suite inspects model payloads with a stand-in and 10,000 unrelated messages. It checks model replacement, rename collisions, document reorder, correction, removal and rejoin. These tests do not measure real-world recall. Search builds a temporary per-request FTS index, so work grows with Space history. Large contexts still block. Automatic extraction, historical questions in chat and complete purge are pending.
