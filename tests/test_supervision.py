@@ -122,6 +122,22 @@ time.sleep(15)
                 with self.assertRaisesRegex(RuntimeError, "outside JM_DATA"):
                     Supervisor(Path(home), "temporal")
 
+    def test_restored_mount_permissions_fail_before_launch(self):
+        with tempfile.TemporaryDirectory() as root:
+            home = Path(root) / "data"
+            journal_dir = Path(root) / "journal"
+            home.mkdir()
+            journal_dir.mkdir()
+            config = self.external_env(home)
+            config["JM_RECOVERY_JOURNAL"] = str(journal_dir / "authority.sqlite")
+            with patch.dict(os.environ, config):
+                with patch("tools.supervise.os.access", side_effect=lambda path, mode: Path(path) != home):
+                    with self.assertRaisesRegex(RuntimeError, "JM_DATA is not writable"):
+                        Supervisor(home, "temporal")
+                with patch("tools.supervise.os.access", side_effect=lambda path, mode: Path(path) != journal_dir):
+                    with self.assertRaisesRegex(RuntimeError, "Recovery journal directory is not writable"):
+                        Supervisor(home, "temporal")
+
     def test_external_temporal_must_be_healthy_before_bun_starts(self):
         with tempfile.TemporaryDirectory() as home:
             with patch.dict(os.environ, self.external_env(home)):
