@@ -426,3 +426,62 @@ test('removing a passkey also invalidates an outstanding native code and its liv
   expect(passkeys(actor)).toHaveLength(1)
   expect(() => removeKey(actor, passkeys(actor)[0].handle, first)).toThrow()
 })
+test('a viewer without a model privately expands one exact change against the Space allowance', async () => {
+  const space = call(a, a, 'create', { name: 'Teams' }).id
+  const viewer = id()
+  run("INSERT INTO people VALUES(?, 'Guest',1,NULL)", viewer)
+  run("INSERT INTO members VALUES(?,?,'viewer')", space, viewer)
+  call(a, space, 'model', { model: 'team-local' })
+  call(viewer, viewer, 'ask', { text: 'Remember my PRIVATE-MARKER' })
+  const doc = call(a, space, 'save', { title: 'Plan', base: 0, body: 'Original line' })
+  call(a, space, 'save', { ...doc, title: 'Plan', base: 1, body: 'Original line\nBuild Wednesday' })
+  call(a, space, 'save', { title: 'Other', base: 0, body: 'UNRELATED-MARKER' })
+  const ask = (text: string, reply?: string) => call(viewer, viewer, 'ask', { text, reader: space, reply })
+  const list = ask('What changed?').job
+  const read = () => snapshot({ id: viewer, active: 1 }).sections[0].jobs.find((j: any) => j.id === list)
+  expect(read().state).toBe('ready')
+  expect(read().changes[1]).toMatchObject({ revision: 2, title: 'Plan', anchor: 2 })
+  expect(one('SELECT 1 FROM calls WHERE job=?', list)).toBeNull()
+  call(a, space, 'save', { ...doc, title: 'Plan', base: 2, body: 'NEWER-MARKER' })
+  expect(() => ask('Expand the 9th result', list)).toThrow()
+  const follow = ask('Expand the second one', list).job
+  const packet = await capture(follow)
+  expect(packet.referencedResult).toHaveLength(1)
+  expect(packet.referencedResult[0]).toMatchObject({ revision: 2, anchor: 2, outdated: true })
+  expect(JSON.stringify(packet)).toContain('Build Wednesday')
+  expect(JSON.stringify(packet)).not.toMatch(/PRIVATE-MARKER|UNRELATED-MARKER|NEWER-MARKER/)
+  expect(one('SELECT actor,payer,model FROM calls WHERE job=?', follow)).toEqual({
+    actor: viewer,
+    payer: space,
+    model: 'team-local',
+  })
+  expect(JSON.stringify(snapshot({ id: a, active: 1 }))).not.toContain('Expand the second one')
+  run('DELETE FROM members WHERE space=? AND person=?', space, viewer)
+  expect(read()).toBeUndefined()
+  expect(() => ask('Expand the second one', list)).toThrow()
+})
+
+test('a model-free change list preserves Unicode, caps text and leaves unrelated requests alone', () => {
+  const owner = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', owner, 'Reader')
+  const space = call(owner, owner, 'create', { name: 'Studio' }).id
+  const ask = (text: string) => call(owner, owner, 'ask', { text, reader: space })
+  const empty = ask('What changed?')
+  expect(one('SELECT answer FROM messages WHERE id=?', empty.message).answer).toContain(
+    'No document revisions',
+  )
+  const doc = call(owner, space, 'save', { title: 'Design', base: 0, body: '👋🏽 Maple 🌳' })
+  call(owner, space, 'save', { ...doc, title: 'Design', base: 1, body: '👋🏽 Maple 🌱' })
+  call(owner, space, 'save', { ...doc, title: 'Design', base: 2, body: '👋🏽 Maple 🌱' + '🍁'.repeat(500) })
+  const list = ask('Show recent changes').job
+  const read = () => snapshot({ id: owner, active: 1 }).sections[0].jobs.find((j: any) => j.id === list)
+  expect(read().changes[1]).toMatchObject({ removed: '🌳', added: '🌱' })
+  expect(read().changes[0].added).toBe('🍁'.repeat(400) + '…')
+  const other = ask('What changed? How do I publish the document?')
+  expect(one('SELECT kind FROM jobs WHERE id=?', other.job).kind).not.toBe('changes')
+  run('DELETE FROM revisions WHERE doc=? AND version=1', doc.id)
+  expect(read().changes.map((c: any) => c.anchor)).toEqual([1])
+  expect(() => call(owner, owner, 'ask', { text: 'Expand the second change', reply: list })).toThrow(
+    'no longer available',
+  )
+})

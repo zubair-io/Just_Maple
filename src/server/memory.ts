@@ -1,3 +1,4 @@
+import { changeResult } from './changes'
 import { Database } from 'bun:sqlite'
 import { access, all, one, run, requireThat, word } from './store'
 
@@ -95,14 +96,15 @@ export function reference(actor: string, scope: string, key: string) {
 }
 export function excerpt(job: any, prompt: string) {
   const findings = JSON.parse(job.findings)
-  if (!findings) return job.detail
+  if (!findings && job.kind !== 'changes') return job.detail
   const match = prompt.match(
-    /\b(first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)?\s+(?:finding|item|point)\b|\b(?:finding|item|point)\s*#?(\d+)\b/i,
+    /\b(first|second|third|fourth|fifth|\d+)(?:st|nd|rd|th)?\s+(?:finding|item|point|result|change|one)\b|\b(?:finding|item|point|result|change|one)\s*#?(\d+)\b/i,
   )
   const ordinal = match?.[1]?.toLowerCase()
   const anchor =
     match &&
     (['first', 'second', 'third', 'fourth', 'fifth'].indexOf(ordinal!) + 1 || Number(ordinal || match[2]))
+  if (job.kind === 'changes') return [changeResult(job, anchor || 0)]
   const selected = match ? findings.filter((f: any) => f.anchor === anchor) : findings
   requireThat(selected.length, 'That finding does not exist.', 409)
   return selected.map((f: any) => {

@@ -5,6 +5,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS judgments(
  CREATE INDEX IF NOT EXISTS byArtifact ON judgments(job,version)`)
 
 function artifact(j: any, saved: boolean) {
+  if (j.kind === 'changes') return null
   if (!['waiting', 'ready', 'partial', 'conflict', 'verified'].includes(j.state) || !j.usage) return null
   const receipt = JSON.parse(j.receipt)
   if (saved && (!receipt || j.state !== 'verified')) return null

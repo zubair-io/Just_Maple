@@ -289,6 +289,11 @@
                       <button class="pill" (click)="go('models',j.source)">Models</button>
                       <button class="pill" (click)="act('retry',{id:j.id})">Retry</button>
                     }
+                    @if(j.changes){
+                      <jm-changes [changes]="j.changes" (open)="go('docs',j.source);edit($event.document,$event.revision)" />
+                      <p class="sub">From saved revisions · No model used</p>
+                      <button class="pill" (click)="privately(j.source,j.id)">Follow up</button>
+                    }
                     @if(j.findings){
                       @for(f of j.findings;track f.anchor){
                         <label class="pick">@if(j.state==='waiting'&&j.actor===me.id){<input type="checkbox" [(ngModel)]="selected[j.id+':'+j.generation+':'+f.anchor]">}
@@ -308,7 +313,7 @@
                           (decide)="act('judge',{id:j.id,epoch:here.epoch,saved:a===j.checked,...$event.args},$event.done)" />
                       }
                     }
-                    @if(j.usage){
+                    @if(j.usage && !j.changes){
                       @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
                       <details><summary>Why?</summary>
                         @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}<p>{{j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
