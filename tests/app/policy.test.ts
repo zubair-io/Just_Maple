@@ -331,7 +331,26 @@ test('native callback binds home, S256, state, fresh nonce and device, once only
     { state: 'other' },
   ])
     expect(() => exchange('redeem', { ...proof, signature, ...bad })).toThrow()
-  expect(exchange('redeem', { ...proof, signature }).person).toBe(a)
+  const { auth, who } = await import('../../src/server/auth')
+  const response = await auth('redeem', { ...proof, signature }, null)
+  const cookie = response.headers.get('Set-Cookie')!
+  expect(cookie).toContain('Max-Age=604800')
+  const req = new Request(origin, { headers: { cookie: cookie.split(';')[0] } })
+  const me = who(req)
+  expect(me.id).toBe(a)
+  const { expires } = one('SELECT expires FROM sessions WHERE id=?', me.session)
+  const now = Date.now
+  try {
+    Date.now = () => expires - 1
+    expect(who(req).id).toBe(a)
+    Date.now = () => expires
+    expect(who(req)).toBeNull()
+  } finally {
+    Date.now = now
+  }
+  expect(expires - now()).toBeGreaterThan(604799000)
+  await auth('signout', {}, me)
+  expect(who(req)).toBeNull()
   expect(() => exchange('redeem', { ...proof, signature })).toThrow()
   const late = issue(data, a, credential)
   const clock = Date.now
