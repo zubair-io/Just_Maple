@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core'
+import { ChangeDetectorRef, Component, inject, input, output } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { api } from './delivery'
 
@@ -73,6 +73,7 @@ import { api } from './delivery'
   `,
 })
 export class Provider {
+  private cd = inject(ChangeDetectorRef)
   scope = input.required<string>()
   endpoint = input<string>('')
   configured = input<boolean>(false)
@@ -100,6 +101,7 @@ export class Provider {
       this.error = error instanceof Error ? error.message : 'Connection failed'
     } finally {
       this.busy = false
+      this.cd.markForCheck()
     }
   }
   async remove() {
@@ -115,6 +117,7 @@ export class Provider {
       this.error = error instanceof Error ? error.message : 'Connection failed'
     } finally {
       this.busy = false
+      this.cd.markForCheck()
     }
   }
 }
