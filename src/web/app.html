@@ -217,6 +217,7 @@
             <p class="sub">Signing out a session stops its access. A saved passkey can still sign in again.</p>
             @if(shell){<p>Open this home in a browser to verify a passkey and sign out another session.</p>}
             @for(d of state.devices;track d.handle){
+              @if(d.current&&!shell){<jm-alerts [device]="d.handle"/>}
               <div class="row"><span>{{d.label}}{{d.current?' · This device':''}}<small>{{date(d.created)}} · Expires {{date(d.expires)}}</small></span>
                 @if(!d.current&&!shell){<button class="pill" [disabled]="busy" (click)="verifyClient(d.handle)">Sign out session</button>}
               </div>

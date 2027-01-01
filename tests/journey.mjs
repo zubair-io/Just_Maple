@@ -204,6 +204,7 @@ async function journey() {
   const checks = a.getByRole('checkbox')
   console.log('Muse findings', await checks.count())
   assert.ok((await checks.count()) >= 3)
+  if (process.env.JM_PUSH === "1") return (await import("./push.mjs")).trial({a,b,click,see,shot,option,nav})
   if (process.env.JM_RENEW === "1") return (await import("./renewal.mjs")).trial({a,b,click,see,shot})
   if (process.env.JM_ARCHIVE === "1")
     return (await import("./archive.mjs")).archive({ a, b, nav, option, click, see, shot, job: jobsStarted[0] })

@@ -1,3 +1,4 @@
+import { Alerts } from './notifications'
 import { Purge } from './purge'
 import { Why } from './why'
 import { spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
@@ -18,6 +19,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
 @Component({
   selector: 'jm-app',
   imports: [
+    Alerts,
     Purge,
     NgTemplateOutlet,
     Why,
@@ -43,6 +45,7 @@ class JustMaple extends DocumentEditor {
   cd = inject(ChangeDetectorRef)
   state: any = null
   width = innerWidth
+  openAttention = location.hash === '#attention'
   expanding = false
   page = 'home'
   active = ''
@@ -280,7 +283,7 @@ class JustMaple extends DocumentEditor {
   )
   constructor() {
     super()
-    if (this.invite || this.native) history.replaceState(null, '', '/')
+    if (this.openAttention || this.invite || this.native) history.replaceState(null, '', '/')
     this.refresh()
   }
   @HostListener('window:offline') disconnected() {
@@ -381,6 +384,7 @@ class JustMaple extends DocumentEditor {
         }
       }
       if (!this.me || state.pending) return
+      if (this.openAttention) { this.openAttention = false; this.go('work', this.me.id) }
       for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(this.pendingPrefix))) {
         if (!this.offline) void this.deliver(key)
       }

@@ -329,3 +329,31 @@ the previous generation gets HTTP 409. Keep private must leave the Editor's
 revision intact. Source access, model and audience changes require a new
 request. A notification is never an authorization. This trial covers
 the no-notification path and does not measure external delivery.
+
+## Receive a review alert while away
+
+On an HTTPS home, open Options → Signed-in devices → Review alerts. Turn on
+alerts and accept the browser prompt. Each session opts in independently.
+Local HTTP development has push disabled unless the operator supplies
+`JM_PUSH_CONTACT`, a public HTTPS URL or mailto contact for the push service.
+HTTPS defaults to the home origin. Relays can see the contact and timing.
+The VAPID key pair stays in the private data directory in web-push.json.
+Keep it with the home and out of logs and version control. The database
+contains private browser subscriptions and belongs in protected storage.
+
+The server accepts the configured Google, Mozilla and Apple endpoint forms
+only. It sends an encrypted random receipt on creation and once in the final
+hour. The receipt cannot authorize a command. A service worker checks the
+signed-in device and current permissions before asking the browser to display
+“Just Maple needs your attention”. Clicking opens Work from a fresh server
+read. Review details stay inside the app. A delivery with an uncertain
+outcome is not automatically repeated. Work remains authoritative.
+
+Run `npm run build` then `JM_PUSH=1 tools/trial.sh` with full Chrome installed
+and CHROME_BIN unset. The test uses local Muse, two disposable browser
+contexts, a simulated permission denial and a test subscription. A temporary
+transport checks encrypted request construction without contacting a relay.
+Chrome receives the test receipt through its debugging protocol. The test
+checks the service worker's notification API call, a simulated click, current
+access, stale receipt rejection and opt-out. It cannot establish lock-screen
+presentation, delivery through a live push service or native Mac delivery.
