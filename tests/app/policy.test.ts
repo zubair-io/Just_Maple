@@ -359,3 +359,70 @@ test('session handles cannot start revocation across identities or replace a log
   await expect(auth('begin', action, owner)).rejects.toThrow()
   expect(one('SELECT person FROM sessions WHERE id=?', session).person).toBe(a)
 })
+
+test('only the current signed-in credential can authorize another passkey or remove a spare', async () => {
+  const { auth } = await import('../../src/server/auth')
+  const { passkeys } = await import('../../src/server/passkeys')
+  const holder = id(),
+    session = id(),
+    primary = id(),
+    backup = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', holder, 'Owner')
+  run('INSERT INTO credentials VALUES(?,?,?,0)', primary, holder, new Uint8Array(1))
+  run('INSERT INTO sessions VALUES(?,?,?,?)', session, holder, primary, Date.now() + 30000)
+  const me = { id: holder, active: true, session }
+  const key = passkeys(me)[0]
+  expect(key.current).toBe(1)
+  await expect(auth('begin', { kind: 'removeKey', handle: key.handle }, me)).rejects.toThrow()
+  await expect(auth('begin', { kind: 'attach' }, me)).rejects.toThrow()
+  await expect(auth('begin', { kind: 'addKey', name: 'Recovery' }, null)).rejects.toThrow()
+  run('INSERT INTO credentials VALUES(?,?,?,0)', backup, holder, new Uint8Array(1))
+  const spare = passkeys(me).find((x) => !x.current)
+  const request = await auth('begin', { kind: 'removeKey', handle: spare.handle }, me)
+  expect((await request.json()).options.allowCredentials.map((x: any) => x.id)).toEqual([primary])
+  await expect(
+    auth('begin', { kind: 'removeKey', handle: spare.handle }, { id: b, active: true, session: id() }),
+  ).rejects.toThrow()
+})
+
+test('removing a passkey also invalidates an outstanding native code and its live sessions', async () => {
+  const { createHash, generateKeyPairSync, sign } = await import('node:crypto')
+  const { origin } = await import('../../src/server/store')
+  const { binding, issue, exchange } = await import('../../src/server/handoff')
+  const { removeKey, passkeys } = await import('../../src/server/passkeys')
+  const person = id(),
+    session = id(),
+    lostSession = id(),
+    first = id(),
+    lost = id()
+  const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  run('INSERT INTO people VALUES(?,?,1,NULL)', person, 'Operator')
+  for (const [credential, s] of [
+    [first, session],
+    [lost, lostSession],
+  ]) {
+    run('INSERT INTO credentials VALUES(?,?,?,0)', credential, person, new Uint8Array(1))
+    run('INSERT INTO sessions VALUES(?,?,?,?)', s, person, credential, Date.now() + 30000)
+  }
+  const verifier = 'x'.repeat(43)
+  const pending = issue(
+    binding({
+      state: 'r'.repeat(43),
+      challenge: createHash('sha256').update(verifier).digest('base64url'),
+      method: 'S256',
+      home: origin,
+      callback: 'app.justmaple.blackmaple:/session',
+      key: key.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+    }),
+    person,
+    lost,
+  )
+  const { nonce } = exchange('nonce', pending)
+  const signature = sign('sha256', Buffer.from(nonce), key.privateKey).toString('base64url')
+  const actor = { id: person, session }
+  removeKey(actor, passkeys(actor).find((k) => !k.current).handle, first)
+  expect(() => exchange('redeem', { ...pending, signature, verifier })).toThrow()
+  expect(one('SELECT 1 FROM sessions WHERE id=?', lostSession)).toBeNull()
+  expect(passkeys(actor)).toHaveLength(1)
+  expect(() => removeKey(actor, passkeys(actor)[0].handle, first)).toThrow()
+})

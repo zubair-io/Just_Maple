@@ -1,3 +1,4 @@
+import { activeKey, removeKey, passkeys } from './passkeys'
 import { binding, issue, exchange } from './handoff'
 import {
   generateRegistrationOptions,
@@ -18,6 +19,7 @@ const pending = new Map<
     invite: string
     native?: ReturnType<typeof binding>
     revoke?: string
+    target?: string
     session?: string
   }
 >()
@@ -71,14 +73,17 @@ export async function auth(path: string, b: any, me: any) {
     return Response.json({}, { headers: { 'Set-Cookie': cookie('', 0) } })
   }
   if (path === 'begin') {
-    requireThat(['login', 'register', 'native', 'revoke'].includes(b.kind))
+    requireThat(['login', 'register', 'native', 'revoke', 'addKey', 'removeKey'].includes(b.kind))
+    const target = b.kind === 'removeKey' ? word(b.handle) : undefined
+    const current = target || b.kind === 'addKey' ? activeKey(me, me?.session) : null
+    if (target) requireThat(passkeys(me).some((k) => !k.current && k.handle === target))
     const native = b.kind === 'native' ? binding(b.native) : undefined
     const revoke = b.kind === 'revoke' ? word(b.handle) : undefined
     if (revoke) requireThat(me?.active && devices(me).some((d) => d.handle === revoke && !d.current))
     const register = b.kind === 'register'
     const key = id(),
       user = id(),
-      name = register ? word(b.name, 60) : ''
+      name = register || b.kind === 'addKey' ? word(b.name, 60) : ''
     const invite = b.invite ? invitation(word(b.invite)) : null
     if (register)
       requireThat(
@@ -95,7 +100,11 @@ export async function auth(path: string, b: any, me: any) {
           userID: new TextEncoder().encode(user),
           authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
         })
-      : await generateAuthenticationOptions({ rpID, userVerification: 'required' })
+      : await generateAuthenticationOptions({
+          rpID,
+          userVerification: 'required',
+          allowCredentials: current ? [{ id: current }] : undefined,
+        })
     for (const [key, item] of pending) if (item.expires < Date.now()) pending.delete(key)
     requireThat(pending.size < 128, 'Try again later', 429)
     pending.set(key, {
@@ -106,6 +115,7 @@ export async function auth(path: string, b: any, me: any) {
       kind: b.kind,
       native,
       revoke,
+      target,
       session: me?.session,
       invite: invite?.id || '',
     })
@@ -121,11 +131,18 @@ export async function auth(path: string, b: any, me: any) {
     expectedRPID: rpID,
     requireUserVerification: true,
   }
-  if (item.kind === 'register') {
+  if (item.kind === 'register' || item.kind === 'attach') {
     const result = await verifyRegistrationResponse({ ...config, response: b.response })
     requireThat(result.verified && result.registrationInfo, 'Invalid registration', 401)
     const c = result.registrationInfo.credential
     db.transaction(() => {
+      if (item.kind === 'attach') {
+        activeKey(me, item.session!)
+        requireThat(me.id === item.user)
+        run('INSERT INTO credentials VALUES(?,?,?,?)', c.id, item.user, c.publicKey, c.counter)
+        run('UPDATE key_labels SET label=? WHERE credential=?', item.name, c.id)
+        return
+      }
       requireThat(
         item.invite ? invitation(b.invite)?.id === item.invite : initial(),
         'Setup no longer available',
@@ -144,6 +161,47 @@ export async function auth(path: string, b: any, me: any) {
     credential: { id: c.id, publicKey: new Uint8Array(c.key), counter: c.counter },
   })
   requireThat(result.verified, 'Invalid passkey', 401)
+  if (item.kind === 'addKey' || item.kind === 'removeKey') {
+    requireThat(activeKey(me, item.session!) === c.id && me.id === c.person, 'Use the current passkey', 403)
+    const options =
+      item.kind === 'addKey'
+        ? await generateRegistrationOptions({
+            rpName: 'Just Maple',
+            rpID,
+            userName: me.name + ' · ' + me.id.slice(0, 8),
+            userDisplayName: me.name,
+            userID: new TextEncoder().encode(me.id),
+            authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+            excludeCredentials: all('SELECT id FROM credentials WHERE person=?', me.id),
+          })
+        : null
+    return db
+      .transaction(() => {
+        requireThat(activeKey(me, item.session!) === c.id)
+        requireThat(
+          run(
+            'UPDATE credentials SET counter=? WHERE id=? AND counter=?',
+            result.authenticationInfo.newCounter,
+            c.id,
+            c.counter,
+          ).changes,
+        )
+        if (!options) {
+          removeKey(me, item.target!, c.id)
+          return Response.json({})
+        }
+        const key = id()
+        pending.set(key, {
+          ...item,
+          user: me.id,
+          kind: 'attach',
+          expires: Date.now() + 120000,
+          challenge: options.challenge,
+        })
+        return Response.json({ key, options })
+      })
+      .immediate()
+  }
   return db
     .transaction(() => {
       requireThat(

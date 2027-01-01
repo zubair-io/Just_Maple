@@ -81,6 +81,31 @@
                 @if(!d.current&&!shell){<button class="pill" [disabled]="busy" (click)="verifyClient(d.handle)">Sign out session</button>}
               </div>
             }
+            <h3 class="decisions">Passkeys</h3>
+            <p class="sub">Keep a second passkey on a separate authenticator. If you lose all your passkeys, you lose access to this account.</p>
+            @for(k of state.passkeys;track k.handle){
+              <div class="row">
+                <span>{{k.label}}<small>{{k.current?'Used for this session':'Added '+date(k.created)}}</small></span>
+                @if(!k.current&&!shell){<button class="pill" (click)="removingKey=k.handle">Remove passkey</button>}
+              </div>
+              @if(removingKey===k.handle){
+                <p>Remove {{k.label}} and sign out every session using it? Verify with your current passkey.</p>
+                <button class="pill" [disabled]="busy" (click)="keyAction(k.handle)">Verify and remove</button>
+                <button class="pill" (click)="removingKey=''">Cancel</button>
+              }
+            }
+            @if(!shell){
+              @if(backup){
+                <p>Choose another authenticator for {{keyName}} within two minutes.</p>
+                <button class="pill go" [disabled]="busy" (click)="addBackup()">Create backup passkey</button>
+                <button class="pill" (click)="backup=null">Cancel</button>
+              }@else{
+                <form class="recall" (ngSubmit)="keyAction()">
+                  <label>Passkey name<input class="field" maxlength="60" name="passkey" [(ngModel)]="keyName"></label>
+                  <button class="pill" [disabled]="busy||!keyName.trim()">Add passkey</button>
+                </form>
+              }
+            }
           }
           @case('new'){
             <label>Space name<input class="field" [(ngModel)]="name" maxlength="60"></label>
