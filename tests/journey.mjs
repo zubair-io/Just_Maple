@@ -242,6 +242,9 @@ async function journey() {
         ).json(),
     )
   assert.doesNotMatch(JSON.stringify(await state(b)), /JK-774/)
+  const verifyRemoval = process.env.JM_WHY === '1'
+    ? await (await import('./why.mjs')).why({a,b,state,job:jobsStarted[0],shot,click,option})
+    : undefined
   if (process.env.JM_JUDGMENTS) await (await import('./judgments.mjs')).judgments({ a, b, see, shot, state })
   await option(a, 'Memory')
   await field(a, 'New decision', 'The prototype is called Starlight')
@@ -408,6 +411,7 @@ async function journey() {
     console.log('Both private answers withdrawn from the browser and the server response after removal')
   } else await see(b, 'Access changed')
   assert.equal((await state(b)).sections.length, 1)
+  await verifyRemoval()
   if (process.env.JM_JUDGMENTS)
     assert.ok(!JSON.stringify(await state(b)).includes('Alex edit matches revision 4'))
   if (process.env.JM_RECOVERY_TRIAL)

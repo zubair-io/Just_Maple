@@ -341,6 +341,7 @@
               @for(m of here.messages;track m.id){
                 <article class="msg person" [class.mine]="m.actor===me.id"><small class="who">{{m.name}}</small><div class="says">{{m.text}}</div></article>
                 @if(m.answer){<p class="result">{{m.answer}}</p>}
+                @if(m.transferred&&!offline){<jm-why [path]="'/messages/'+m.id+'/why'" />}
                 @if(m.status){
                   <section class="result" aria-label="Work status">
                     <small class="sub">Status at {{m.at | date:'short'}}</small>
@@ -391,7 +392,7 @@
                     }
                     @if(j.usage && !j.changes){
                       @if(j.usage.outdated){<p>Based on an older revision. Ask for a fresh review to check the latest document.</p>}
-                      <details><summary>Why?</summary>
+                      <ng-template #usage>
                         @for(r of j.usage.sources;track $index){<p>{{r.kind}} · {{r.id.slice(0,8)}} · v{{r.version}}</p>}
                         @if(j.usage.byModel?.length>1){
                           @for(entry of j.usage.byModel;track entry.model){
@@ -399,8 +400,12 @@
                           }
                         }
                         <p>{{j.usage.byModel?.length>1?'Checked total':j.usage.model}} · {{j.usage.input??"Unknown"}} in · {{j.usage.output??"Unknown"}} out @if(j.usage.elapsed){ · {{j.usage.elapsed}} ms } · Local price unavailable</p>
-                        @if(j.receipt){<p>Saved revision {{j.receipt.version}} checked against the approved items.</p>}
-                      </details>
+                        </ng-template>
+                      @if(j.receipt&&!offline){
+                        <jm-why [path]="'/work/'+j.id+'/why'"><ng-container [ngTemplateOutlet]="usage"/></jm-why>
+                      }@else{
+                        <details><summary>Why?</summary><ng-container [ngTemplateOutlet]="usage"/></details>
+                      }
                       @if(personal){<button class="pill" (click)="privately(j.source,j.id)">Follow up</button>}
                     }
                   </div>
@@ -456,6 +461,7 @@
           <p class="sub">To combine changes, edit your draft below. Review it before saving.</p>
           <button class="pill" [disabled]="clash.head<liveDocument?.head" (click)="acceptComparison(true)">Use revision {{clash.head}} as base</button>
         }
+        @if(doc.why&&!offline){<jm-why [saved]="doc.why" />}
         @if(doc.author){
           <p class="sub">{{doc.author}} @if(doc.at){ · {{date(doc.at)}}}
           @if(doc.restored){ · Restored from revision {{doc.restored}}}</p>

@@ -2,6 +2,8 @@ import { test, expect } from 'bun:test'
 import './home'
 const { run, one, id, access, documentHeads } = await import('../../src/server/store')
 const { command, snapshot } = await import('../../src/server/api')
+const { explainTransfer } = await import('../../src/server/transfer-proof')
+const { revision } = await import('../../src/server/revisions')
 const { verifyFindings } = await import('../../src/server/work')
 const a = id(),
   b = id()
@@ -48,10 +50,30 @@ test('approved copy preserves concurrent edit and hides private source', () => {
   expect(call(a, a, 'share', { id: job, generation: 1, anchors: [1] }).conflict).toBeTrue()
   expect(() => call(a, a, 'share', { id: job, generation: 1, anchors: [2] })).toThrow()
   expect(JSON.stringify(snapshot({ id: b, active: 1 }))).not.toMatch(/Private marker|Hidden test/)
-  const receipt = call(b, dest, 'resolve', { id: job, base: 1 })
+  const conflict = snapshot({ id: b, active: 1 }).sections.find((s: any) => s.id === dest).conflicts[0]
+  expect(conflict.id === job).toBeFalse()
+  expect(JSON.stringify(conflict)).not.toContain(src)
+  expect(() => call(b, dest, 'resolve', { id: job, base: 1 })).toThrow()
+  expect(() => call(b, b, 'resolve', { id: conflict.id, base: 1 })).toThrow()
+  const receipt = call(b, dest, 'resolve', { id: conflict.id, base: 1 })
+  expect(receipt.requester).toBeUndefined()
+  const why = revision(b, doc).why
+  expect(why).toEqual({ verified: true, requester: a, savedBy: b, version: 2, count: 1, base: 1 })
+  const sharedMessage = one('SELECT message FROM transfer_messages WHERE doc=?', doc).message
+  expect(explainTransfer(b, 'messages', sharedMessage)).toEqual(why)
+  expect(explainTransfer(a, 'messages', sharedMessage)).toEqual(why)
+  expect(explainTransfer(a, 'work', job)).toEqual({ ...why, source: 'Maple', target: 'Notebooks' })
+  expect(() => explainTransfer(b, 'work', job)).toThrow()
+  expect(() => explainTransfer(id(), 'messages', sharedMessage)).toThrow()
+  expect(revision(b, doc, 1).why).toBeNull()
+  expect(JSON.stringify(why)).not.toContain(job)
+  expect(JSON.stringify(why)).not.toContain(src)
+  expect(() => revision(id(), doc)).toThrow()
   expect(receipt.version).toBe(2)
   expect(documentHeads(dest)[0].body).toBe('Alex edit\n\n- [ ] Approved test')
-  expect(() => call(b, dest, 'resolve', { id: job, base: 1 })).toThrow()
+  expect(() => call(b, dest, 'resolve', { id: conflict.id, base: 1 })).toThrow()
+  run("UPDATE revisions SET body='Changed' WHERE doc=? AND version=2", doc)
+  expect(revision(b, doc, 2).why).toEqual({ verified: false })
 })
 test('replay after removal cannot restore access', () => {
   const key = id()

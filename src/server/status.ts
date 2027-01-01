@@ -1,4 +1,5 @@
-import { all, append, db, hash, one, run } from './store'
+import { checkedRevision } from './transfer-proof'
+import { all, append, db, run } from './store'
 
 // Store references and the state at the time of the question. The visible result is rebuilt from authorized records
 // so a chat transcript cannot preserve access to a revoked Space.
@@ -23,28 +24,8 @@ export function requestStatus(actor: string, scope: string, text: string) {
 
 function evidence(j: any) {
   const r = j.receipt
-  const revision =
-    r &&
-    one(
-      `SELECT v.body,v.actor,p.name,d.head,s.name destination,c.result
-    FROM revisions v JOIN documents d ON d.id=v.doc JOIN spaces s ON s.id=d.space
-    JOIN people p ON p.id=v.actor JOIN checklist_checks c ON c.job=v.operation
-    WHERE v.operation=? AND c.generation=? AND v.doc=? AND v.version=? AND d.space=?`,
-      j.id,
-      j.generation,
-      j.doc,
-      r.version,
-      j.target,
-    )
-  if (
-    !revision ||
-    r.verifier !== 'checklist-v1' ||
-    r.doc !== j.doc ||
-    r.requester !== j.actor ||
-    r.actor !== revision.actor ||
-    revision.result !== JSON.stringify(r) ||
-    hash(revision.body) !== r.digest
-  ) {
+  const revision = checkedRevision(j)
+  if (!revision) {
     return { detail: 'I could not verify the saved revision. Check the destination before relying on it.' }
   }
   const newer = revision.head > r.version ? ' Revision ' + revision.head + ' is newer.' : ''

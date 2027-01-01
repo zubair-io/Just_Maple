@@ -1,3 +1,4 @@
+import { transferProof } from './transfer-proof'
 import { access, id, one, run, requireThat, save, word } from './store'
 
 export function revision(actor: string, doc: string, version?: number) {
@@ -13,7 +14,7 @@ export function revision(actor: string, doc: string, version?: number) {
     version ?? d.head,
   )
   requireThat(r, 'Revision unavailable')
-  return { ...d, ...r }
+  return { ...d, ...r, why: transferProof(doc, r.version, d.space) }
 }
 
 // Called from the command transaction. The client can choose a source,

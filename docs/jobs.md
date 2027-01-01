@@ -257,3 +257,13 @@ Only drill on disposable homes. Stop the supervisor and API first. Use the insta
 Declaring loss freezes the Space, disconnects its model, invalidates links and stops pending work. Without prior consent there is no takeover. With consent, the named Editor waits 72 hours, opens People, checks the window and verifies a passkey within the next 24 hours. This claim window is a pilot default. An expired or invalidated case stays read-only. A returning Owner can veto and explicitly restore. A successful claim removes the lost Owner from that Space and records both IDs and the case in the transfer ledger. Personal accounts remain separate. The successor must reconnect a model. Restoring a database clears nominations and disables any open claim. The host and its clock must be trusted.
 
 `JM_LOSS=1 tools/trial.sh` runs the two-browser drill against disposable data. It stops the API, declares loss with and without a successor, verifies notice and veto, shifts only the fixture timestamps by 73 hours and checks takeover, preserved shared content, former Owner removal, private isolation and replay refusal. Virtual passkeys and simulated time do not establish real device behavior or real elapsed notification delivery.
+
+## Explain a shared checklist
+
+Open **Why?** on the saved review in the requester's private conversation, on the receiving Space's new checklist message, or in the saved document revision. The private view identifies the source and destination and shows recorded model usage. The receiving view shows who approved the shared items, who saved them, the approved count and the revision that was preserved. The check verifies the saved text. Assessing the recommendations is a separate decision.
+
+The server compares the stored receipt to the independent checklist check and hashes the historical revision again. A changed body fails verification. The receiving browser gets an independent edit reference during a conflict. Refresh any open conflict after updating from an older build. Older messages have no reliable revision link, so use document history for those transfers.
+
+For verified checklist transfers, `GET /work/{id}/why` requires the requester and current membership of both Spaces. `GET /messages/{id}/why` uses the audience of the message. The receiving Space gets only the destination explanation, even for a person who can see both sides. No model call is needed. A removed member cannot retrieve the explanation.
+
+Run `JM_WHY=1 JM_OFFLINE=1 tools/trial.sh` on a disposable home with local Muse. The trial checks both screens, the destination response fields, rejection of a request for the private job, and loss of access after removal.
