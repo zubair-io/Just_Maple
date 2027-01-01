@@ -2,7 +2,7 @@
 
 One personal conversation across private and shared Spaces. Each Space has its own coordinator, members and permissions.
 
-This repository starts with contribution rules and verification tooling. There is no application build yet. The planned stack is Bun, SQLite, Temporal, Angular with Transit, and native WebView shells.
+Open `src/apple/JustMaple.xcodeproj` in Xcode to run the starter app. The planned stack is Bun, SQLite, Temporal, Angular with Transit, and native WebView shells.
 
 ## Getting started
 
