@@ -299,6 +299,21 @@
                   </div>
                 }
               }
+              @if(personal){
+                @for(item of decisions;track item.key){
+                  <section class="result" aria-label="Choose a Space">
+                    <p class="sub">{{item.text}}</p>
+                    <h3 role="status">{{item.choice.slot==='target'?'Where should the findings go?':'Which Space should I read?'}}</h3>
+                    @for(space of item.choice.options;track space.id){
+                      <button class="row" [disabled]="item.choice.slot==='target'&&choiceSpace(space.id)?.role==='viewer'" (click)="choose(item,$index)">
+                        <tr-icon [name]="choiceSpace(space.id)?.icon||'book'"/>
+                        <span>{{space.name}}<small>{{decisionDetail(space.id)}} @if(choiceSpace(space.id)?.role==='viewer'){ · Read only}</small></span>
+                      </button>
+                    }
+                    <button class="pill" (click)="choose(item,-1)">Cancel request</button>
+                  </section>
+                }
+              }
             </div>
           }
         }

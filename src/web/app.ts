@@ -1,5 +1,5 @@
 import { DocumentEditor } from './document-editor'
-import { api, deliverPending, enqueue } from './delivery'
+import { api, deliverPending, enqueue, selectSpace, type PendingChoice } from './delivery'
 import { PersonalDraft, currentDevice, allowedRequest, purgeChanged } from './drafts'
 import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/core'
 import { bootstrapApplication } from '@angular/platform-browser'
@@ -154,6 +154,9 @@ class JustMaple extends DocumentEditor {
   }
   get alerts() {
     return this.spaces.flatMap((s) => [
+      ...(s.id === this.me.id && this.decisions.length
+        ? [{ scope: s.id, label: 'Choose a Space', detail: 'Private request', page: 'chat' }]
+        : []),
       ...(s.transfer?.recipient === this.me.id
         ? [{ scope: s.id, label: 'Review ownership offer', detail: s.name, page: 'people' }]
         : []),
@@ -235,12 +238,39 @@ class JustMaple extends DocumentEditor {
   get pendingPrefix() {
     return 'jm:outbox:' + this.me?.id + ':'
   }
+  decisions: PendingChoice[] = []
+  choiceSpace(id: string) {
+    return this.spaces.find((s) => s.id === id)
+  }
+  decisionDetail(id: string) {
+    const space = this.choiceSpace(id)
+    if (!space) return ''
+    const others = space.members.filter((m: any) => m.id !== this.me.id).map((m: any) => m.name)
+    return [
+      others.length ? 'With ' + others.join(', ') : 'Only you',
+      space.docs[0]?.title || 'No documents',
+      id.slice(0, 6),
+    ].join(' · ')
+  }
+  choose(item: PendingChoice, index: number) {
+    try {
+      selectSpace(item, index)
+    } catch {
+      this.problem = 'Check browser storage before continuing.'
+      return
+    }
+    this.decisions = this.decisions.filter((d) => d.key !== item.key)
+    if (index >= 0) void this.deliver(item.key)
+  }
   async deliver(key: string) {
     const device = currentDevice(this.state)
     const result = await deliverPending(key, this.state)
     if (!result || currentDevice(this.state) !== device) return
-    if (result.sent) await this.refresh()
+    if (result.pending) {
+      if (!this.decisions.some((d) => d.key === key)) this.decisions.push(result.pending)
+    } else if (result.sent) await this.refresh()
     else if (result.error) {
+      this.decisions = this.decisions.filter((d) => d.key !== key)
       this.problem = result.error
       const failed = result.restore
       if (failed && !this.drafts[failed.draftKey] && allowedRequest(failed, this.state))
@@ -302,6 +332,7 @@ class JustMaple extends DocumentEditor {
       const identityChanged =
         this.me && (this.me.id !== state.person?.id || currentDevice(this.state) !== device)
       if (identityChanged) {
+        this.decisions = []
         this.closeDocument()
         this.personalDraft?.clear()
         this.personalDraft = undefined
@@ -420,6 +451,14 @@ class JustMaple extends DocumentEditor {
     this.closeDocument()
     this.active = page === 'home' ? this.me.id : scope
     this.page = page
+    if (page === 'chat' && scope === this.me.id && this.decisions.length)
+      setTimeout(
+        () =>
+          document
+            .querySelector('.thread section[aria-label="Choose a Space"]')
+            ?.scrollIntoView({ block: 'nearest' }),
+        60,
+      )
     this.reply = null
     this.note = ''
     this.role = 'viewer'

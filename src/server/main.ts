@@ -1,3 +1,4 @@
+import { SpaceChoice } from './space-choice'
 import { presence } from './presence'
 import { transfer } from './ownership'
 import { invalidate } from './api'
@@ -113,6 +114,11 @@ Bun.serve({
     try {
       return await handle(req)
     } catch (e) {
+      if (e instanceof SpaceChoice)
+        return Response.json(
+          { error: e.message, choice: e.choice },
+          { status: e.status, headers: { 'Cache-Control': 'no-store' } },
+        )
       if (e instanceof Problem) return Response.json({ error: e.message }, { status: e.status })
       console.error(e instanceof Error ? e.name : 'Failed request')
       return Response.json({ error: 'Request failed. Check your connection and try again.' }, { status: 400 })

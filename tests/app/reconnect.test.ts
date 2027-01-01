@@ -46,3 +46,21 @@ test('revocation purges hidden shared and private reader drafts even while anoth
     expect(drafts).toEqual({ me: 'keep', 'private:other:': 'keep too' })
   }
 })
+
+test('an unresolved or selected destination cannot silently move to a replacement Space', () => {
+  const room = { ...shared, name: 'Family' }
+  const initial = { ...state, sections: [owner, room] }
+  const ask = { ...request, scope: 'me' }
+  for (const step of [
+    { waiting: { options: [room] } },
+    { bindings: { source: room } },
+    { bindings: { target: room } },
+    { bindings: { target: { ...owner, source: room } } },
+  ]) {
+    const pending = { ...ask, ...step }
+    expect(allowedRequest(pending, initial)).toBeTrue()
+    for (const change of [{ archived: true }, { epoch: 4 }, { id: 'replacement' }, { name: 'Renamed' }]) {
+      expect(allowedRequest(pending, { ...state, sections: [owner, { ...room, ...change }] })).toBeFalse()
+    }
+  }
+})

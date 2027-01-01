@@ -62,6 +62,19 @@ export function allowedRequest(request: any, state: any) {
   const scope = state.sections?.find((s: any) => s.id === request.scope)
   if (!scope || scope.archived || scope.role === 'viewer') return false
   if (scope.id !== state.person.id && scope.epoch !== request.epoch) return false
+  const valid = (ref: any) =>
+    !ref ||
+    state.sections.some(
+      (s: any) => s.id === ref.id && !s.archived && s.name === ref.name && s.epoch === ref.epoch,
+    )
+  if (
+    !valid(request.bindings?.source) ||
+    !valid(request.bindings?.target) ||
+    !valid(request.bindings?.target?.source) ||
+    !valid(request.waiting?.source) ||
+    request.waiting?.options.some((s: any) => !valid(s))
+  )
+    return false
   if (!request.reader) return true
   const reader = state.sections.find((s: any) => s.id === request.reader)
   return reader && !reader.archived && reader.epoch === request.readerEpoch

@@ -1,3 +1,4 @@
+import { refs } from './space-choice'
 import { parseRequest } from './requests'
 import { recordApproval, prepareCheck } from './checklist'
 import { reference, excerpt } from './memory'
@@ -13,7 +14,6 @@ import {
   requireThat,
   run,
   save,
-  spaces,
   word,
 } from './store'
 
@@ -37,33 +37,6 @@ export function valid(j: any) {
     const t = access(j.actor, j.target, 'editor')
     requireThat(t.epoch === j.targetEpoch && s.role === 'owner', 'Review sharing permissions again', 409)
   }
-}
-function refs(actor: string, text: string, reader?: string) {
-  const names = spaces(actor).filter((s) => !s.archived)
-  const matches = names
-    .flatMap((s) => [
-      s,
-      ...all('SELECT name FROM aliases WHERE space=?', s.id).map((a) => ({ ...s, name: a.name })),
-    ])
-    .filter((s) =>
-      new RegExp(
-        '(?:^|[^\\p{L}\\p{N}])' + s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])',
-        'iu',
-      ).test(text),
-    )
-  const sorted = matches.sort(
-    (a, b) =>
-      text.toLowerCase().indexOf(a.name.toLowerCase()) - text.toLowerCase().indexOf(b.name.toLowerCase()),
-  )
-  if (reader && !/\b(put|save|copy|send|share|add|transfer)\b/i.test(text))
-    return sorted.filter((m) => m.id === reader).slice(0, 1)
-  for (const m of sorted)
-    requireThat(
-      !sorted.some((n) => n.id !== m.id && n.name.toLowerCase() === m.name.toLowerCase()),
-      'Select the intended Space first',
-      409,
-    )
-  return sorted.filter((m, i) => sorted.findIndex((n) => n.id === m.id) === i)
 }
 export function ask(actor: string, b: any) {
   const text = word(b.text, 262144),
@@ -107,7 +80,7 @@ export function ask(actor: string, b: any) {
   const review = !b.reply && !!plan.review
   const count = !b.reply && !!plan.count
   const route = review || count ? [plan.count, plan.review].join(' ') : plan.visible
-  const matches = personal && !b.reply ? refs(actor, route, b.reader) : []
+  const matches = personal && !b.reply ? refs(actor, route, 'source', b.bindings?.source, b.reader) : []
   if (!b.reply && (matches.length > 1 || (review && plan.question))) return clarify()
   const follow = b.reply ? reference(actor, scope, b.reply) : null
   if (b.reply) {
@@ -117,7 +90,7 @@ export function ask(actor: string, b: any) {
   const requestedSource = personal
     ? b.reader ||
       follow?.source ||
-      ((review || count || plan.visible.includes('@')) && matches[0]?.id) ||
+      ((review || count || b.bindings?.source || plan.visible.includes('@')) && matches[0]?.id) ||
       actor
     : scope
   const requested = access(actor, requestedSource)
@@ -142,7 +115,9 @@ export function ask(actor: string, b: any) {
   const source = independent ? actor : requestedSource
   const s = access(actor, source)
   const destinations =
-    personal && review && plan.transfer ? refs(actor, plan.transfer).filter((m) => m.id !== source) : []
+    personal && review && plan.transfer
+      ? refs(actor, plan.transfer, 'target', b.bindings?.target, undefined, s).filter((m) => m.id !== source)
+      : []
   if (review && plan.transfer && destinations.length !== 1)
     return clarify('Where should I put the findings? Name the source and one destination Space.')
   const target = destinations[0]?.id
