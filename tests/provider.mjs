@@ -11,7 +11,11 @@ export async function trial({ a, b, nav, option, click, field, see, send }) {
     for await (const part of req) body += part
     received.push({ path: req.url, authorization: req.headers.authorization, body })
     res.setHeader('Content-Type', 'application/json')
-    if (req.url === '/v1/models') res.end(JSON.stringify({ data: [{ id: 'trial-model' }] }))
+    if (req.url === '/stall/models') res.write('{"data":')
+    else if (req.url === '/v1/models' && req.headers.authorization !== 'Bearer ' + key) {
+      res.statusCode = 401
+      res.end('{}')
+    } else if (req.url === '/v1/models') res.end(JSON.stringify({ data: [{ id: 'trial-model' }] }))
     else if (req.url === '/v1/chat/completions' && revoked) {
       res.statusCode = 401
       res.end('{}')
@@ -44,7 +48,17 @@ export async function trial({ a, b, nav, option, click, field, see, send }) {
   try {
     await nav(a, 'Notebooks')
     await option(a, 'Models')
+    await a.setViewportSize({ width: 393, height: 852 })
+    await field(a, 'OpenAI-compatible base URL', 'http://127.0.0.1:' + server.address().port + '/stall')
+    await field(a, 'API key', 'stalled-key')
+    await click(a, 'Test and connect')
+    await see(a, 'Model provider took too long to respond', 11000)
+    assert.equal(await a.getByRole('button', { name: 'Test and connect' }).isEnabled(), true)
     await field(a, 'OpenAI-compatible base URL', address)
+    await field(a, 'API key', 'rejected-key')
+    await click(a, 'Test and connect')
+    await see(a, 'Provider rejected the API key')
+    assert.equal(await a.getByRole('button', { name: 'Test and connect' }).isEnabled(), true)
     await field(a, 'API key', key)
     await click(a, 'Test and connect')
     await see(a, 'trial-model')
@@ -61,7 +75,8 @@ export async function trial({ a, b, nav, option, click, field, see, send }) {
     await send(a, 'What is the capital of Japan? Reply with just the city name.')
     await see(a, 'Tokyo', 30000)
     assert.ok(received.some((r) => r.path === '/v1/chat/completions'))
-    assert.ok(received.every((r) => r.authorization === 'Bearer ' + key))
+    assert.equal(received.filter((r) => r.authorization === 'Bearer rejected-key').length, 1)
+    assert.ok(received.filter((r) => r.authorization !== 'Bearer rejected-key' && r.authorization !== 'Bearer stalled-key').every((r) => r.authorization === 'Bearer ' + key))
     const reader = (await state(b)).sections.find((s) => s.name === 'Notebooks')
     assert.equal(reader.connection, null)
     for (const page of [a, b]) assert.ok(!JSON.stringify(await state(page)).includes(key))
