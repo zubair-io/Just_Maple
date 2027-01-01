@@ -78,7 +78,9 @@ class JustMaple extends DocumentEditor {
       if (handle) await this.refresh()
       else {
         this.returnToApp =
-          'app.justmaple.blackmaple:/session?' +
+          (native.callback === 'app.justmaple.blackmaple.preview:/session'
+            ? 'app.justmaple.blackmaple.preview:/session?'
+            : 'app.justmaple.blackmaple:/session?') +
           new URLSearchParams({ code: result.code, state: result.state })
         location.assign(this.returnToApp)
       }

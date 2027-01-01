@@ -311,6 +311,8 @@ test('native callback binds home, S256, state, fresh nonce and device, once only
   for (const bad of [
     { method: 'plain' },
     { callback: 'https://example.org' },
+    { callback: 'app.justmaple.blackmaple.preview:/session/other' },
+    { callback: 'app.justmaple.blackmaple.preview:/session?next=bad' },
     { home: 'https://example.org' },
     { key: 'x' },
   ])

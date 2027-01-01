@@ -3,7 +3,11 @@ import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
 
 export async function nativeJourney(page, home) {
-  const child = spawn('.local/native-trial', [home], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const child = spawn(
+    process.env.JM_PREVIEW === '1' ? '.local/native-preview' : '.local/native-trial',
+    [home],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  )
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   const read = async () => {
     const line = await lines.next()
@@ -16,6 +20,14 @@ export async function nativeJourney(page, home) {
     assert.equal(new URL(launch).origin, home)
     await page.goto('about:blank')
     await page.goto(launch)
+    // Keep this observer attached until the page closes. Detaching also resets virtual WebAuthn.
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Page.enable')
+    const navigation = new Promise((resolve) =>
+      cdp.on('Page.frameRequestedNavigation', (event) => {
+        if (event.url.startsWith('app.justmaple.')) resolve(event.url)
+      }),
+    )
     const result = page.waitForResponse((r) => r.url() === home + '/auth/finish')
     await click('Verify with a passkey')
     const response = await result
@@ -23,7 +35,18 @@ export async function nativeJourney(page, home) {
     assert.equal(await response.headerValue('set-cookie'), null)
     const values = await response.json()
     assert.deepEqual(Object.keys(values).sort(), ['code', 'state'])
-    child.stdin.write('app.justmaple.blackmaple:/session?' + new URLSearchParams(values) + '\n')
+    const callback =
+      process.env.JM_PREVIEW === '1'
+        ? 'app.justmaple.blackmaple.preview:/session'
+        : 'app.justmaple.blackmaple:/session'
+    const payload = new URLSearchParams(new URL(launch).hash.slice(1)).get('native')
+    assert.equal(JSON.parse(Buffer.from(payload, 'base64url').toString()).callback, callback)
+    const returned = await Promise.race([navigation, page.waitForTimeout(4000).then(() => null)])
+    assert.ok(
+      returned === callback + '?' + new URLSearchParams(values),
+      'The web app must navigate to the exact registered callback',
+    )
+    child.stdin.write(returned + '\n')
     assert.equal(await read(), 'signed in')
     await page.goto('about:blank')
     await page.goto(home)
@@ -31,7 +54,9 @@ export async function nativeJourney(page, home) {
     await click('Signed-in devices')
     await page.getByText('Apple app', { exact: false }).first().waitFor()
     await page.screenshot({ path: '.local/evidence/devices.png' })
+    const revocation = page.waitForResponse((r) => r.url() === home + '/auth/finish')
     await click('Sign out session')
+    assert.equal((await revocation).status(), 200)
     await page.getByRole('button', { name: 'Sign out session' }).waitFor({ state: 'hidden' })
     child.stdin.write('check\n')
     assert.equal(await read(), 'revoked')

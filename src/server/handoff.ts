@@ -2,6 +2,7 @@ import { createHash, createPublicKey, verify, randomBytes } from 'node:crypto'
 import { origin, hash, one, requireThat, word } from './store'
 
 export const callback = 'app.justmaple.blackmaple:/session'
+export const previewCallback = 'app.justmaple.blackmaple.preview:/session'
 const opaque = () => randomBytes(32).toString('base64url')
 function token(value: unknown) {
   requireThat(typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value), 'Invalid sign-in request', 400)
@@ -9,7 +10,9 @@ function token(value: unknown) {
 }
 export function binding(data: any) {
   requireThat(
-    data?.home === origin && data.method === 'S256' && data.callback === callback,
+    data?.home === origin &&
+      data.method === 'S256' &&
+      (data.callback === callback || data.callback === previewCallback),
     'Wrong sign-in destination',
     400,
   )

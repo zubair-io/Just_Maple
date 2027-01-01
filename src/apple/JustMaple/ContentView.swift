@@ -111,20 +111,15 @@ struct ContentView: View {
         init(unavailable: Binding<Bool>, signInFailed: Binding<Bool>) {
             self.signInFailed = signInFailed
             self.unavailable = unavailable
-            #if DEBUG
-            let fallback = "http://localhost:4381"
-            #else
-            let fallback = Bundle.main.object(forInfoDictionaryKey: "JMHome") as? String ?? ""
-            #endif
-            let address = ProcessInfo.processInfo.environment["JM_ORIGIN"] ?? fallback
-            let url = URL(string: address)
-            home = url.flatMap { try? NativeExchange(home: $0).home }
+            home = NativeExchange.configuredHome(
+                bundle: Bundle.main.object(forInfoDictionaryKey: "JMHome") as? String,
+                environment: ProcessInfo.processInfo.environment["JM_ORIGIN"]
+            )
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url, let home, url.host == home.host,
-                  url.scheme == home.scheme, url.port == home.port, url.user == nil, url.password == nil else {
+            guard let url = action.request.url, let home, NativeExchange.permits(url, home: home) else {
                 decisionHandler(.cancel)
                 return
             }
