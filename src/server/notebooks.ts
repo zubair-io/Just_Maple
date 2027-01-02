@@ -118,7 +118,9 @@ export function listNotebooks(actor: string, space: string) {
   access(actor, space)
   return all('SELECT id,title FROM notebooks WHERE space=? ORDER BY rowid', space).map((notebook) => ({
     ...notebook,
-    pages: all('SELECT id,parent,position,title,head FROM notebook_pages WHERE notebook=? ORDER BY position', notebook.id),
+    pages: all(`SELECT p.id,p.parent,p.position,p.title,p.head,substr(f.text,1,140) excerpt
+      FROM notebook_pages p LEFT JOIN notebook_fts f ON f.page=p.id AND f.version=p.head
+      WHERE p.notebook=? ORDER BY p.position`, notebook.id),
   }))
 }
 
