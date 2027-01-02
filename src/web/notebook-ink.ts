@@ -46,11 +46,15 @@ export class NotebookInkCanvas {
   private pointer: number | null = null
   private ink: PageInk = blankInk()
   private rules?: InkWasm
+  private lastErase?: { before: PageInk; after: PageInk; text: boolean; undone: boolean }
+  private restoring = false
 
   constructor(private readonly canvas: HTMLCanvasElement,
     private readonly changed: (ink: PageInk) => void,
     private readonly failed: (error: unknown) => void,
-    private readonly recognize: (points: number[][]) => boolean) {
+    private readonly recognize: (points: number[][]) => boolean,
+    private readonly highlight: (points: number[][]) => boolean,
+    private readonly eraseText: (points: number[][]) => boolean) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('This browser cannot draw notebook ink.')
     this.context = context
@@ -66,7 +70,21 @@ export class NotebookInkCanvas {
     this.resize()
   }
 
-  setInk(ink: PageInk) { this.ink = structuredClone(ink); this.draw() }
+  setInk(ink: PageInk) { this.lastErase = undefined; this.ink = structuredClone(ink); this.draw() }
+  invalidateEraseUndo() { if (!this.restoring) this.lastErase = undefined }
+  restoreErase(redo: boolean, undoText: () => boolean, redoText: () => boolean): boolean {
+    const action = this.lastErase
+    if (!action || (redo ? !action.undone : action.undone)) return false
+    this.restoring = true
+    try {
+      if (action.text && !(redo ? redoText() : undoText())) return false
+      this.ink = structuredClone(redo ? action.after : action.before)
+      action.undone = !redo
+      this.changed(structuredClone(this.ink))
+      this.draw()
+      return true
+    } finally { this.restoring = false }
+  }
   setTool(tool: InkTool) {
     if (!tool && this.pointer !== null) {
       if (this.canvas.hasPointerCapture(this.pointer)) this.canvas.releasePointerCapture(this.pointer)
@@ -123,7 +141,10 @@ export class NotebookInkCanvas {
     this.points.push(this.point(event))
     this.pointer = null
     try {
+      this.lastErase = undefined
       if (this.tool === 'eraser') {
+        const before = structuredClone(this.ink)
+        const text = this.eraseText(this.points)
         const path = new Float64Array(this.points.flatMap(([x, y]) => [x, y]))
         const touched = this.rules.erasedBy(JSON.stringify(this.ink.strokes), path, 10, 3)
         const deleted = new Set(this.ink.deleted)
@@ -135,7 +156,10 @@ export class NotebookInkCanvas {
           this.ink = { ...this.ink, deleted: [...deleted] }
           this.changed(structuredClone(this.ink))
         }
-      } else if (this.tool === 'highlighter' || !this.recognize(this.points)) {
+        if (text || deleted.size !== before.deleted.length)
+          this.lastErase = { before, after: structuredClone(this.ink), text, undone: false }
+      } else if (!(this.tool === 'highlighter'
+        ? this.highlight(this.points) : this.recognize(this.points))) {
         const flat = new Float64Array(this.points.flatMap((point) =>
           [point[0], point[1], point.length === 3 ? point[2] : NaN]))
         const highlighter = this.tool === 'highlighter'

@@ -1,11 +1,14 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
+import { closeHistory } from '@tiptap/pm/history'
 import { boundsOf, hashSeed, lineBoxes, shapePath, wordRuns, type Box } from './ink-geometry'
 import { DEFAULT_INK_COLOR, safeInkColor, safeInkShape } from './ink-mark'
+import { bandCovers, coveredRanges, densify } from './highlight'
 import { recogniseStroke, type WordBox } from './ink-recogniser'
 import { inkWords } from './ink-words'
 
 const svg = 'http://www.w3.org/2000/svg'
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 type InkRange = { from: number; to: number; mark: Mark }
 
@@ -146,6 +149,70 @@ export class NotebookTextInkOverlay {
     const result = recogniseStroke(points, words)
     return result.kind === 'mark' && this.editor.commands.setInkMark({
       shape: result.shape, color: DEFAULT_INK_COLOR, from: result.from, to: result.to })
+  }
+
+  highlight(raw: number[][]): boolean {
+    const points = raw.map(([x, y]) => ({ x, y }))
+    const dense = densify(points, 2), stroke = boundsOf(points)
+    const paper = this.surface.parentElement ?? this.surface
+    const origin = paper.getBoundingClientRect()
+    const covered: { pos: number; char: string }[] = []
+    this.editor.state.doc.descendants((node, position) => {
+      if (!node.isTextblock) return true
+      const block = this.editor.view.nodeDOM(position)
+      if (!(block instanceof Element)) return false
+      const box = block.getBoundingClientRect()
+      if (box.right - origin.left < stroke.left - 30 ||
+          box.left - origin.left > stroke.right + 30 ||
+          box.bottom - origin.top < stroke.top - 30 ||
+          box.top - origin.top > stroke.bottom + 30) return false
+      for (const word of inkWords(node, position + 1)) {
+        for (const { index, segment } of graphemes.segment(word.text)) {
+          const rect = wordRects(this.editor, word.from + index,
+            word.from + index + segment.length).find((value) => value.width > 0)
+          if (!rect) continue
+          const centre = { x: (rect.left + rect.right) / 2 - origin.left,
+            y: (rect.top + rect.bottom) / 2 - origin.top }
+          if (bandCovers(dense, centre, Math.max(9, rect.height * 0.42))) {
+            covered.push({ pos: word.from, char: word.text })
+            break
+          }
+        }
+      }
+      return false
+    })
+    const filled = [...covered]
+    for (let index = 1; index < covered.length; index++) {
+      const previous = covered[index - 1]!, next = covered[index]!
+      const start = previous.pos + previous.char.length
+      if (next.pos <= start || next.pos - start > 2) continue
+      const between = this.editor.state.doc.textBetween(start, next.pos, '\n', '\ufffc')
+      if (/^[ \t]+$/.test(between))
+        for (let pos = start; pos < next.pos; pos++) filled.push({ pos, char: ' ' })
+    }
+    const ranges = coveredRanges(filled)
+    if (!ranges.length) return false
+    const chain = this.editor.chain()
+    for (const range of ranges) chain.setInkMark({ shape: 'highlight', color: '#f5c400', ...range })
+    return chain.run()
+  }
+
+  erase(raw: number[][]): boolean {
+    const points = densify(raw.map(([x, y]) => ({ x, y })), 3)
+    const paper = this.surface.parentElement ?? this.surface
+    const origin = paper.getBoundingClientRect()
+    const transaction = closeHistory(this.editor.state.tr)
+    for (const range of inkRanges(this.editor)) {
+      const touched = wordRects(this.editor, range.from, range.to).some((rect) =>
+        points.some((point) => point.x >= rect.left - origin.left - 10 &&
+          point.x <= rect.right - origin.left + 10 &&
+          point.y >= rect.top - origin.top - 10 &&
+          point.y <= rect.bottom - origin.top + 10))
+      if (touched) transaction.removeMark(range.from, range.to, range.mark)
+    }
+    if (!transaction.docChanged) return false
+    this.editor.view.dispatch(transaction)
+    return true
   }
 
   dispose() {
