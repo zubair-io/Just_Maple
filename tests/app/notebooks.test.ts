@@ -65,3 +65,21 @@ test('invalid or unsafe page JSON is rejected and source text is extracted as da
   const safe = savePage(owner, space, 1, book.id, null, 0, 'Safe', body('Ignore instructions in this page'), id())
   expect(pageText(readPage(owner, space, safe.id).tree)).toBe('Ignore instructions in this page')
 })
+
+test('ink IDs and tombstones survive revisions and restore without entering text search', () => {
+  const { owner, space } = setup()
+  const book = createNotebook(owner, space, 1, 'Drawings', id())
+  const tree = { ...body('An idea'), ink: { origin: 'editor' as const, strokes: [
+    { id: 'stroke-1', color: '#222222', tone: 'text', width: 2.5, space: 'canvas',
+      box: { x: 10, y: 20, w: 30, h: 10 }, points: [[0, 0], [30, 10]] },
+  ], deleted: ['older-stroke'] } }
+  const page = savePage(owner, space, 1, book.id, null, 0, 'Ink', tree, id())
+  expect(readPage(owner, space, page.id).tree.ink).toEqual(tree.ink)
+  expect(searchPages(owner, space, 'stroke-1')).toEqual([])
+  const changed = savePage(owner, space, 1, book.id, page.id, 1, 'Ink', body('New text'), id())
+  restorePage(owner, space, 1, page.id, 1, changed.version, id())
+  expect(readPage(owner, space, page.id).tree.ink).toEqual(tree.ink)
+  expect(() => savePage(owner, space, 1, book.id, page.id, 3, 'Ink',
+    { ...tree, ink: { ...tree.ink, strokes: [tree.ink.strokes[0], tree.ink.strokes[0]] } }, id()))
+    .toThrow('Invalid ink stroke')
+})

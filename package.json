@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prebuild": "./plugins/notebooks/ink/wasm/build.sh",
     "build": "ngc -p tsconfig.web.json && node tools/build.mjs",
     "test": "bun test tests/app",
     "test:replay": "node tests/temporal/replay.mjs",
