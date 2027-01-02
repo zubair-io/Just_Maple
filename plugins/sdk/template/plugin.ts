@@ -18,8 +18,9 @@ export const definition: PluginDefinition = {
           typeof (input as { text?: unknown }).text !== 'string')
         throw new Error('Provide text to measure')
       const text = (input as { text: string }).text
-      if (text.length > 4_000) throw new Error('Text exceeds the starter limit')
-      return { characters: [...text].length }
+      const characters = [...text].length
+      if (characters > 4_000) throw new Error('Text exceeds the starter limit')
+      return { characters }
     },
   },
 }

@@ -22,6 +22,10 @@ test('a generated plugin template is inert until registration and a Space grant'
   expect(host.setGrant(owner, space, 1, 'starter.text', ['measure']).epoch).toBe(2)
   expect(host.invoke(viewer, space, 2, 'starter.text', 'measure',
     { text: 'Hi 👋' })).toEqual({ characters: 4 })
+  expect(host.invoke(viewer, space, 2, 'starter.text', 'measure',
+    { text: '👋'.repeat(4_000) })).toEqual({ characters: 4_000 })
+  expect(() => host.invoke(viewer, space, 2, 'starter.text', 'measure',
+    { text: '👋'.repeat(4_001) })).toThrow('Text exceeds the starter limit')
   expect(() => host.invoke(viewer, space, 2, 'starter.text', 'measure',
     { text: 123 })).toThrow('Provide text')
   host.setGrant(owner, space, 2, 'starter.text', [])
