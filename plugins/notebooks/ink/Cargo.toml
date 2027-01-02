@@ -1,0 +1,21 @@
+[package]
+name = "just-maple-ink"
+version = "0.1.0"
+edition = "2021"
+description = "One set of ink rules for every Japanese Maple editor: the maple:ink fence, canvas strokes, pressure outlines, erasing and merging"
+license = "Proprietary"
+publish = false
+
+[lib]
+name = "jm_ink"
+
+[dependencies]
+getrandom = "0.2"
+indexmap = "2"
+ryu-js = "1"
+serde = "1.0.230"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+# In a browser, stroke ids take their randomness from crypto.getRandomValues.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
