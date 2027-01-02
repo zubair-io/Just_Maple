@@ -128,9 +128,9 @@ dependencies, PR publication or a signed Apple app journey.
    available while the job runs.
 3. The owner of the repository offer authorizes that Mac to run this job. A
    Space plugin grant alone cannot make another member's computer execute code.
-4. The worker makes a disposable bare clone from a read-only mount of the
-   source, then creates a Git worktree inside the sandbox's writable job
-   volume. The source root is never the writable worktree.
+4. A fixed host Git command makes a disposable bare clone of committed source
+   data, then the sandbox creates a Git worktree in the writable job volume.
+   The source root is not mounted or edited by the worker.
 5. The coordinator reviews the diff, runs relevant checks, resolves findings,
    and opens a PR using a separate GitHub grant. A successful model response
    never marks the job complete. Verified evidence and the requested artifact
