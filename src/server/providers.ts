@@ -19,7 +19,14 @@ db.transaction(() => {
   if (!db.query('PRAGMA table_info(provider_connections)').all().some((column: any) => column.name === 'owner'))
     db.exec('ALTER TABLE provider_connections ADD COLUMN owner TEXT')
   db.exec('CREATE TABLE IF NOT EXISTS provider_shares(space TEXT PRIMARY KEY, connection TEXT NOT NULL)')
-  db.exec(`CREATE TRIGGER IF NOT EXISTS revoke_provider_share AFTER DELETE ON members BEGIN
+  db.exec('DROP TRIGGER IF EXISTS revoke_provider_share')
+  db.exec(`CREATE TRIGGER revoke_provider_share AFTER DELETE ON members BEGIN
+    UPDATE spaces SET model=NULL WHERE id=old.space AND EXISTS
+      (SELECT 1 FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
+       WHERE g.space=old.space AND c.owner=old.person);
+    DELETE FROM allowances WHERE scope=old.space AND EXISTS
+      (SELECT 1 FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
+       WHERE g.space=old.space AND c.owner=old.person);
     DELETE FROM provider_shares WHERE space=old.space AND connection IN
       (SELECT scope FROM provider_connections WHERE owner=old.person);
   END`)
@@ -245,6 +252,7 @@ export function disconnect(actor: string, scope: string, input: any, changed: (s
       run('UPDATE people SET model=NULL WHERE id=?', scope)
       for (const grant of grants) {
         run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
+        run('DELETE FROM allowances WHERE scope=?', grant.space)
         changed(grant.space)
       }
       changed(scope)
@@ -272,6 +280,7 @@ export function share(actor: string, scope: string, input: any, changed: (scope:
     if (current !== connection) {
       run('INSERT INTO provider_shares VALUES(?,?) ON CONFLICT(space) DO UPDATE SET connection=excluded.connection', scope, connection)
       run('UPDATE spaces SET model=NULL WHERE id=?', scope)
+      run('DELETE FROM allowances WHERE scope=?', scope)
       changed(scope)
       event(actor, scope, 'provider')
     }
@@ -293,6 +302,7 @@ export function unshare(actor: string, scope: string, input: any, changed: (scop
       'Only the connection owner or Space owner can remove it', 403)
     run('DELETE FROM provider_shares WHERE space=?', scope)
     run('UPDATE spaces SET model=NULL WHERE id=?', scope)
+    run('DELETE FROM allowances WHERE scope=?', scope)
     changed(scope)
     event(actor, scope, 'provider')
     const result = { disconnected: true }

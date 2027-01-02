@@ -4,6 +4,7 @@ import './home'
 const { id, one, run } = await import('../../src/server/store')
 const { command, invalidate, snapshot } = await import('../../src/server/api')
 const { connect, share, unshare, transport } = await import('../../src/server/providers')
+const { execute } = await import('../../src/server/inference')
 
 test('one personal credential can be shared with two Spaces and revoked independently', async () => {
   const owner = id(), editor = id(), key = 'shared-' + id()
@@ -58,18 +59,28 @@ test('the member paying for a shared provider controls its model and limit', asy
   const space = command(owner, { key: id(), scope: owner, action: 'create', name: 'Budget' }).id
   run("INSERT INTO members VALUES(?,?,'viewer')", space, payer)
   const old = globalThis.fetch
-  globalThis.fetch = (async () => Response.json({ data: [{ id: 'paid-model' }] })) as typeof fetch
+  globalThis.fetch = (async (url: any) => String(url).endsWith('/models')
+    ? Response.json({ data: [{ id: 'paid-model' }] })
+    : Response.json({ choices: [{ message: { content: 'Hello.' } }], usage: { prompt_tokens: 10, completion_tokens: 2 } })) as typeof fetch
   try {
     await connect(payer, payer, { key: id(), endpoint: 'https://paid.example/v1', credential: 'pay-' + id() }, invalidate)
     share(payer, space, { key: id(), connection: payer }, invalidate)
     expect(() => command(owner, { key: id(), scope: space, action: 'allowance', limit: 1000 })).toThrow('connection owner')
     expect(() => command(owner, { key: id(), scope: space, action: 'model', model: 'paid-model' })).toThrow('connection owner')
-    command(payer, { key: id(), scope: space, action: 'allowance', limit: 1000 })
+    command(payer, { key: id(), scope: space, action: 'allowance', limit: 10000 })
     command(payer, { key: id(), scope: space, action: 'model', model: 'paid-model' })
     expect(one('SELECT model FROM spaces WHERE id=?', space).model).toBe('paid-model')
     await connect(payer, payer, { key: id(), endpoint: 'https://new.example/v1', credential: 'new-' + id() }, invalidate)
     expect(one('SELECT model FROM spaces WHERE id=?', space).model).toBeNull()
     expect(transport(space).endpoint).toBe('https://new.example/v1')
+    command(payer, { key: id(), scope: space, action: 'model', model: 'paid-model' })
+    const job = command(owner, { key: id(), scope: space, action: 'ask', text: 'Say hello.' }).job
+    await execute(job, 1)
+    expect(one('SELECT credential_owner FROM calls WHERE job=?', job).credential_owner).toBe(payer)
+    expect(snapshot({ id: payer, active: 1 }).person.providerUsage.actual).toBe(12)
+    run('DELETE FROM members WHERE space=? AND person=?', space, payer)
+    expect(one('SELECT model FROM spaces WHERE id=?', space).model).toBeNull()
+    expect(one('SELECT * FROM allowances WHERE scope=?', space)).toBeNull()
   } finally {
     globalThis.fetch = old
   }

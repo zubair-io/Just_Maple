@@ -192,11 +192,17 @@ def replay(db, kind, row):
             "Later effect receipt needs operator reconciliation",
         )
     elif table == "calls":
-        sql(
-            """INSERT OR REPLACE INTO calls VALUES(:attempt,:job,:generation,:actor,:payer,:model,:kind,
-          :started,:period,:ceiling,:actual,:finished,:slot,:cleared)""",
-            row,
-        )
+        columns = ["attempt", "job", "generation", "actor", "payer", "model", "kind",
+                   "started", "period", "ceiling", "actual", "finished", "slot", "cleared"]
+        present = {column[1] for column in sql("PRAGMA table_info(calls)")}
+        columns += [name for name in ("remote", "credential_owner") if name in present]
+        sql(f"INSERT OR REPLACE INTO calls({','.join(columns)}) VALUES({','.join('?' for _ in columns)})",
+            [row.get(name, 0 if name == "remote" else None) for name in columns])
+    elif table == "provider_shares":
+        # A later revocation cannot be undone by an older backup. No provider
+        # grant is recreated: restored remote credentials must be entered again.
+        if op == "delete" and sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_shares'").fetchone():
+            sql("DELETE FROM provider_shares WHERE space=:space", row)
     elif table == "tariffs":
         sql("INSERT OR REPLACE INTO tariffs VALUES(:scope,:version,:model,:owner,:inputRate,:outputRate,:fixed,:cap)", row)
     elif table == "charges":
@@ -236,6 +242,8 @@ def plan_resume(db, enabled):
     """)
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_connections'").fetchone():
         db.execute("DELETE FROM resume WHERE source IN (SELECT scope FROM provider_connections)")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_shares'").fetchone():
+        db.execute("DELETE FROM resume WHERE source IN (SELECT space FROM provider_shares)")
     return [row[0] for row in db.execute("SELECT id FROM resume ORDER BY id")]
 
 
@@ -279,7 +287,7 @@ def reconcile(db, resume_local=False):
     clear_succession(db)
     resumed = plan_resume(db, resume_local)
     # A restored secret or endpoint must never silently resume paid inference.
-    for table in ("provider_connections", "provider_receipts"):
+    for table in ("provider_shares", "provider_connections", "provider_receipts"):
         if sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             sql(f"DELETE FROM {table}")
     sql(

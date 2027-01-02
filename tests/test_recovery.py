@@ -121,6 +121,28 @@ class Recovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "operator reconciliation"):
             replay(self.db, "jobs.update", {"id": "j", "receipt": "receipt"})
 
+    def test_revoked_provider_share_is_not_recreated_from_an_old_backup(self):
+        self.db.executescript("""
+            CREATE TABLE provider_shares(space PRIMARY KEY,connection);
+            INSERT INTO provider_shares VALUES('s','a');
+        """)
+        replay(self.db, "provider_shares.delete", {"space": "s", "connection": "a"})
+        replay(self.db, "provider_shares.insert", {"space": "s", "connection": "a"})
+        self.assertEqual(self.db.execute("SELECT count(*) FROM provider_shares").fetchone(), (0,))
+
+    def test_call_replay_keeps_the_credential_owner(self):
+        self.db.executescript("""
+            CREATE TABLE calls(attempt PRIMARY KEY,job,generation,actor,payer,model,kind,
+              started,period,ceiling,actual,finished,slot,cleared,remote,credential_owner);
+        """)
+        replay(self.db, "calls.insert", {
+            "attempt": "call", "job": "j", "generation": 1, "actor": "a", "payer": "s",
+            "model": "m", "kind": "answer", "started": 1, "period": "2027-01-01",
+            "ceiling": 100, "actual": 20, "finished": 2, "slot": None,
+            "cleared": None, "remote": 1, "credential_owner": "a",
+        })
+        self.assertEqual(self.db.execute("SELECT remote,credential_owner FROM calls").fetchone(), (1, "a"))
+
     def test_commands_missing_from_snapshot_remain_fenced(self):
         for _ in range(2):
             replay(self.db, "commands.insert", {"actor": "a", "id": "seen"})

@@ -5,7 +5,7 @@
 - A person has a private conversation. A Space has members and a shared coordinator. A private Space has one member.
 - Authorize every read, search, model call and action on the server using the delegating member's current permissions. Recheck on retry and after revocation. Keep private conversation history out of shared prompts and logs.
 - Use passkeys for sign-in. Invite links grant only the intended Space and role. Treat invite tokens like credentials.
-- Keep personal and Space model credentials, budgets and usage separate. Changing models must preserve the agent's identity and history.
+- A person owns each model credential and can explicitly share it with Spaces they belong to. Never expose the key to other members. Revoke the share on membership loss, and record the credential owner for every call. Keep Space budgets and usage attributable to the Space and its credential owner. Changing models must preserve the agent's identity and history.
 - Bun serves the API, SQLite stores application records and Temporal owns durable execution. Keep side effects in idempotent activities. Report completion only with evidence.
 
 ## UI requirements
