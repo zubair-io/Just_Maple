@@ -7,6 +7,7 @@ import { Live, readState } from './live'
 import { ModelsPanel } from './models-panel'
 import { ModelOnboarding } from './model-onboarding'
 import { Notebooks } from './notebooks'
+import { CodingPanel } from './coding-panel'
 import { audienceFor } from './audience'
 import { Changes } from './changes'
 import { DatePipe, NgTemplateOutlet } from '@angular/common'
@@ -35,6 +36,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
     ModelsPanel,
     ModelOnboarding,
     Notebooks,
+    CodingPanel,
     Changes,
     DatePipe,
     Verdict,
@@ -562,8 +564,6 @@ class JustMaple extends DocumentEditor {
   }
   async copy() { await this.attempt(() => navigator.clipboard.writeText(this.link)) }
   conflict(c: any) { return this.here.docs.find((d: any) => d.id === c.doc) }
-  matches(text: string) {
-    return text.toLowerCase().includes(this.query.toLowerCase())
-  }
+  matches(text: string) { return text.toLowerCase().includes(this.query.toLowerCase()) }
 }
 bootstrapApplication(JustMaple).catch(showStartupError)

@@ -230,8 +230,8 @@
           }
           @case('options'){
             <tr-line [stops]="menu" [compact]="true" label="Space options" (choose)="go($event)"/>
-            <button class="row" (click)="go('all')">All spaces</button>
-            <button class="row" (click)="go('devices',me.id)">Signed-in devices</button>
+            <jm-coding [here]="here" [person]="me.id" [device]="deviceHandle" [macShell]="macShell" (changed)="refresh()"/>
+            <button class="row" (click)="go('all')">All spaces</button><button class="row" (click)="go('devices',me.id)">Signed-in devices</button>
             <button class="row" (click)="logout()">Sign out</button>
           }
           @case('devices'){

@@ -28,6 +28,7 @@ jobs:
       - run: node tests/startup.mjs
       - run: node tests/notebook-journey.mjs
       - run: node tests/agent-device-ui.mjs
+      - run: node tests/coding-offer-journey.mjs
       - run: node tests/provider-share-journey.mjs
       - run: npx tsc -p tsconfig.server.json
       - run: npm test
@@ -60,6 +61,8 @@ jobs:
       - name: Check the native shell and build the handoff trial
         run: |
           xcrun swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-macos14.0" src/apple/JustMaple/*.swift
+          xcrun swiftc src/apple/JustMaple/MacCodeSource.swift tests/MacCodeSourceTrial.swift -o "$RUNNER_TEMP/code-source-trial"
+          "$RUNNER_TEMP/code-source-trial"
           xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift src/apple/JustMaple/MacReviewAlerts.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/native-trial"
           xcrun swiftc src/apple/JustMaple/NativeExchange.swift tests/AppleHome.swift -o "$RUNNER_TEMP/validate-home"
           "$RUNNER_TEMP/validate-home"
