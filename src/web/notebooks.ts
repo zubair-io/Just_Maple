@@ -215,7 +215,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   ngOnDestroy() { this.editor?.destroy(); this.inkLayer?.dispose() }
   private async load(request = this.request) {
     try {
-      const books = await api('notebooks', { action: 'list', scope: this.here.id })
+      const books = await api('notebooks', { action: 'list', scope: this.here.id, epoch: this.here.epoch })
       if (request === this.request) { this.books = books; this.cd.markForCheck() }
     } catch (error) { if (request === this.request) this.fail(error) }
   }
@@ -244,7 +244,8 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
   async openPage(page: any, version?: number) {
     try {
-      const result = await api('notebooks', { action: 'read', scope: this.here.id, page: page.id, version })
+      const result = await api('notebooks', { action: 'read', scope: this.here.id,
+        epoch: this.here.epoch, page: page.id, version })
       this.page = result
       this.showVersions = false
       this.title = result.title
@@ -257,12 +258,14 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.confirmDiscard = false
       this.editor?.setEditable(this.canWrite && !this.historical)
       this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
-      this.versions = await api('notebooks', { action: 'versions', scope: this.here.id, page: page.id })
+      this.versions = await api('notebooks', { action: 'versions', scope: this.here.id,
+        epoch: this.here.epoch, page: page.id })
     } catch (error) { this.fail(error) }
     finally { this.cd.markForCheck() }
   }
   async search() {
-    try { this.results = await api('notebooks', { action: 'search', scope: this.here.id, query: this.query }) }
+    try { this.results = await api('notebooks', { action: 'search', scope: this.here.id,
+      epoch: this.here.epoch, query: this.query }) }
     catch (error) { this.fail(error) }
     finally { this.cd.markForCheck() }
   }
@@ -286,7 +289,8 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.fail(error)
       if (this.page.id && this.problem.includes('Page changed')) {
         try {
-          this.latest = await api('notebooks', { action: 'read', scope: this.here.id, page: this.page.id })
+          this.latest = await api('notebooks', { action: 'read', scope: this.here.id,
+            epoch: this.here.epoch, page: this.page.id })
           this.latestText = this.latest.tree.doc.content?.map((n: any) => n.content?.map((t: any) => t.text || '').join('') || '').join('\n') || ''
         } catch (readError) { this.fail(readError) }
       }

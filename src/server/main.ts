@@ -21,7 +21,7 @@ import { connect, disconnect, models, share as shareProvider, unshare as unshare
 import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
-import { createNotebook, listNotebooks, pageVersions, readPage, restorePage, savePage, searchPages } from './notebooks'
+import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -30,6 +30,7 @@ if (baseline) {
   console.log('Recovery journal ready. Make a new backup before launching.')
   process.exit(0)
 }
+bootstrapNotebooks()
 const port = Number(process.env.PORT || 4381)
 const workerFile = dir + '/worker.json'
 const worker = existsSync(workerFile)
@@ -160,20 +161,11 @@ async function handle(req: Request, audit: AuditContext) {
   if (path === '/doc') return json(revision(me.id, b.id, b.version))
   if (path === '/notebooks') {
     const scope = word(b.scope)
-    if (b.action === 'list') return json(listNotebooks(me.id, scope))
-    if (b.action === 'read') return json(readPage(me.id, scope, word(b.page), b.version))
-    if (b.action === 'versions') return json(pageVersions(me.id, scope, word(b.page)))
-    if (b.action === 'search') return json(searchPages(me.id, scope, b.query))
-    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+    const command = notebookHost.manifest('notebooks').commands.find((entry) => entry.name === b.action)
+    requireThat(command, 'Notebook action unavailable', 404)
+    if (command.mutates) requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
       me.session, word(b.device)), 'Session changed', 409)
-    if (b.action === 'create')
-      return json(createNotebook(me.id, scope, b.epoch, b.title, b.key))
-    if (b.action === 'save')
-      return json(savePage(me.id, scope, b.epoch, b.notebook, b.page ?? null,
-        b.base, b.title, b.tree, b.key))
-    if (b.action === 'restore')
-      return json(restorePage(me.id, scope, b.epoch, word(b.page), b.from, b.base, b.key))
-    requireThat(false)
+    return json(notebookHost.invoke(me.id, scope, b.epoch, 'notebooks', command.name, b, b.key))
   }
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))

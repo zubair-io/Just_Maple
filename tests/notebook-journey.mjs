@@ -91,8 +91,9 @@ try {
     })).json())
     const state = await post('/state', {})
     const scope = state.sections.find((space) => space.name === 'Shared writing').id
-    const books = await post('/notebooks', { action: 'list', scope })
-    const result = await post('/notebooks', { action: 'read', scope, page: books[0].pages[0].id })
+    const epoch = state.sections.find((space) => space.id === scope).epoch
+    const books = await post('/notebooks', { action: 'list', scope, epoch })
+    const result = await post('/notebooks', { action: 'read', scope, epoch, page: books[0].pages[0].id })
     return result.tree.ink
   })
   assert.equal(ink.strokes.length, 1)
@@ -176,8 +177,9 @@ try {
     })).json())
     const state = await post('/state', {})
     const scope = state.sections.find((space) => space.name === 'Shared writing').id
-    const books = await post('/notebooks', { action: 'list', scope })
-    return (await post('/notebooks', { action: 'read', scope, page: books[0].pages[0].id })).tree
+    const epoch = state.sections.find((space) => space.id === scope).epoch
+    const books = await post('/notebooks', { action: 'list', scope, epoch })
+    return (await post('/notebooks', { action: 'read', scope, epoch, page: books[0].pages[0].id })).tree
   })
   assert.equal(merged.ink.strokes.length, 2)
   assert.equal(merged.doc.content[0].content[0].text, 'Writer draft')

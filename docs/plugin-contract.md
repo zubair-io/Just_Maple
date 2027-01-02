@@ -24,6 +24,9 @@ protocol; they must not execute inside this transaction. An external plugin
 process will receive only the authorized context and input, never the host's
 database handle.
 
-The next integration is to register Notebooks as a built-in plugin and route
-its page commands through this host. The UI for choosing grants and external
-plugin installation are separate work. No unregistered plugin is executable.
+Notebooks is the first built-in plugin using this boundary. Its list, read,
+search, create, save and restore API calls pass through the host. It receives
+an initial grant when a Space is created; existing Spaces receive that grant
+once on upgrade. A setup record prevents later restarts from re-enabling a
+grant the owner revoked. The UI for choosing grants and external plugin
+installation are separate work. No unregistered plugin is executable.
