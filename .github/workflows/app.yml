@@ -26,6 +26,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: node tests/startup.mjs
+      - run: node tests/provider-share-journey.mjs
       - run: npx tsc -p tsconfig.server.json
       - run: npm test
       - run: npm run test:replay
