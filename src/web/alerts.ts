@@ -107,6 +107,7 @@ export function focusTarget(id: string) {
 export function spaceMenu(personal: boolean, page: string): Stop[] {
   const items = [
     ['chat', 'Conversation', 'chat'],
+    ['notebooks', 'Notebooks', 'page'],
     ['docs', 'Documents', 'page'],
     ['people', 'People', 'all'],
     ['work', 'Work', 'work'],
@@ -114,7 +115,7 @@ export function spaceMenu(personal: boolean, page: string): Stop[] {
     ['models', 'Models', 'chip'],
   ]
   return items
-    .filter(([k]) => !personal || !['docs', 'people'].includes(k))
+    .filter(([k]) => !personal || !['docs', 'notebooks', 'people'].includes(k))
     .map(([id, label, icon]) => ({ id, label, icon, current: page === id }))
 }
 
