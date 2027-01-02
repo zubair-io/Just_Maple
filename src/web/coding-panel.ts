@@ -4,9 +4,14 @@ import { api } from './delivery'
 
 type Source = { id: string; repository: string; owner: string; device: string }
 type Job = { id: string; repository: string; actor: string; owner: string;
-  state: string; detail?: string; auto?: number; verification: string; tests: string;
+  brief: string; state: string; detail?: string; auto?: number; verification: string; tests: string;
+  publicationUrl?: string | null; publicationDetail?: string | null;
   publication?: string | null; review?: { decision?: string; summary?: string;
     findings?: string[]; detail?: string } | null }
+type Publication = { state: string; digest: string;
+  snapshot: { repository: string; base: string; diff_sha256: string; files: string[] };
+  approval?: { base: string; title: string } | null;
+  review: { decision: string; summary: string; findings: string[] } }
 type Evidence = { generation: number; verification: { state: string;
   evidence?: { base: string; files: string[]; diff_sha256: string; excerpt: string } };
   tests: { state: string; evidence?: { runner: string; exit: number;
@@ -26,6 +31,10 @@ type Evidence = { generation: number; verification: { state: string;
     .code-request-head strong{font:400 17px/22px Lato,Arial,sans-serif;overflow-wrap:anywhere}
     .code-request small{grid-column:1;color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
     .code-request .pill{grid-column:2;min-height:44px}
+    .publication{padding:12px;margin:8px 0 18px;border:1px solid var(--line);background:var(--side)}
+    .publication label{display:block;margin:12px 0 4px;color:var(--i2)}
+    .publication input{box-sizing:border-box;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:inherit}
+    .publication .pill{margin-top:16px;min-height:44px}
     @media(max-width:420px){.code-request small{grid-column:1/-1}.code-request .pill{grid-column:1;justify-self:start}}
   `],
   template: `
@@ -60,7 +69,33 @@ type Evidence = { generation: number; verification: { state: string;
                     (job.actor===person || job.owner===person)){
                   <button class="pill" [disabled]="busy" (click)="showEvidence(job.id)">Review checks</button>
                 }
+                @if(job.state==='ready_for_review' && !job.publication &&
+                    (job.actor===person || job.owner===person)){
+                  <button class="pill" [disabled]="busy || !device" (click)="requestReview(job.id)">Request code review</button>
+                }
+                @if((job.publication==='review_passed' || job.publication==='blocked') &&
+                    job.review?.decision==='pass' && job.owner===person){
+                  <button class="pill" [disabled]="busy || !device" (click)="showPublication(job)">Review PR</button>
+                }
               </div>
+              @if(job.publicationUrl){<p><a [href]="job.publicationUrl" target="_blank" rel="noopener noreferrer">Open the published PR ↗</a></p>}
+              @if(publications[job.id]; as publication){
+                <section class="publication" aria-label="Approve reviewed pull request">
+                  <h3>Publish this reviewed change</h3>
+                  <p>{{job.brief}}</p>
+                  <p>{{publication.review.summary}}</p>
+                  <p class="paths">{{publication.snapshot.files.join(', ')}}</p>
+                  <p>Base commit {{publication.snapshot.base.slice(0,12)}}… · Diff {{publication.snapshot.diff_sha256.slice(0,12)}}…</p>
+                  <label [for]="'pr-base-'+job.id">Target branch</label>
+                  <input [id]="'pr-base-'+job.id" [value]="baseBranches[job.id] || ''"
+                    (input)="baseBranches[job.id]=$any($event.target).value" placeholder="Enter the branch to merge into" autocomplete="off" />
+                  <label [for]="'pr-title-'+job.id">Pull request title</label>
+                  <input [id]="'pr-title-'+job.id" [value]="titles[job.id] || ''"
+                    (input)="titles[job.id]=$any($event.target).value" autocomplete="off" />
+                  <button class="pill" [disabled]="busy || !baseBranches[job.id]?.trim() || !titles[job.id]?.trim()"
+                    (click)="approvePublication(job.id)">{{job.publication==='blocked'?'Retry approved PR':'Approve and open PR'}}</button>
+                </section>
+              }
               @if(job.publication==='changes_requested' && job.review?.findings?.length){
                 <details><summary>Review findings</summary>
                   @if(job.review?.summary){<p>{{job.review?.summary}}</p>}
@@ -103,6 +138,9 @@ export class CodingPanel implements OnChanges {
   sources: Source[] = []
   jobs: Job[] = []
   evidence: Record<string, Evidence> = {}
+  publications: Record<string, Publication> = {}
+  baseBranches: Record<string, string> = {}
+  titles: Record<string, string> = {}
   busy = false
   error = ''
   private request = 0
@@ -113,6 +151,7 @@ export class CodingPanel implements OnChanges {
     const generation = ++this.request
     const { id: scope, epoch, codingEnabled } = this.here ?? {}
     if (!codingEnabled) { this.sources = []; this.jobs = []; this.evidence = {};
+      this.publications = {}; this.baseBranches = {}; this.titles = {};
       this.error = ''; this.cd.markForCheck(); return }
     try {
       const [sources, jobs] = await Promise.all([
@@ -124,6 +163,7 @@ export class CodingPanel implements OnChanges {
       this.sources = sources
       this.jobs = jobs
       this.evidence = {}
+      this.publications = {}
       this.error = ''
       this.cd.markForCheck()
     } catch {
@@ -138,10 +178,13 @@ export class CodingPanel implements OnChanges {
       return 'Independent code review in progress'
     if (job.publication === 'review_passed')
       return 'Independent review passed · owner approval pending'
+    if (job.publication === 'approved' || job.publication === 'publishing')
+      return 'Opening the approved pull request on the Mac'
+    if (job.publication === 'published') return 'Pull request opened'
     if (job.publication === 'changes_requested')
       return 'Review found changes to make'
     if (job.publication === 'blocked' || job.publication === 'stopped')
-      return job.review?.detail || 'Independent review needs attention'
+      return job.publicationDetail || job.review?.detail || 'Independent review needs attention'
     if (job.state === 'ready_for_review')
       return 'Mac checks passed · review changes before a PR'
     if (job.tests === 'stale') return 'Test result belongs to another diff'
@@ -167,6 +210,50 @@ export class CodingPanel implements OnChanges {
       this.evidence[job] = proof
       this.error = ''
     } catch { this.error = 'Could not load the latest check evidence.' }
+    finally { this.busy = false; this.cd.markForCheck() }
+  }
+
+  async showPublication(job: Job) {
+    this.busy = true
+    try {
+      const [publication, proof] = await Promise.all([
+        api('coding/publication', { action: 'status', job: job.id }) as Promise<Publication>,
+        api('coding/jobs', { action: 'evidence', scope: this.here.id, job: job.id }) as Promise<Evidence>,
+      ])
+      if (!['review_passed', 'blocked'].includes(publication.state) ||
+          publication.review?.decision !== 'pass' ||
+          publication.snapshot.diff_sha256 !== proof.verification.evidence?.diff_sha256 ||
+          publication.snapshot.diff_sha256 !== proof.tests.evidence?.diff_sha256)
+        throw new Error('The checked change is no longer ready')
+      this.publications[job.id] = publication
+      this.evidence[job.id] = proof
+      this.titles[job.id] = publication.approval?.title || job.brief.slice(0, 120)
+      this.baseBranches[job.id] = publication.approval?.base || ''
+      this.error = ''
+    } catch { this.error = 'Could not load the reviewed change. Refresh before approving.' }
+    finally { this.busy = false; this.cd.markForCheck() }
+  }
+
+  async requestReview(job: string) {
+    if (!this.device) return
+    this.busy = true
+    try {
+      await api('coding/publication', { action: 'review', job, device: this.device })
+      await this.load()
+    } catch { this.error = 'Could not start independent review. Check the Mac evidence.' }
+    finally { this.busy = false; this.cd.markForCheck() }
+  }
+
+  async approvePublication(job: string) {
+    const publication = this.publications[job]
+    if (!publication || !this.device) return
+    this.busy = true
+    try {
+      await api('coding/publication', { action: 'approve', job,
+        digest: publication.digest, base: this.baseBranches[job].trim(),
+        title: this.titles[job].trim(), device: this.device })
+      await this.load()
+    } catch { this.error = 'PR approval could not be saved. Check the review and branch.' }
     finally { this.busy = false; this.cd.markForCheck() }
   }
 

@@ -28,6 +28,8 @@ import { boundedImageBody, readNotebookImage, saveNotebookImage } from './notebo
 import { activeCodeJob, activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobEvidence, codeJobReceipt, codeJobs, codeToolReceipt, codeToolStatus, codingHost, queueCodeTool, revokeCodeSource } from './coding-plugin'
 import { blockClosedCode, executeCode, nextCodeJob } from './code-agent'
 import { blockClosedCodeReview, executeCodeReview, nextCodeReview } from './code-review'
+import { activeCodePublication, approveCodePublication, claimCodePublication,
+  codePublication, codePublicationReceipt, prepareCodePublication } from './code-publication'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -151,6 +153,22 @@ async function handle(req: Request, audit: AuditContext) {
     if (path === '/device/code-tool-check')
       return json(activeCodeTool(proof.person, proof.device, receipt))
     return json(codeToolReceipt(proof.person, proof.device, receipt))
+  }
+  if (path === '/device/code-publication-next' ||
+      path === '/device/code-publication-check' ||
+      path === '/device/code-publication-receipt') {
+    const proof = await authenticateAgentDevice(req, path)
+    audit.actor = proof.person
+    if (path === '/device/code-publication-next') {
+      requireThat(proof.body.length === 0, 'Unexpected publication request body', 400)
+      return json({ request: claimCodePublication(proof.person, proof.device) })
+    }
+    let receipt: any
+    try { receipt = JSON.parse(Buffer.from(proof.body).toString()) }
+    catch { requireThat(false, 'Invalid publication receipt', 400) }
+    if (path === '/device/code-publication-check')
+      return json(activeCodePublication(proof.person, proof.device, receipt))
+    return json(codePublicationReceipt(proof.person, proof.device, receipt))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
   const notebookAsset = /^\/notebooks\/assets\/([a-f0-9-]{36})$/.exec(path)
@@ -307,6 +325,17 @@ async function handle(req: Request, audit: AuditContext) {
     requireThat(b.action === 'authorize' || b.action === 'stop',
       'Unknown coding action', 400)
     return json(codeJobAction(me.id, word(b.job), b.action))
+  }
+  if (path === '/coding/publication') {
+    const job = word(b.job)
+    if (b.action === 'status') return json(codePublication(me.id, job))
+    requireThat(b.action === 'approve' || b.action === 'review',
+      'Unknown publication action', 400)
+    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+      me.session, word(b.device)), 'Session changed', 409)
+    if (b.action === 'review') return json(prepareCodePublication(me.id, job))
+    return json(approveCodePublication(me.id, job, word(b.digest, 64),
+      word(b.base, 100), word(b.title, 120)))
   }
   if (path === '/coding/tools') {
     const scope = word(b.scope), job = word(b.job)
