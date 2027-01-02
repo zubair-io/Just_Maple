@@ -1,5 +1,9 @@
 @import '../../vendor/transit-angular/transit.css';
 #app{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app .startup{margin:auto;padding:24px;max-width:360px;text-align:center}
+#app .startup h1{font:300 38px/46px Lato,Arial,sans-serif}
+#app .startup p{margin:12px 0 22px;color:var(--i2)}
+#app .startup a{color:var(--ink);text-decoration:underline;text-underline-offset:4px;min-height:44px;display:inline-flex;align-items:center}
 #app .navp{width:100%}
 #app .navp tr-line{display:block}
 #app .stn b{overflow-wrap:anywhere}
