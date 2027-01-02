@@ -81,6 +81,14 @@ function parseTree(input: unknown): PageTree {
           requireThat(/^(https?:\/\/|mailto:|\/[^/])/.test(value), 'Unsafe link', 400)
       }
     }
+    if (n.type === 'inkMark') {
+      const attrs = n.attrs as Record<string, unknown> | undefined
+      requireThat(attrs && Object.keys(attrs).length === 2 &&
+        ['circle', 'strike', 'underline', 'highlight'].includes(String(attrs.shape)) &&
+        typeof attrs.color === 'string' &&
+        (/^#[0-9a-f]{3,8}$/i.test(attrs.color) || /^[a-z]{3,20}$/i.test(attrs.color)),
+      'Invalid ink mark', 400)
+    }
     if (n.marks !== undefined) {
       requireThat(Array.isArray(n.marks), 'Invalid page marks', 400)
       for (const mark of n.marks) visit(mark, depth + 1)

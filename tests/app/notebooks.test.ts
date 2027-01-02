@@ -85,6 +85,26 @@ test('ink IDs and tombstones survive revisions and restore without entering text
     .toThrow('Invalid ink stroke')
 })
 
+test('text-attached ink marks survive revisions and unsafe mark attributes are rejected', () => {
+  const { owner, space } = setup()
+  const book = createNotebook(owner, space, 1, 'Marked text', id())
+  const tree = { schema: 1, doc: { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'A circled phrase', marks: [
+      { type: 'inkMark', attrs: { shape: 'circle', color: '#d94e3b' } },
+    ] }] },
+  ] } }
+  const page = savePage(owner, space, 1, book.id, null, 0, 'Marked', tree, id())
+  expect(readPage(owner, space, page.id).tree.doc).toEqual(tree.doc)
+  expect(searchPages(owner, space, 'circled phrase')[0].id).toBe(page.id)
+  const changed = savePage(owner, space, 1, book.id, page.id, 1, 'Marked', body('Other text'), id())
+  restorePage(owner, space, 1, page.id, 1, changed.version, id())
+  expect(readPage(owner, space, page.id).tree.doc).toEqual(tree.doc)
+  const unsafe = structuredClone(tree)
+  unsafe.doc.content[0].content[0].marks[0].attrs.color = 'url(javascript:alert(1))'
+  expect(() => savePage(owner, space, 1, book.id, page.id, 3, 'Marked', unsafe, id()))
+    .toThrow('Invalid ink mark')
+})
+
 test('Notebook commands use the host grant; startup does not undo an owner revocation', () => {
   const { owner, editor, viewer, space } = setup()
   const book = notebookHost.invoke(editor, space, 1, 'notebooks', 'create', { title: 'Shared' }, id()) as any

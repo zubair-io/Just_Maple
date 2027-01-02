@@ -74,9 +74,25 @@ try {
   if (process.env.JM_NOTEBOOK_RHYTHM_SCREENSHOT)
     await page.screenshot({ path: process.env.JM_NOTEBOOK_RHYTHM_SCREENSHOT })
   await page.setViewportSize({ width: 1280, height: 800 })
-  await writing.fill('A shared idea')
+  await writing.fill('A shared idea travels through a long opening paragraph with enough words to wrap across several lines on a phone while remaining readable on a desktop screen.')
+  await writing.press('ControlOrMeta+A')
+  await page.getByRole('button', { name: 'Circle selected words' }).click()
+  await page.locator('[data-ink-shape="circle"]').first().waitFor()
+  const wideMarks = await page.locator('[data-ink-shape="circle"]').count()
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.waitForFunction((wide) =>
+    document.querySelectorAll('[data-ink-shape="circle"]').length > wide, wideMarks)
+  if (process.env.JM_NOTEBOOK_TEXT_INK_SCREENSHOT) {
+    await page.evaluate(() => {
+      window.getSelection()?.removeAllRanges()
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    })
+    await page.screenshot({ path: process.env.JM_NOTEBOOK_TEXT_INK_SCREENSHOT })
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByRole('status', { name: 'Saved revision 1 of 1' }).waitFor()
+  await page.locator('[data-ink-shape="circle"]').first().waitFor()
   await page.getByRole('button', { name: 'Close page' }).click()
   if (process.env.JM_NOTEBOOK_BOOK_SCREENSHOT) {
     await page.setViewportSize({ width: 393, height: 852 })
@@ -90,6 +106,7 @@ try {
   await page.getByRole('button', { name: /Plans/ }).click()
   await page.getByRole('button', { name: /First page/ }).click()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
+  await page.locator('[data-ink-shape="circle"]').first().waitFor()
   await page.getByRole('button', { name: 'Rename page' }).click()
   assert.equal(await page.getByLabel('Page title').evaluate((field) => field === document.activeElement), true)
   assert.equal(await page.getByLabel('Page title').inputValue(), 'First page')
@@ -102,6 +119,7 @@ try {
   await page.getByRole('button', { name: 'Restore revision 1' }).click()
   await page.getByRole('status', { name: 'Saved revision 3 of 3' }).waitFor()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
+  await page.locator('[data-ink-shape="circle"]').first().waitFor()
   await page.getByRole('button', { name: 'Draw ink' }).click()
   await page.waitForFunction(() => document.querySelector('[aria-label="Draw ink"]')
     ?.getAttribute('aria-pressed') === 'true')
