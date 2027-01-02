@@ -123,7 +123,7 @@ try {
       body: JSON.stringify({ action: 'read', scope, epoch, page }) })
     return response.status
   }, oldGrant)
-  assert.equal(denied, 403, 'Revoked member cannot read the old page through the API')
+  assert.equal(denied, 404, 'Revoked member cannot read the old page through the API')
   console.log(JSON.stringify({ origin, revision: 3, space: spaceName,
     checks: ['two passkeys', 'invitation approval', 'phone read', 'conflict preserved', 'revocation'] }))
 } finally {
