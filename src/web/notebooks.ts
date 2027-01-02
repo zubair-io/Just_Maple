@@ -380,14 +380,19 @@ export class Notebooks implements OnChanges, OnDestroy {
   async createBook() {
     if (!this.canWrite || !this.device || this.busy) return
     this.busy = true
+    const request = ++this.request
+    const scope = this.here.id
+    const epoch = this.here.epoch
     try {
       const title = this.newBookTitle
       const result = await api('notebooks', { action: 'create', scope: this.here.id, epoch: this.here.epoch,
         title, device: this.device, key: this.key ||= crypto.randomUUID() })
       this.key = ''
       this.newBookTitle = ''
-      this.openBook({ id: result.id, title, pages: [] })
-      await this.load()
+      await this.load(request)
+      if (this.here.id === scope && this.here.epoch === epoch)
+        this.openBook(this.books.find((book: any) => book.id === result.id) ??
+          { id: result.id, title, pages: [] })
     } catch (error) { this.fail(error) }
     finally { this.busy = false; this.cd.markForCheck() }
   }
@@ -470,7 +475,8 @@ export class Notebooks implements OnChanges, OnDestroy {
     finally { this.busy = false; this.cd.markForCheck() }
   }
   async save() {
-    if (!this.canEditPage || !this.device || !this.book || !this.page || !this.editor || this.busy || this.latest) return
+    if (!this.book && this.page) { this.fail(new Error('Notebook unavailable. Close and reopen this page before saving.')); return }
+    if (!this.canEditPage || !this.device || !this.page || !this.editor || this.busy || this.latest) return
     this.busy = true
     try {
       const result = await api('notebooks', { action: 'save', scope: this.here.id, epoch: this.here.epoch,
