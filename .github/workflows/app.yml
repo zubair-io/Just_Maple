@@ -47,12 +47,15 @@ jobs:
       - run: cargo +1.98.1 build --locked --manifest-path plugins/notebooks/ink/wasm/Cargo.toml --target wasm32-unknown-unknown
   native:
     runs-on: macos-latest
-    name: Apple sign-in
+    name: Apple sign-in and Mac model proxy
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
       - name: Check the native shell and build the handoff trial
         run: |
           xcrun swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-macos14.0" src/apple/JustMaple/*.swift
@@ -61,3 +64,7 @@ jobs:
           "$RUNNER_TEMP/validate-home"
           xcrun swiftc -D DEBUG -D JM_PREVIEW src/apple/JustMaple/NativeExchange.swift src/apple/JustMaple/MacReviewAlerts.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/preview-trial"
           tools/apple-preview.sh mac https://maple.example.org
+      - name: Check streamed and cancelled Mac model requests
+        run: |
+          bun tests/macos/local-model-trial.mjs --stream
+          bun tests/macos/local-model-trial.mjs --cancel
