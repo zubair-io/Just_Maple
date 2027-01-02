@@ -327,7 +327,7 @@ struct AgentIdentity: Codable {
             if purpose == "models" {
                 receipt["result"] = try await checkedLocal(purpose, at: endpoint,
                     body: nil, id: id, lease: lease)
-            } else if (purpose == "chat" || purpose == "code"),
+            } else if (purpose == "chat" || purpose == "code" || purpose == "code-review"),
                       let payload = work["payload"] as? String,
                       let model = work["model"] as? String,
                       let body = payload.data(using: .utf8), body.count <= 65_536,

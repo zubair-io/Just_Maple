@@ -115,6 +115,26 @@ export function reserveCode(j: any, ordinal: number, model: string,
       remote ? null : 'busy', remote ? 1 : 0, providerOwner(j.space) || j.space)
   }).immediate()
 }
+export function reserveCodeReview(j: any, model: string, attempt: string,
+                                  payload: string, remote = false) {
+  const ceiling = Buffer.byteLength(payload) + 512 + 4096
+  db.transaction(() => {
+    const now = Date.now()
+    requireThat(one(`SELECT 1 FROM code_publications p JOIN code_jobs j ON j.id=p.job
+      WHERE p.job=? AND p.generation=j.generation AND j.state='ready_for_review'
+      AND p.state='reviewing' AND p.attempt=? AND p.digest=?`,
+    j.id, attempt, j.digest), 'Coding review attempt changed', 409)
+    const b = balance(j.space, now)
+    requireThat(b.limit === null || b.actual + b.estimated + b.reserved + ceiling <= b.limit,
+      'Daily token allowance too low for this code review.', 409)
+    requireThat(remote || !slot(), 'Model slot unavailable', 409)
+    hold(j.space, model, attempt, period(now), ceiling - 4096, 4096)
+    run(`INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot,remote,credential_owner)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, attempt, j.id, j.generation * 1000 + 900,
+      j.actor, j.space, model, 'code-review', now, period(now), ceiling,
+      remote ? null : 'busy', remote ? 1 : 0, providerOwner(j.space) || j.space)
+  }).immediate()
+}
 export function finish(attempt: string, received: boolean, usage?: any) {
   const input = usage?.prompt_tokens,
     output = usage?.completion_tokens

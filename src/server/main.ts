@@ -27,6 +27,7 @@ import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
 import { boundedImageBody, readNotebookImage, saveNotebookImage } from './notebook-assets'
 import { activeCodeJob, activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobEvidence, codeJobReceipt, codeJobs, codeToolReceipt, codeToolStatus, codingHost, queueCodeTool, revokeCodeSource } from './coding-plugin'
 import { blockClosedCode, executeCode, nextCodeJob } from './code-agent'
+import { blockClosedCodeReview, executeCodeReview, nextCodeReview } from './code-review'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -48,7 +49,8 @@ async function handle(req: Request, audit: AuditContext) {
   if (path.startsWith('/internal/')) {
     requireThat(req.headers.get('Authorization') === 'Bearer ' + worker.token && req.method === 'POST')
     if (path === '/internal/next') return json(next())
-    if (path === '/internal/dispatch') return json({ job: next(), code: nextCodeJob(), estimate: dueEstimate() })
+    if (path === '/internal/dispatch') return json({ job: next(), code: nextCodeJob(),
+      review: nextCodeReview(), estimate: dueEstimate() })
     const b: any = await req.json()
     if (path === '/internal/estimate') {
       estimate(word(b.attempt))
@@ -64,6 +66,12 @@ async function handle(req: Request, audit: AuditContext) {
     }
     if (path === '/internal/code-step')
       return json({ state: await executeCode(b.id, b.generation) })
+    if (path === '/internal/code-review-closed') {
+      blockClosedCodeReview(b.id, b.generation)
+      return json({})
+    }
+    if (path === '/internal/code-review-step')
+      return json({ state: await executeCodeReview(b.id, b.generation) })
     requireThat(path === '/internal/run')
     if (
       one("SELECT 1 FROM jobs WHERE id=? AND generation=? AND state='queued'", b.id, b.generation) &&

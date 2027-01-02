@@ -200,6 +200,8 @@ export function codeJobAction(actor: string, job: string, action: string) {
 export function codeJobs(actor: string, space: string) {
   access(actor, space)
   return db.transaction(() => {
+    const publications = !!one(`SELECT 1 FROM sqlite_master WHERE type='table'
+      AND name='code_publications'`)
     for (const row of all('SELECT * FROM code_jobs WHERE space=? ORDER BY created DESC LIMIT 100', space))
       reconcileJob(row)
     return all(`SELECT j.id,j.source,j.repository,j.actor,j.owner,j.state,j.detail,j.auto,j.generation,
@@ -210,9 +212,13 @@ export function codeJobs(actor: string, space: string) {
         const proof = ['verifying','blocked','ready_for_review'].includes(row.state)
           ? currentEvidence(row.id, row.generation)
           : { verification: { state: 'pending' }, tests: { state: 'pending' } }
+        const publication = publications
+          ? one('SELECT state,review FROM code_publications WHERE job=?', row.id) : null
         return { ...row,
           state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state,
-          verification: proof.verification.state, tests: proof.tests.state }
+          verification: proof.verification.state, tests: proof.tests.state,
+          publication: publication?.state ?? null,
+          review: publication?.review ? JSON.parse(publication.review) : null }
       })
   }).immediate()
 }

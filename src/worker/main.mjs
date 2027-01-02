@@ -72,6 +72,17 @@ const worker = await Worker.create({
         wake?.()
       }
     },
+    async codeReviewStep(id, generation) {
+      const ctx = Context.current()
+      const beat = setInterval(() => ctx.heartbeat(), 10000)
+      try {
+        const result = await internal('code-review-step', { id, generation })
+        return result.state
+      } finally {
+        clearInterval(beat)
+        wake?.()
+      }
+    },
   },
 })
 let done = false
@@ -79,7 +90,7 @@ async function dispatch() {
   let announced = false
   while (!done) {
     try {
-      const { job: item, code, estimate } = await internal('dispatch')
+      const { job: item, code, review, estimate } = await internal('dispatch')
       if (estimate) {
         try {
           await client.workflow.start('settleEstimate', {
@@ -109,6 +120,21 @@ async function dispatch() {
           if (!(e instanceof WorkflowExecutionAlreadyStartedError)) throw e
           const existing = await client.workflow.getHandle(workflowId).describe()
           if (existing.status.name !== 'RUNNING') await internal('code-closed', code)
+        }
+      }
+      if (review) {
+        const workflowId = queue + '-code-review-' + review.job + '-' + review.generation
+        try {
+          await client.workflow.start('codeReview', {
+            taskQueue: queue, workflowId,
+            workflowIdReusePolicy: 'REJECT_DUPLICATE',
+            args: [review.job, review.generation],
+          })
+        } catch (e) {
+          if (!(e instanceof WorkflowExecutionAlreadyStartedError)) throw e
+          const existing = await client.workflow.getHandle(workflowId).describe()
+          if (existing.status.name !== 'RUNNING')
+            await internal('code-review-closed', { id: review.job, generation: review.generation })
         }
       }
       if (!item) {
