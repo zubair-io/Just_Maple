@@ -5,7 +5,7 @@ import { listChanges, changeQuestion } from './changes'
 import { requestStatus } from './status'
 import { refs } from './space-choice'
 import { parseRequest } from './requests'
-import { notebookInput } from './notebook-input'
+import { notebookInput, notebookReviewInputs } from './notebook-input'
 import { recordApproval, prepareCheck } from './checklist'
 import { reference, excerpt } from './memory'
 import {
@@ -138,8 +138,13 @@ export function ask(actor: string, b: any) {
   const dest = target ? access(actor, target, 'editor') : null
   if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
   const page = b.page ? notebookInput(actor, source, s.epoch, b.page) : null
-  const docs = page ? [] : documentHeads(source)
-  if (review) requireThat(source !== actor && (page || docs.length),
+  const wantsPages = review && /\bnotebooks?\b/i.test(plan.review)
+  const pages = wantsPages && !page && source !== actor
+    ? notebookReviewInputs(actor, source, s.epoch) : []
+  if (wantsPages && !page) requireThat(pages.length > 0,
+    'No saved Notebook pages in this Space to review.', 409)
+  const docs = page || pages.length ? [] : documentHeads(source)
+  if (review) requireThat(source !== actor && (page || pages.length || docs.length),
     'Choose a Space with Notebook pages or Documents to review.', 409)
   const key = id(),
     stamp = now()
@@ -180,7 +185,8 @@ export function ask(actor: string, b: any) {
     checklist?.head || 0,
     checklist?.id || id(),
     JSON.stringify({ docs: inputs, page: page ? { id: page.id, head: page.head } : undefined,
-      limited: !!page, reply: follow?.id, clauses: plan.clauses, quoted }),
+      pages: pages.length ? pages.map(({ id, head }) => ({ id, head })) : undefined,
+      limited: !!page || pages.length > 0, reply: follow?.id, clauses: plan.clauses, quoted }),
   )
   const message = append(
     actor,
@@ -251,6 +257,13 @@ export function loadInputs(j: any) {
   const data = JSON.parse(j.inputs)
   if (data.reply) return []
   if (data.page) return [notebookInput(j.actor, j.source, j.epoch, data.page)]
+  if (data.pages) {
+    const current = notebookReviewInputs(j.actor, j.source, j.epoch)
+    requireThat(current.length === data.pages.length && current.every((page, index) =>
+      page.id === data.pages[index].id && page.head === data.pages[index].head),
+    'Notebook pages changed. Start a new review.', 409)
+    return current
+  }
   const heads = documentHeads(j.source).filter(
     (d) => !data.limited || data.docs.some((a: any) => a.id === d.id),
   )

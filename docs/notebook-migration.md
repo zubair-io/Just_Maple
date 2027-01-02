@@ -43,8 +43,11 @@ hosted two-person Mac and phone journey. Those remain cutover gates.
 A member can ask or review one saved Notebook page from chat. A review pins the
 page revision, checks the current read grant before and after inference, and
 accepts findings only when their quoted text occurs in that revision. Invalid
-quotes retry once and then leave the job blocked. General Space reviews still
-use Documents until the full resource cutover passes the gates above.
+quotes retry once and then leave the job blocked. An explicit **Review Notebook
+pages** request reviews the Space's saved pages together, up to 16. It pins
+their revisions and stops if a page changes, access is revoked, or the set of
+pages changes. It does not include legacy Documents. General Space reviews
+still use Documents until the full resource cutover passes the gates above.
 
 On a Mac with Ollama, `bun tests/macos/notebook-review-trial.mjs` exercises that
 page review with the first installed model and a disposable, synthetic Space.
