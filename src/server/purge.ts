@@ -34,6 +34,8 @@ export async function purge(path: string, b: any, me: any) {
     const target =
       input.kind === 'message'
         ? '/messages/' + input.ref + '/purge'
+        : input.kind === 'notebook_revision'
+        ? '/notebooks/pages/' + input.ref + '/revisions/' + input.version + '/purge'
         : '/documents/' + input.ref + '/revisions/' + input.version + '/purge'
     pending.set(key, {
       input,

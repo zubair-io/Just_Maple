@@ -463,7 +463,7 @@
             @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}} @if(!doc && d.editors?.length){ · {{editingLabel(d.editors)}}}</small></span></button>}
           }
           @case('notebooks'){
-            <jm-notebooks [here]="here" [device]="deviceHandle" [offline]="offline" [notebookVersion]="here.notebookVersion" [editing]="here.editing" (askPage)="askNotebookPage($event)" />
+            <jm-notebooks [here]="here" [device]="deviceHandle" [offline]="offline" [notebookVersion]="here.notebookVersion" [editing]="here.editing" (askPage)="askNotebookPage($event)" (changed)="refresh()" />
           }
           @case('work'){
             <h3 tabindex="-1" id="work-list">{{alerts.length?'Needs you':'Nothing needs you'}}</h3>

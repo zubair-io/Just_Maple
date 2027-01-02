@@ -1,6 +1,9 @@
 import hashlib
+import json
+import re
 import sqlite3
 import unittest
+from pathlib import Path
 
 from tools.recovery import clear_succession, replay, settle_interrupted_slots, verify
 
@@ -90,6 +93,49 @@ class Recovery(unittest.TestCase):
             replay(self.db, "erasures.insert", marker)
         with self.assertRaisesRegex(ValueError, "Unexpected erasure"):
             replay(self.db, "erasures.delete", marker)
+
+    def test_notebook_erasure_refuses_an_older_snapshot_without_its_cleanup_trigger(self):
+        self.db.executescript("""
+            CREATE TABLE erasures(kind,ref,version,operation);
+            CREATE TRIGGER erase_content AFTER INSERT ON erasures BEGIN SELECT 1; END;
+        """)
+        marker = {"kind": "notebook_revision", "ref": "p", "version": 1, "operation": "op"}
+        with self.assertRaisesRegex(ValueError, "predates safe Notebook erasure"):
+            replay(self.db, "erasures.insert", marker)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM erasures").fetchone(), (0,))
+
+    def test_notebook_erasure_replays_the_current_cleanup_on_a_restored_snapshot(self):
+        self.db.executescript("""
+            CREATE TABLE erasures(kind TEXT,ref TEXT,version INTEGER,operation TEXT,
+              PRIMARY KEY(kind,ref,version));
+            CREATE TRIGGER erase_content AFTER INSERT ON erasures BEGIN SELECT 1; END;
+            CREATE TABLE notebook_pages(id TEXT,head INTEGER,title TEXT);
+            CREATE TABLE notebook_revisions(page TEXT,version INTEGER,title TEXT,tree TEXT);
+            CREATE TABLE notebook_fts(page TEXT,version INTEGER,text TEXT);
+            CREATE TABLE notebook_assets(id TEXT,page TEXT,bytes BLOB);
+        """)
+        source = (Path(__file__).parents[1] / "src/server/erasure.ts").read_text()
+        trigger = re.search(r"db\.exec\(`(CREATE TRIGGER IF NOT EXISTS erase_notebook_revision.*?)`\)",
+                            source, re.S)
+        self.assertIsNotNone(trigger)
+        self.db.executescript(trigger.group(1))
+        tree = json.dumps({"schema": 1, "doc": {"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Private text"}]},
+            {"type": "image", "attrs": {"asset": "image"}},
+        ]}})
+        self.db.execute("INSERT INTO notebook_pages VALUES('page',1,'Private title')")
+        self.db.execute("INSERT INTO notebook_revisions VALUES('page',1,'Private title',?)", (tree,))
+        self.db.execute("INSERT INTO notebook_fts VALUES('page',1,'Private text')")
+        self.db.execute("INSERT INTO notebook_assets VALUES('image','page',x'89')")
+        marker = {"kind": "notebook_revision", "ref": "page", "version": 1, "operation": "op"}
+        replay(self.db, "erasures.insert", marker)
+        replay(self.db, "erasures.insert", marker)
+        self.assertEqual(self.db.execute("SELECT title,tree FROM notebook_revisions").fetchone(),
+                         ("Content removed", None))
+        self.assertEqual(self.db.execute("SELECT title FROM notebook_pages").fetchone(),
+                         ("Content removed",))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM notebook_fts").fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM notebook_assets").fetchone(), (0,))
 
     def test_private_reads_survive_replay_once(self):
         self.db.executescript("""

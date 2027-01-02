@@ -10,6 +10,7 @@ import { PaperRhythm } from './notebook-paper-rhythm'
 import { DEFAULT_INK_COLOR, InkMark } from './notebook-text-ink/ink-mark'
 import { NotebookImage } from './notebook-image'
 import { notebookStyles } from './notebook-styles'
+import { Purge } from './purge'
 import { NotebookTextInkOverlay } from './notebook-text-ink/overlay'
 import { currentStyle, cycleStyleMenuKey, revealInkTool, styleLabel, textStyles } from './notebook-toolbar'
 
@@ -19,7 +20,7 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
 
 @Component({
   selector: 'jm-notebooks',
-  imports: [FormsModule],
+  imports: [FormsModule, Purge],
   styles: [notebookStyles],
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
@@ -65,7 +66,13 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
           <div class="history-panel" aria-label="Revision history">
             <h3>Revision history</h3>
             @for (revision of versions; track revision.version) {
-              <button class="row" (click)="openPage(page,revision.version)"><span>Revision {{revision.version}} · {{revision.title}}<small>{{revision.author}}</small></span></button>
+              <div class="history-revision">
+                <button class="row" (click)="openPage(page,revision.version)"><span>Revision {{revision.version}} · {{revision.title}}<small>{{revision.author}}{{revision.removed ? ' · Removed' : ''}}</small></span></button>
+                @if (here.role === 'owner' && !page.source_document && !revision.removed && !dirty) {
+                  <jm-purge kind="notebook_revision" [scope]="here.id" [epoch]="here.epoch"
+                    [ref]="page.id" [version]="revision.version" (removed)="revisionRemoved($event)" />
+                }
+              </div>
             }
           </div>
         }
@@ -85,7 +92,7 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
               @if (peerEditors.length) {<p role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
             </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
-            @if (page.removed) {<p role="status">Content removed from the original document</p>}
+            @if (page.removed) {<p role="status">Content removed</p>}
             @if (historical) {
               <p role="status">Viewing an earlier revision. Restoring creates a new revision and keeps the full history.</p>
               @if (canWrite && !page.source_document && !page.removed) {<button class="pill" [disabled]="busy" (click)="restore()">Restore revision {{page.version}}</button>}
@@ -136,6 +143,7 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
 })
 export class Notebooks implements OnChanges, OnDestroy {
   @Output() askPage = new EventEmitter<{ id: string; head: number; title: string }>()
+  @Output() changed = new EventEmitter<void>()
   @Input({ required: true }) here: any
   @Input({ required: true }) device: string | null = null
   @Input() offline = false
@@ -388,6 +396,15 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.showStyles = false; this.key = '';
     this.mergeNotice = ''
     this.confirmDiscard = false; this.cd.markForCheck() }
+  revisionRemoved(receipt: { epoch: number }) {
+    this.closePage(true)
+    this.results = []
+    this.problem = ''
+    this.here = { ...this.here, epoch: receipt.epoch }
+    void this.load(++this.request)
+    this.changed.emit()
+    this.cd.markForCheck()
+  }
   newPage() { this.page = {}; this.base = 0; this.title = ''; this.titleEditing = true; this.latest = null;
     this.mergeNotice = ''
     this.presence.stop()

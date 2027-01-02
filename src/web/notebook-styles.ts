@@ -48,6 +48,8 @@ export const notebookStyles = `
     .style-menu button:focus-visible{outline:2px solid var(--active)}
     .history-panel{position:fixed;right:16px;top:68px;z-index:113;width:min(360px,calc(100vw - 32px));max-height:65vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--float)}
     .history-panel .row{width:100%}
+    .history-revision{padding:8px 0;border-bottom:1px solid var(--line)}
+    .history-revision:last-child{border-bottom:0}
     .revisions{white-space:pre-wrap;background:var(--side);padding:16px;max-height:200px;overflow:auto}
     .collision{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:12px 0}
     .collision h3{font:700 13px/16px Lato,Arial,sans-serif;margin-bottom:8px}
