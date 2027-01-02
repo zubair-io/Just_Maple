@@ -33,6 +33,7 @@ import { ask, checkReader, applyPatch, decline, share, stop, controllers } from 
 import { reconcile } from './inference'
 import { installNotebookForSpace, notebookHost } from './notebook-plugin'
 import { streamedAnswer } from './device-work'
+import { codingHost } from './coding-plugin'
 
 const publicPeople = (space: string) =>
   all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
@@ -140,6 +141,10 @@ export function snapshot(me: any, selected?: Set<string>) {
         : []
     return {
       ...s,
+      codingEnabled: s.id !== actor &&
+        one(`SELECT COUNT(*) n FROM plugin_grants WHERE space=? AND plugin='coding'
+          AND version=? AND command IN ('list','offer')`,
+        s.id, codingHost.manifest('coding').version).n === 2,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
       connection,
       providerActivity: s.id === actor ? [] : providerActivity(s.id),
