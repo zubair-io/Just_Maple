@@ -31,7 +31,7 @@ import {
 } from './store'
 import { ask, checkReader, applyPatch, decline, share, stop, controllers } from './work'
 import { reconcile } from './inference'
-import { installNotebookForSpace } from './notebook-plugin'
+import { installNotebookForSpace, notebookHost } from './notebook-plugin'
 
 const publicPeople = (space: string) =>
   all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
@@ -81,6 +81,12 @@ export function snapshot(me: any, selected?: Set<string>) {
       ...d,
       editors: editing.get(d.id) || [],
     }))
+    const documentIds = new Set(docs.map((doc) => doc.id))
+    const visibleEditing = Object.fromEntries([...editing].filter(([page]) =>
+      documentIds.has(page) || one(`SELECT 1 FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
+        WHERE p.id=? AND n.space=? AND EXISTS(SELECT 1 FROM plugin_grants g
+          WHERE g.space=? AND g.plugin='notebooks' AND g.command='read' AND g.version=?)`,
+      page, s.id, s.id, notebookHost.manifest('notebooks').version)))
     const messages = all(
       `SELECT m.*,n.position,n.candidates,m.text IS NULL removed,p.name,EXISTS(SELECT 1 FROM transfer_messages WHERE message=m.id) AS transferred,(SELECT jobs FROM status_requests WHERE message=m.id) statusIds,EXISTS(SELECT 1 FROM suppressed WHERE job=m.job) AS unavailable FROM messages m JOIN people p ON p.id=m.actor LEFT JOIN narrowing n ON n.message=m.id WHERE m.scope=? AND (
         m.rowid IN (SELECT rowid FROM messages WHERE scope=? ORDER BY rowid DESC LIMIT 100)
@@ -147,6 +153,7 @@ export function snapshot(me: any, selected?: Set<string>) {
             }
           : null,
       members,
+      editing: visibleEditing,
       invitations,
       notebookVersion: one("SELECT COALESCE(MAX(id),0) value FROM events WHERE scope=? AND kind LIKE 'plugin:notebooks.%'", s.id).value,
       docs,
