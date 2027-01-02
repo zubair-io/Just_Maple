@@ -4,7 +4,8 @@ import './home'
 const { id, one, run } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
 const { codingHost, codeJobAction, claimCodeJob, codeJobReceipt, claimCodeTool,
-  codeToolReceipt, revokeCodeSource } = await import('../../src/server/coding-plugin')
+  activeCodeTool, codeToolReceipt, codeJobEvidence, queueCodeTool, revokeCodeSource } =
+  await import('../../src/server/coding-plugin')
 const { executeCode, nextCodeJob } = await import('../../src/server/code-agent')
 const { takeDeviceWork, appendDeviceChunk, completeDeviceWork } =
   await import('../../src/server/device-work')
@@ -96,6 +97,73 @@ test('coding loop records model decisions, checks one diff on Mac, and stops at 
   expect(nextCodeJob()?.id).not.toBe(job.id)
   expect(one('SELECT actor FROM code_jobs WHERE id=?', job.id).actor).toBe(member)
   expect(one('SELECT space FROM code_jobs WHERE id=?', job.id).space).toBe(space)
+})
+
+test('a new plugin file is a bounded, idempotent isolated coding action', async () => {
+  const { owner, member, device, space, job, generation } = prepared()
+  const operation = id()
+  const input = { path: 'plugins/demo/manifest.json', text: '{"id":"demo"}' }
+  expect(queueCodeTool(member, job.id, operation, 'create', input))
+    .toMatchObject({ id: operation, state: 'queued' })
+  expect(queueCodeTool(member, job.id, operation, 'create', input))
+    .toMatchObject({ id: operation, state: 'queued' })
+  expect(() => queueCodeTool(member, job.id, operation, 'create',
+    { ...input, text: 'changed' })).toThrow()
+  expect(() => queueCodeTool(member, job.id, id(), 'create',
+    { path: '.env.local', text: 'secret' })).toThrow()
+  expect(() => queueCodeTool(member, job.id, id(), 'create',
+    { path: 'plugins/demo/too-large.ts', text: 'x'.repeat(16_385) })).toThrow()
+  const claim = claimCodeTool(owner, device) as any
+  expect(claim).toMatchObject({ command: 'create', input })
+  expect(codeToolReceipt(owner, device, { id: claim.id, generation: claim.generation,
+    lease: claim.lease, outcome: 'success', detail: '{"bytes":13}' }))
+    .toMatchObject({ state: 'completed' })
+  expect(codeJobEvidence(member, space, job.id)).toMatchObject({ generation,
+    tests: { state: 'pending' }, verification: { state: 'pending' } })
+})
+
+test('the coding model can ask for a new plugin file without host shell access', async () => {
+  const { owner, device, job, generation } = prepared()
+  const original = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: {
+    content: JSON.stringify({ action: 'tool', command: 'create', input: {
+      path: 'plugins/demo/manifest.json', text: '{"id":"demo"}',
+    } }),
+  } }], usage: { prompt_tokens: 10, completion_tokens: 10 } })) as typeof fetch
+  try { expect(await executeCode(job.id, generation)).toBe('wait') }
+  finally { globalThis.fetch = original }
+  expect(claimCodeTool(owner, device)).toMatchObject({ command: 'create',
+    input: { path: 'plugins/demo/manifest.json', text: '{"id":"demo"}' } })
+})
+
+test('a created file makes earlier test and diff receipts stale', () => {
+  const { owner, member, device, space, job } = prepared()
+  queueCodeTool(member, job.id, id(), 'test', {})
+  toolReceipt(owner, device, 'test', JSON.stringify({ base, runner: 'bun test',
+    check: 'passed', exit: 0, diff_sha256: diff, output: '1 pass' }))
+  queueCodeTool(member, job.id, id(), 'verify', {})
+  toolReceipt(owner, device, 'verify', JSON.stringify({ base, check: 'passed',
+    diff_sha256: diff, files: ['README.md'], excerpt: 'diff' }))
+  expect(codeJobEvidence(member, space, job.id)).toMatchObject({
+    tests: { state: 'completed' }, verification: { state: 'completed' } })
+  queueCodeTool(member, job.id, id(), 'create', {
+    path: 'plugins/demo/manifest.json', text: '{"id":"demo"}' })
+  expect(codeJobEvidence(member, space, job.id)).toMatchObject({
+    tests: { state: 'pending' }, verification: { state: 'pending' } })
+})
+
+test('revoking a source fences an already claimed create operation', () => {
+  const { owner, member, device, source, job } = prepared()
+  queueCodeTool(member, job.id, id(), 'create', {
+    path: 'plugins/demo/manifest.json', text: '{"id":"demo"}' })
+  const claim = claimCodeTool(owner, device) as any
+  expect(activeCodeTool(owner, device, claim)).toEqual({ active: true })
+  revokeCodeSource(owner, source.id)
+  expect(activeCodeTool(owner, device, claim)).toEqual({ active: false })
+  expect(() => codeToolReceipt(owner, device, { id: claim.id,
+    generation: claim.generation, lease: claim.lease, outcome: 'success',
+    detail: '{"bytes":13}' })).toThrow()
+  expect(one('SELECT state FROM code_jobs WHERE id=?', job.id).state).toBe('stopped')
 })
 
 test('interrupted model call is visible and never replayed automatically', async () => {

@@ -7,7 +7,7 @@ enum MacCodeSandbox {
     nonisolated private static let imageID = "837d2b554929e8085975524c1cb4db80093888ba3ee7f9a0ae465daf72b7a7c6"
     nonisolated private static let container = "/opt/homebrew/bin/container"
     nonisolated private static let fileTool = #"""
-import hashlib, json, os, stat, sys, uuid
+import hashlib, json, os, stat, subprocess, sys, uuid
 p = json.loads(sys.argv[1])
 parts = p['path'].split('/')
 if not parts or any(x in ('', '.', '..') for x in parts):
@@ -16,18 +16,55 @@ if any(x.lower() in ('.git', '.ssh') or x.lower().startswith('.env') or x.lower(
     raise ValueError('protected path')
 directory = os.open('/work/job', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 for part in parts[:-1]:
+    if p['command'] == 'create':
+        try:
+            os.mkdir(part, 0o700, dir_fd=directory)
+        except FileExistsError:
+            pass
     next_directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
     os.close(directory)
     directory = next_directory
 name = parts[-1]
-file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
-meta = os.fstat(file)
-if not stat.S_ISREG(meta.st_mode) or meta.st_size > 65536:
-    raise ValueError('file unavailable')
-body = os.read(file, 65537)
-os.close(file)
-if len(body) > 65536:
-    raise ValueError('file too large')
+if p['command'] == 'create':
+    body = p['text'].encode('utf-8')
+    if len(body) > 16384:
+        raise ValueError('new file too large')
+    git = ['/usr/bin/git', '-C', '/work/job']
+    tracked = subprocess.run(git + ['ls-tree', '-r', '--name-only', 'HEAD', '--', p['path']],
+                             stdout=subprocess.PIPE, check=True)
+    if p['path'] in tracked.stdout.decode('utf-8').splitlines():
+        raise ValueError('tracked file already exists')
+    ignored = subprocess.run(git + ['check-ignore', '-q', '--', p['path']])
+    if ignored.returncode == 0:
+        raise ValueError('ignored file is unavailable')
+    if ignored.returncode != 1:
+        raise ValueError('ignore rules unavailable')
+    try:
+        file = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                       0o600, dir_fd=directory)
+        with os.fdopen(file, 'wb') as writer:
+            writer.write(body)
+            writer.flush()
+            os.fsync(writer.fileno())
+        os.fsync(directory)
+    except FileExistsError:
+        file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+        meta = os.fstat(file)
+        existing = os.read(file, 16385)
+        os.close(file)
+        if not stat.S_ISREG(meta.st_mode) or existing != body:
+            raise ValueError('new file changed')
+    subprocess.run(git + ['add', '-N', '--', p['path']], check=True)
+    result = {'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body)}
+else:
+    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+    meta = os.fstat(file)
+    if not stat.S_ISREG(meta.st_mode) or meta.st_size > 65536:
+        raise ValueError('file unavailable')
+    body = os.read(file, 65537)
+    os.close(file)
+    if len(body) > 65536:
+        raise ValueError('file too large')
 if p['command'] == 'read':
     if len(body) > 8192:
         raise ValueError('read too large')
@@ -51,7 +88,7 @@ elif p['command'] == 'replace':
     os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
     os.fsync(directory)
     result = {'sha256': hashlib.sha256(changed).hexdigest(), 'bytes': len(changed)}
-else:
+elif p['command'] != 'create':
     raise ValueError('unknown operation')
 os.close(directory)
 encoded = json.dumps(result, ensure_ascii=False)
@@ -147,7 +184,7 @@ if len(encoded.encode('utf-8')) > 8192:
 print(encoded)
 """#
     nonisolated private static let verificationTool = #"""
-import hashlib, json, os, subprocess
+import hashlib, json, os, stat, subprocess
 
 def git(*args):
     return subprocess.run(['/usr/bin/git', '-c', 'core.fsmonitor=false',
@@ -164,7 +201,7 @@ status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
 if status.returncode or len(status.stdout) > 16384:
     raise ValueError('worktree status unavailable')
 entries = [entry for entry in status.stdout.split(b'\0') if entry]
-if not entries or len(entries) > 100 or any(entry[:2] != b' M' for entry in entries):
+if not entries or len(entries) > 100 or any(entry[:2] not in (b' M', b' A') for entry in entries):
     print(json.dumps({'base': head, 'check': 'failed',
         'reason': 'No isolated tracked edit, or an unexpected worktree change'}))
     raise SystemExit(0)
@@ -178,6 +215,11 @@ for path in files:
         print(json.dumps({'base': head, 'check': 'failed',
             'reason': 'Protected or linked file changed'}))
         raise SystemExit(0)
+    meta = os.stat('/work/job/' + path, follow_symlinks=False)
+    if not stat.S_ISREG(meta.st_mode) or meta.st_size > 65536:
+        print(json.dumps({'base': head, 'check': 'failed',
+            'reason': 'Changed file exceeds the review budget'}))
+        raise SystemExit(0)
 check = git('diff', '--no-ext-diff', '--check', 'HEAD')
 if check.returncode:
     print(json.dumps({'base': head, 'check': 'failed',
@@ -185,7 +227,7 @@ if check.returncode:
         'diagnostic': check.stdout.decode('utf-8', 'replace')[:2000]}))
     raise SystemExit(0)
 diff = git('diff', '--no-ext-diff', '--binary', 'HEAD')
-if diff.returncode or len(diff.stdout) > 1048576:
+if diff.returncode or not diff.stdout or len(diff.stdout) > 1048576:
     print(json.dumps({'base': head, 'check': 'failed',
         'reason': 'Diff is unavailable or exceeds the review budget'}))
     raise SystemExit(0)
@@ -204,7 +246,7 @@ def git(*args):
 base = git('rev-parse', '--verify', 'HEAD').decode('ascii').strip()
 before = git('diff', '--no-ext-diff', '--binary', 'HEAD')
 status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
-if len(before) > 1048576 or len(status) > 16384:
+if not before or len(before) > 1048576 or len(status) > 16384:
     raise ValueError('worktree exceeds test budget')
 with tempfile.TemporaryFile() as output:
     try:
@@ -346,8 +388,9 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                                           generation: Int, command: String,
                                           path: String, old: String? = nil,
                                           replacement: String? = nil,
+                                          text: String? = nil,
                                           base: URL? = nil) throws -> String {
-        guard command == "read" || command == "replace",
+        guard command == "read" || command == "replace" || command == "create",
               !path.isEmpty && path.utf8.count <= 200 && !path.hasPrefix("/") &&
               !path.contains("\\") &&
               !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
@@ -357,7 +400,8 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                               !$0.lowercased().hasPrefix(".env") &&
                               !$0.lowercased().hasSuffix(".pem") &&
                               !$0.lowercased().hasSuffix(".key") }),
-              command == "read" || (old?.isEmpty == false &&
+              command == "read" || (command == "create" &&
+                (text?.utf8.count ?? 16_385) <= 16_384) || (old?.isEmpty == false &&
                 old!.utf8.count <= 16_384 && (replacement?.utf8.count ?? 16_385) <= 16_384)
         else { throw Failure.command }
         let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
@@ -370,7 +414,8 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         _ = try prepare(root: root, repository: repository, job: job,
                         generation: generation, base: base)
         let input: [String: String] = ["command": command, "path": path,
-                                       "old": old ?? "", "replacement": replacement ?? ""]
+                                       "old": old ?? "", "replacement": replacement ?? "",
+                                       "text": text ?? ""]
         let data = try JSONSerialization.data(withJSONObject: input)
         guard let payload = String(data: data, encoding: .utf8) else { throw Failure.command }
         let common = try mounts(source: root, work: folder.path)

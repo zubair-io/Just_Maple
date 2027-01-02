@@ -283,7 +283,7 @@ function safeCodingPath(path: unknown): path is string {
 }
 
 function toolInput(command: string, input: any) {
-  requireThat(['list', 'read', 'replace', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
+  requireThat(['list', 'read', 'replace', 'create', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
   if (command === 'verify' || command === 'test') {
     requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
       Object.keys(input).length === 0, 'This check has no model-supplied command', 400)
@@ -302,6 +302,12 @@ function toolInput(command: string, input: any) {
   requireThat(safeCodingPath(path),
   'Choose a file within the worktree', 400)
   if (command === 'read') return JSON.stringify({ path })
+  if (command === 'create') {
+    requireThat(typeof input?.text === 'string' &&
+      Buffer.byteLength(input.text) <= 16_384,
+    'New file is too large', 413)
+    return JSON.stringify({ path, text: input.text })
+  }
   const old = input?.old
   requireThat(typeof old === 'string' && old.length > 0 &&
     Buffer.byteLength(old) <= 16_384, 'Original text is too large', 413)
@@ -371,7 +377,7 @@ function checkedListing(detail: string, input: string) {
 
 function latestVerification(job: string, generation: number) {
   const latest = one(`SELECT command,state,result FROM code_tools
-    WHERE job=? AND generation=? AND command IN ('replace','verify')
+    WHERE job=? AND generation=? AND command IN ('replace','create','verify')
     ORDER BY rowid DESC LIMIT 1`, job, generation)
   if (!latest || latest.command !== 'verify') return { state: 'pending' }
   return { state: latest.state,
@@ -380,7 +386,7 @@ function latestVerification(job: string, generation: number) {
 
 function latestTests(job: string, generation: number) {
   const latest = one(`SELECT command,state,result FROM code_tools
-    WHERE job=? AND generation=? AND command IN ('replace','test')
+    WHERE job=? AND generation=? AND command IN ('replace','create','test')
     ORDER BY rowid DESC LIMIT 1`, job, generation)
   if (!latest || latest.command !== 'test') return { state: 'pending' }
   return { state: latest.state,
