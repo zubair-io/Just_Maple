@@ -197,6 +197,38 @@ struct ContentView: View {
                 }
             }
         }
+
+        private func offerRepository(_ view: WKWebView, space: String, epoch: Int) {
+            guard let agent, agent.connected, !agent.keyUnavailable else {
+                agentError.wrappedValue = "Connect this Mac before offering a repository."
+                return
+            }
+            let picker = NSOpenPanel()
+            picker.message = "Choose the Git repository this Mac may use for this Space"
+            picker.canChooseFiles = false
+            picker.canChooseDirectories = true
+            picker.allowsMultipleSelection = false
+            guard picker.runModal() == .OK, let chosen = picker.url else { return }
+            guard let source = MacCodeSource.inspect(chosen) else {
+                agentError.wrappedValue = "Choose the root of a GitHub repository with an origin remote."
+                return
+            }
+            let confirm = NSAlert()
+            confirm.messageText = "Offer \(source.repository) to this Space?"
+            confirm.informativeText = "Just Maple will record this exact folder and repository. No code runs from this step."
+            confirm.addButton(withTitle: "Offer repository")
+            confirm.addButton(withTitle: "Cancel")
+            guard confirm.runModal() == .alertFirstButtonReturn else { return }
+            Task {
+                do {
+                    try await agent.offerRepository(root: source.root, repository: source.repository,
+                                                    space: space, epoch: epoch)
+                    view.reload()
+                } catch {
+                    agentError.wrappedValue = "Could not offer this repository. Check Space coding access and device registration."
+                }
+            }
+        }
         #endif
         let home: URL?
         let unavailable: Binding<Bool>
@@ -231,6 +263,19 @@ struct ContentView: View {
                 if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
                     action.targetFrame?.isMainFrame == true {
                     configureModel(webView)
+                }
+                return
+            }
+            if url.path == "/native-code" {
+                decisionHandler(.cancel)
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
+                    action.targetFrame?.isMainFrame == true,
+                   let space = query?.first(where: { $0.name == "space" })?.value,
+                   UUID(uuidString: space) != nil,
+                   let value = query?.first(where: { $0.name == "epoch" })?.value,
+                   let epoch = Int(value), epoch > 0 {
+                    offerRepository(webView, space: space, epoch: epoch)
                 }
                 return
             }

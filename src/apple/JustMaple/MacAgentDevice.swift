@@ -343,6 +343,19 @@ struct AgentIdentity: Codable {
         _ = try await request("/device/receipt", body: body)
     }
 
+    func offerRepository(root: String, repository: String, space: String,
+                         epoch: Int) async throws {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "key": UUID().uuidString.lowercased(), "space": space, "epoch": epoch,
+            "root": root, "repository": repository])
+        let result = try await request("/device/code-source", body: body)
+        guard let receipt = try JSONSerialization.jsonObject(with: result) as? [String: Any],
+              UUID(uuidString: receipt["id"] as? String ?? "") != nil,
+              receipt["repository"] as? String == repository else {
+            throw URLError(.badServerResponse)
+        }
+    }
+
     func start() {
         guard polling == nil else { return }
         polling = Task { [weak self] in
