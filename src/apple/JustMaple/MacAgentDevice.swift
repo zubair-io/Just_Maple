@@ -409,7 +409,14 @@ struct AgentIdentity: Codable {
                 throw URLError(.timedOut)
             }
             let detail: String
-            if command == "verify" || command == "test" {
+            if command == "list" {
+                let path = input["path"] as? String ?? ""
+                detail = try await Task.detached(priority: .utility) {
+                    try MacCodeSandbox.listFiles(root: root, repository: repository,
+                        job: job, generation: generation, path: path)
+                }.value
+                receipt["outcome"] = "success"
+            } else if command == "verify" || command == "test" {
                 detail = try await Task.detached(priority: .utility) {
                     try command == "test"
                         ? MacCodeSandbox.runTests(root: root, repository: repository,

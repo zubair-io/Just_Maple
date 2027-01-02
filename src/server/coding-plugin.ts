@@ -270,17 +270,23 @@ function safeCodingPath(path: unknown): path is string {
     !path.startsWith('/') && !path.includes('\\') &&
     !/[\x00-\x1f\x7f]/.test(path) &&
     path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' &&
-      part !== '.git' && part !== '.ssh') &&
-    !path.split('/').at(-1)!.toLowerCase().startsWith('.env') &&
-    !/\.(pem|key)$/i.test(path)
+      part.toLowerCase() !== '.git' && part.toLowerCase() !== '.ssh' &&
+      !part.toLowerCase().startsWith('.env') && !/\.(pem|key)$/i.test(part))
 }
 
 function toolInput(command: string, input: any) {
-  requireThat(['read', 'replace', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
+  requireThat(['list', 'read', 'replace', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
   if (command === 'verify' || command === 'test') {
     requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
       Object.keys(input).length === 0, 'This check has no model-supplied command', 400)
     return '{}'
+  }
+  if (command === 'list') {
+    requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
+      Object.keys(input).every((key) => key === 'path') &&
+      (input.path === undefined || input.path === '' || safeCodingPath(input.path)),
+    'Choose a directory within the worktree', 400)
+    return JSON.stringify({ path: input.path || '' })
   }
   const path = input?.path
   requireThat(safeCodingPath(path),
@@ -325,6 +331,26 @@ function checkedTests(detail: string, prepared: string | null) {
     return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })
   } catch {
     return JSON.stringify({ outcome: 'blocked', detail: 'Incomplete or stale test evidence' })
+  }
+}
+
+function checkedListing(detail: string, input: string) {
+  try {
+    const requested = JSON.parse(input).path
+    const proof = JSON.parse(detail)
+    requireThat(proof.path === requested && Array.isArray(proof.entries) &&
+      proof.entries.length <= 50 && typeof proof.truncated === 'boolean' &&
+      proof.entries.every((entry: any) => entry &&
+        typeof entry.name === 'string' && entry.name.length > 0 &&
+        !entry.name.includes('/') &&
+        safeCodingPath([requested, entry.name].filter(Boolean).join('/')) &&
+        (entry.kind === 'file' || entry.kind === 'directory')) &&
+      new Set(proof.entries.map((entry: any) => entry.name)).size === proof.entries.length &&
+      Buffer.byteLength(detail) <= 8192,
+    'Invalid file listing', 400)
+    return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })
+  } catch {
+    return JSON.stringify({ outcome: 'blocked', detail: 'Invalid file listing' })
   }
 }
 
@@ -460,6 +486,8 @@ export function codeToolReceipt(owner: string, device: string, input: any) {
       ? checkedVerification(input.detail, job.receipt)
       : input.outcome === 'success' && row.command === 'test'
         ? checkedTests(input.detail, job.receipt)
+        : input.outcome === 'success' && row.command === 'list'
+          ? checkedListing(input.detail, row.input)
         : JSON.stringify({ outcome: input.outcome, detail: input.detail })
     if (row.state === 'completed' || row.state === 'blocked') {
       requireThat(row.result === result, 'Coding tool receipt changed', 409)
