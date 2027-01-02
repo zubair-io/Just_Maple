@@ -24,7 +24,7 @@ import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
 import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
-import { codingHost, revokeCodeSource } from './coding-plugin'
+import { claimCodeJob, codeJobAction, codeJobReceipt, codeJobs, codingHost, revokeCodeSource } from './coding-plugin'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -105,6 +105,18 @@ async function handle(req: Request, audit: AuditContext) {
     return json(codingHost.invoke(proof.person, word(offer.space), offer.epoch,
       'coding', 'offer', { device: proof.device, root: offer.root,
         repository: offer.repository }, word(offer.key)))
+  }
+  if (path === '/device/code-next' || path === '/device/code-receipt') {
+    const proof = await authenticateAgentDevice(req, path)
+    audit.actor = proof.person
+    if (path === '/device/code-next') {
+      requireThat(proof.body.length === 0, 'Unexpected coding request body', 400)
+      return json({ request: claimCodeJob(proof.person, proof.device) })
+    }
+    let receipt: any
+    try { receipt = JSON.parse(Buffer.from(proof.body).toString()) }
+    catch { requireThat(false, 'Invalid coding receipt', 400) }
+    return json(codeJobReceipt(proof.person, proof.device, receipt))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
   if ((path === '/events' || path === '/attention' || why) && req.method === 'GET') {
@@ -216,12 +228,24 @@ async function handle(req: Request, audit: AuditContext) {
       me.session, word(b.device)), 'Session changed', 409)
     requireThat(typeof b.enabled === 'boolean', 'Choose coding access', 400)
     return json(codingHost.setGrant(me.id, word(b.scope), b.epoch, 'coding',
-      b.enabled ? ['list', 'offer'] : []))
+      b.enabled ? ['list', 'offer', 'request'] : []))
   }
   if (path === '/coding/sources') {
     if (b.action === 'revoke') return json(revokeCodeSource(me.id, word(b.source)))
     requireThat(b.action === 'list', 'Unknown coding action', 400)
     return json(codingHost.invoke(me.id, word(b.scope), b.epoch, 'coding', 'list', {}))
+  }
+  if (path === '/coding/jobs') {
+    const scope = word(b.scope)
+    if (b.action === 'list') return json(codeJobs(me.id, scope))
+    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+      me.session, word(b.device)), 'Session changed', 409)
+    if (b.action === 'request')
+      return json(codingHost.invoke(me.id, scope, b.epoch, 'coding', 'request',
+        { source: b.source, brief: b.brief }, word(b.key)))
+    requireThat(b.action === 'authorize' || b.action === 'stop',
+      'Unknown coding action', 400)
+    return json(codeJobAction(me.id, word(b.job), b.action))
   }
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))

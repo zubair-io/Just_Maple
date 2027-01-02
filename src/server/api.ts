@@ -143,8 +143,8 @@ export function snapshot(me: any, selected?: Set<string>) {
       ...s,
       codingEnabled: s.id !== actor &&
         one(`SELECT COUNT(*) n FROM plugin_grants WHERE space=? AND plugin='coding'
-          AND version=? AND command IN ('list','offer')`,
-        s.id, codingHost.manifest('coding').version).n === 2,
+          AND version=? AND command IN ('list','offer','request')`,
+        s.id, codingHost.manifest('coding').version).n === 3,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
       connection,
       providerActivity: s.id === actor ? [] : providerActivity(s.id),
