@@ -97,9 +97,8 @@ function entries(space: string): Entry[] {
         JSON.stringify(legacyTree(revision.body)).length > 2_097_152)
       return { document, revisions, fingerprint,
         status: prior
-          ? appendable(space, document, revisions, prior)
-            ? prior.source_head === document.head && prior.source_hash === fingerprint ? 'imported' : 'appendable'
-            : 'changed'
+          ? prior.source_head === document.head && prior.source_hash === fingerprint ? 'imported'
+            : appendable(space, document, revisions, prior) ? 'appendable' : 'changed'
           : !complete ? 'unavailable' : oversized ? 'too-large' : 'ready',
       } as Entry
     })
