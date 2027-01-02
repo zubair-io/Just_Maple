@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import './home'
 const { run, id, dir, one } = await import('../../src/server/store')
 const { command, invalidate, snapshot } = await import('../../src/server/api')
-const { connect, disconnect, models, transport } = await import('../../src/server/providers')
+const { connect, disconnect, models, share, transport } = await import('../../src/server/providers')
 
 test('owned connection is sealed, scoped and idempotent across model changes', async () => {
   const owner = id(),
@@ -23,21 +23,22 @@ test('owned connection is sealed, scoped and idempotent across model changes', a
   try {
     await expect(connect(editor, space, args, () => invalidate(space))).rejects.toThrow()
     await expect(
-      connect(owner, space, { ...args, endpoint: 'http://192.168.1.2/v1' }, () => invalidate(space)),
+      connect(owner, owner, { ...args, endpoint: 'http://192.168.1.2/v1' }, invalidate),
     ).rejects.toThrow()
     await expect(
-      connect(owner, space, { ...args, endpoint: 'https://user:pass@models.example/v1' }, () =>
-        invalidate(space),
+      connect(owner, owner, { ...args, endpoint: 'https://user:pass@models.example/v1' }, () =>
+        invalidate(owner),
       ),
     ).rejects.toThrow()
-    const result = await connect(owner, space, args, () => invalidate(space))
+    const result = await connect(owner, owner, args, invalidate)
     expect(result.models).toEqual(['test-model'])
-    expect(await connect(owner, space, args, () => invalidate(space))).toEqual(result)
+    expect(await connect(owner, owner, args, invalidate)).toEqual(result)
     expect(calls).toHaveLength(1)
     expect(calls[0]).toEqual({ url: 'https://models.example/v1/models', authorization: 'Bearer ' + secret })
+    share(owner, space, { key: id(), connection: owner }, invalidate)
     expect(one('SELECT model FROM spaces WHERE id=?', space).model).toBeNull()
     expect(transport(space).authorization).toBe('Bearer ' + secret)
-    expect(transport(owner).authorization).toBeUndefined()
+    expect(transport(owner).authorization).toBe('Bearer ' + secret)
     expect(JSON.stringify(snapshot({ id: editor, active: 1 }))).not.toContain(secret)
     expect(snapshot({ id: editor, active: 1 }).sections.find((s: any) => s.id === space).provider).toBe(
       'Connected provider',
@@ -50,12 +51,12 @@ test('owned connection is sealed, scoped and idempotent across model changes', a
     )
     command(owner, { key: id(), scope: space, action: 'allowance', limit: 100000 })
     command(owner, { key: id(), scope: space, action: 'model', model: 'test-model' })
-    const drop = { key: id(), scope: space }
+    const drop = { key: id(), scope: owner }
     expect(() => disconnect(editor, space, drop, () => invalidate(space))).toThrow()
-    expect(disconnect(owner, space, drop, () => invalidate(space))).toEqual({
+    expect(disconnect(owner, owner, drop, invalidate)).toEqual({
       endpoint: 'http://127.0.0.1:11434/v1',
     })
-    expect(disconnect(owner, space, drop, () => invalidate(space))).toEqual({
+    expect(disconnect(owner, owner, drop, invalidate)).toEqual({
       endpoint: 'http://127.0.0.1:11434/v1',
     })
     expect(one('SELECT model FROM spaces WHERE id=?', space).model).toBeNull()
@@ -82,9 +83,7 @@ test('personal connection remains separate from a shared Space', async () => {
     )
     expect(transport(person).authorization).toStartWith('Bearer private-')
     expect(transport(shared).authorization).toBeUndefined()
-    expect(
-      snapshot({ id: other, active: 1 }).sections.find((s: any) => s.id === shared).connection,
-    ).toBeNull()
+    expect(snapshot({ id: other, active: 1 }).sections.find((s: any) => s.id === shared).connection.configured).toBe(false)
     expect(JSON.stringify(snapshot({ id: other, active: 1 }))).not.toContain('private.example')
   } finally {
     globalThis.fetch = old

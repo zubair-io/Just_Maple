@@ -152,6 +152,7 @@ export async function transfer(path: string, b: any, me: any, invalidate: (scope
           Date.now(),
         )
         run('DELETE FROM invitations WHERE space=?', t.space)
+        run('DELETE FROM provider_shares WHERE space=?', t.space)
         run('UPDATE spaces SET model=NULL WHERE id=?', t.space)
         invalidate(t.space)
         event(t.actor, t.space, 'ownership-changed')

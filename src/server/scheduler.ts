@@ -1,5 +1,6 @@
 import { reserveViewer } from './viewer'
 import { hold, receipt } from './spending'
+import { providerOwner } from './providers'
 import { all, db, one, run, requireThat } from './store'
 
 // A possibly local endpoint keeps its slot after an uncertain call. A public
@@ -15,8 +16,12 @@ CREATE INDEX IF NOT EXISTS periodUsage ON calls(payer,period);
 CREATE INDEX IF NOT EXISTS byGrant ON calls(kind,actor,payer);
 `)
 // Existing homes predate provider classification. Treat their calls as local.
-if (!all('PRAGMA table_info(calls)').some((column) => column.name === 'remote'))
-  db.exec('ALTER TABLE calls ADD COLUMN remote INTEGER NOT NULL DEFAULT 0')
+db.transaction(() => {
+  if (!all('PRAGMA table_info(calls)').some((column) => column.name === 'remote'))
+    db.exec('ALTER TABLE calls ADD COLUMN remote INTEGER NOT NULL DEFAULT 0')
+  if (!all('PRAGMA table_info(calls)').some((column) => column.name === 'credential_owner'))
+    db.exec('ALTER TABLE calls ADD COLUMN credential_owner TEXT')
+}).immediate()
 const period = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 export function balance(scope: string, now = Date.now()) {
   const totals = one(
@@ -38,6 +43,11 @@ export function measuredModels(scope: string) {
     scope,
     period(),
   )
+}
+export function ownedUsage(actor: string) {
+  return one(`SELECT COALESCE(SUM(actual),0) actual,
+    COALESCE(SUM(CASE WHEN actual IS NULL THEN ceiling END),0) pending
+    FROM calls WHERE credential_owner=? AND period=?`, actor, period())
 }
 export function slot() {
   return one('SELECT attempt,job,started,slot FROM calls WHERE slot IS NOT NULL')
@@ -68,8 +78,8 @@ export function reserve(j: any, attempt: string, payload: string, remote = false
     reserveViewer(j, attempt, now)
     hold(j.source, j.model, attempt, period(now), ceiling - 4096, 4096)
     run(
-      `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot,remote)
-     VALUES(?,?,?,?,?,?,?,?,?,?,'busy',?)`,
+      `INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot,remote,credential_owner)
+     VALUES(?,?,?,?,?,?,?,?,?,?,'busy',?,?)`,
       attempt,
       j.id,
       j.generation,
@@ -81,6 +91,7 @@ export function reserve(j: any, attempt: string, payload: string, remote = false
       period(now),
       ceiling,
       remote ? 1 : 0,
+      providerOwner(j.source) || j.source,
     )
   }).immediate()
 }

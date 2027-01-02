@@ -10,8 +10,8 @@ import { assessments, judge } from './judgments'
 import { visibleEditors } from './presence'
 import { offerFor } from './ownership'
 import { restore } from './revisions'
-import { balance, queueDetail, measuredModels } from './scheduler'
-import { binding } from './providers'
+import { balance, queueDetail, measuredModels, ownedUsage } from './scheduler'
+import { binding, ownedConnections, providerOwner } from './providers'
 import { reference, suppress } from './memory'
 import {
   access,
@@ -37,7 +37,8 @@ const publicPeople = (space: string) =>
 export function snapshot(me: any, selected?: Set<string>) {
   reconcile()
   const actor = me.id
-  const person = { id: actor, name: me.name, model: me.model,
+  const person = { id: actor, name: me.name, model: me.model, connections: ownedConnections(actor),
+    providerUsage: ownedUsage(actor),
     modelSetupPending: !one('SELECT 1 FROM model_onboarding WHERE person=?', actor) }
   if (!me.active) return { person, pending: true }
   const list = spaces(actor)
@@ -113,13 +114,13 @@ export function snapshot(me: any, selected?: Set<string>) {
     return {
       ...s,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
-      connection: s.role === 'owner' ? connection : null,
+      connection,
       provider: connection.configured ? 'Connected provider' : connection.localAvailable ? 'Local Ollama' : 'Connect a provider',
       transfer: offerFor(s.id, actor),
       viewerReads: s.role === 'viewer' ? viewerReads(actor, s.id) : undefined,
       viewerLimit: s.role === 'owner' && actor !== s.id ? viewerLimit(s.id) : undefined,
       budget:
-        s.role === 'owner'
+        (s.role === 'owner' || connection.owner === actor)
           ? {
               ...balance(s.id),
               models: measuredModels(s.id),
@@ -296,7 +297,10 @@ function change(actor: string, b: any) {
     return {}
   }
   if (b.action === 'allowance') {
-    access(actor, scope, 'owner')
+    if (scope !== actor && !binding(scope).configured) access(actor, scope, 'owner')
+    requireThat(scope === actor || providerOwner(scope) === actor ||
+      (!binding(scope).configured && s.role === 'owner' && binding(scope).localAvailable),
+    'Only the connection owner can set its allowance', 403)
     requireThat(Number.isSafeInteger(b.limit) && b.limit >= 0, 'Enter a whole token amount', 400)
     run(
       'INSERT INTO allowances VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET ceiling=excluded.ceiling',
@@ -311,7 +315,10 @@ function change(actor: string, b: any) {
     return {}
   }
   if (b.action === 'model') {
-    access(actor, scope, 'owner')
+    if (scope !== actor && !binding(scope).configured) access(actor, scope, 'owner')
+    requireThat(scope === actor || providerOwner(scope) === actor ||
+      (!binding(scope).configured && s.role === 'owner' && binding(scope).localAvailable),
+    'Only the connection owner can select its model', 403)
     requireThat(binding(scope).configured || binding(scope).localAvailable, 'Connect a model provider for this Space', 409)
     if (binding(scope).configured)
       requireThat(one('SELECT ceiling FROM allowances WHERE scope=?', scope)?.ceiling !== undefined,

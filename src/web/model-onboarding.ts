@@ -22,7 +22,7 @@ import { Provider } from './provider'
     <p>Your private conversation can answer questions once you choose a model. You can still read, search and write without one.</p>
     <section aria-label="Choose a provider">
       <div class="step"><small>01</small><h3>Choose where requests go</h3></div>
-      <p class="sub">Your prompts and relevant context go to the provider you connect. This connection belongs to your private Space.</p>
+      <p class="sub">Your prompts and relevant context go to the provider you connect. The connection belongs to your account and can be shared with Spaces you join.</p>
       @if (localAvailable()) { <p>Local Ollama is available on this host.</p> }
       @if (loadingModels) { <p role="status">Loading available models…</p> }
       @if (models.length && !showProvider) {
