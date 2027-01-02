@@ -69,8 +69,9 @@ to a temporary file, synced, then atomically renamed within the worktree.
 No model text becomes a shell command or executable. A local trial read and
 changed a disposable worktree while leaving its source unchanged; traversal,
 symlink and repeated replacement attempts failed. This is a tool foundation,
-not a coding model loop. Build/test commands still require their separate
-reviewed execution profile and permission decision.
+not a coding model loop. The fixed Bun test profile below is the only test
+command currently implemented; other build and test commands need separate
+reviewed profiles and permission decisions.
 
 ## Isolated diff check (#181)
 
@@ -88,12 +89,29 @@ members see only the check state. The Code panel shows blocked and passed
 checks without treating either as a finished job.
 
 This check is **not** a build or test. It does not prove the feature works and
-does not authorize a push or PR. A separate reviewed test profile, coordinator
-tool loop, recovery and GitHub publication are still required before Code can
-finish a user request. The native container trial uses a disposable Git repo;
-CI compiles that trial and runs browser and server protocol tests, but its
-hosted macOS runner has no pinned local image, so it cannot repeat the live
-container step.
+does not authorize a push or PR. A coordinator tool loop, recovery and GitHub
+publication are still required before Code can finish a user request. The
+native container trial uses a disposable Git repo; CI compiles that trial and
+runs browser and server protocol tests, but its hosted macOS runner has no
+pinned local image, so it cannot repeat the live container step.
+
+## Fixed Bun test profile (#191)
+
+The Mac can run `bun test` with fixed arguments inside the same isolated,
+network-disabled job worktree. The model cannot supply a command, script name,
+working directory, network access or environment variables. The signed result
+includes the source base revision, current diff fingerprint, exit status and
+bounded output. A failed test remains failed; an edit after a passing test or
+a test for another diff makes that evidence stale. The Code panel shows test
+and diff evidence separately, and neither completes the job by itself.
+
+A guarded hosted trial (#193) starts from a phone-sized passkey browser session,
+offers a disposable repository through a temporary native Mac bundle, and
+queues `read`, `replace`, `test` and `verify` through the deployed server. It
+checks matching base and diff fingerprints, an unchanged original checkout,
+and denial after both source and device revocation. It uses a synthetic repo
+and explicit tool calls; it does not prove an autonomous agent, a real repo's
+dependencies, PR publication or a signed Apple app journey.
 
 ## User journey
 

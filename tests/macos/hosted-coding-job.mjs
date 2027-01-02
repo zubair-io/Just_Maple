@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict'
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { chromium } from 'playwright'
+
+assert.equal(process.platform, 'darwin', 'The coding device runs on a Mac')
+const home = process.env.JM_TEST_ORIGIN
+const address = home && new URL(home)
+assert.ok(address && (address.protocol === 'https:' ||
+  (address.protocol === 'http:' && address.hostname === 'localhost')),
+  'Set JM_TEST_ORIGIN to the hosted HTTPS origin or a disposable localhost server')
+assert.equal(process.env.JM_TEST_WRITE, 'create-coding-job',
+  'Set JM_TEST_WRITE=create-coding-job to permit synthetic accounts and isolated code execution')
+
+const root = resolve(import.meta.dirname, '../..')
+const temporary = mkdtempSync(join(tmpdir(), 'jm-hosted-code-'))
+const source = join(temporary, 'source')
+const app = join(temporary, 'HostedCodingTrial.app')
+const executable = join(app, 'Contents', 'MacOS', 'hosted-coding-trial')
+const bundle = 'app.justmaple.hostedcodingtrial.' + randomBytes(8).toString('hex')
+const identityFile = join(temporary, 'device.json')
+const marker = join(temporary, 'done')
+const repository = 'example/JustMapleFixture'
+const old = 'Before.\n', replacement = 'After.\n'
+const git = (...args) => {
+  const result = spawnSync('/usr/bin/git', ['-C', source, ...args], { encoding: 'utf8',
+    env: { HOME: temporary, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' } })
+  assert.equal(result.status, 0, result.stderr || `Git ${args[0]} failed`)
+  return result.stdout.trim()
+}
+mkdirSync(source)
+git('init', '-q')
+git('config', 'user.name', 'Fixture')
+git('config', 'user.email', 'fixture@example.invalid')
+writeFileSync(join(source, 'README.md'), old)
+writeFileSync(join(source, 'README.test.ts'),
+  `import { test, expect } from 'bun:test'\nimport { readFileSync } from 'node:fs'\n` +
+  `test('isolated edit', () => expect(readFileSync('README.md', 'utf8')).toBe(${JSON.stringify(replacement)}))\n`)
+git('add', 'README.md', 'README.test.ts')
+git('commit', '-q', '-m', 'Synthetic fixture')
+git('remote', 'add', 'origin', `https://github.com/${repository}.git`)
+const canonical = realpathSync(source)
+const base = git('rev-parse', 'HEAD')
+mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true })
+writeFileSync(join(app, 'Contents', 'Info.plist'),
+  `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${bundle}</string><key>CFBundleExecutable</key><string>hosted-coding-trial</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`)
+const compile = spawnSync('swiftc', ['-DDEBUG', '-o', executable,
+  join(root, 'src/apple/JustMaple/MacAgentDevice.swift'),
+  join(root, 'src/apple/JustMaple/MacCodeSource.swift'),
+  join(root, 'src/apple/JustMaple/MacCodeSandbox.swift'),
+  join(root, 'src/apple/JustMaple/NativeExchange.swift'),
+  join(root, 'tests/macos/hosted-coding-trial.swift')], { encoding: 'utf8' })
+assert.equal(compile.status, 0, compile.stderr || 'Native coding device did not compile')
+const checked = spawnSync(executable, ['--bundle-check'], { encoding: 'utf8' })
+assert.equal(checked.status, 0, checked.stderr || 'Test app bundle was not recognized')
+assert.equal(checked.stdout.trim(), bundle, 'The trial must not use the installed app’s Keychain service')
+
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 393, height: 852 } })
+page.setDefaultTimeout(15000)
+const cdp = await page.context().newCDPSession(page)
+await cdp.send('WebAuthn.enable')
+await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+  protocol: 'ctap2', transport: 'internal', hasResidentKey: true,
+  hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+} })
+const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+const post = (path, body) => page.evaluate(async ({ path, body }) => {
+  const response = await fetch(path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  return { status: response.status, value: await response.json() }
+}, { path, body })
+const accepted = async (path, body) => {
+  const result = await post(path, body)
+  assert.equal(result.status, 200, `${path}: ${JSON.stringify(result.value)}`)
+  return result.value
+}
+let mac, job, generation, device, sourceID, macError = ''
+try {
+  await page.goto(home)
+  await page.getByLabel('Your name').fill('Coding trial ' + randomBytes(4).toString('hex'))
+  await page.getByRole('button', { name: 'Create account with passkey' }).click()
+  await page.getByRole('button', { name: 'Continue without a model' }).click()
+  await page.getByRole('button', { name: 'New space', exact: true }).click()
+  const spaceName = 'Coding trial ' + randomBytes(4).toString('hex')
+  await page.getByLabel('Space name').fill(spaceName)
+  await page.getByRole('button', { name: 'Create space', exact: true }).click()
+  let state, space
+  for (let attempt = 0; attempt < 40; attempt++) {
+    state = await accepted('/state', {})
+    space = state.sections.find((entry) => entry.name === spaceName)
+    if (space) break
+    await pause(250)
+  }
+  assert.ok(space, 'Synthetic Space was not created')
+  const browserDevice = state.devices.find((entry) => entry.current)?.handle
+  assert.ok(browserDevice, 'The passkey session has no current device')
+  await accepted('/coding/grant', { scope: space.id, epoch: space.epoch,
+    device: browserDevice, enabled: true })
+  const epoch = space.epoch + 1
+
+  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
+  const agent = { home, callback: 'app.justmaple.blackmaple.preview:/device',
+    state: randomBytes(32).toString('base64url'), publicKey, label: 'Coding trial Mac' }
+  await page.goto('about:blank')
+  await page.goto(home + '/#agent=' + Buffer.from(JSON.stringify(agent)).toString('base64url'))
+  await page.getByRole('heading', { name: 'Connect this Mac' }).waitFor()
+  const finish = page.waitForResponse((response) => response.url() === home + '/auth/finish')
+  await page.getByRole('button', { name: 'Verify and connect Mac' }).click()
+  const registered = await finish
+  assert.equal(registered.status(), 200)
+  device = (await registered.json()).device
+  assert.match(device, /^[a-f0-9-]{36}$/)
+  const privateKey = pair.privateKey.export({ format: 'jwk' })
+  writeFileSync(identityFile, JSON.stringify({ device,
+    key: Buffer.from(privateKey.d, 'base64url').toString('base64') }), { mode: 0o600 })
+  mac = spawn(executable, [home, identityFile, marker, canonical, repository, space.id, String(epoch)],
+    { stdio: ['ignore', 'pipe', 'pipe'] })
+  mac.stderr.on('data', (bytes) => { macError += bytes.toString().slice(0, 1200) })
+  await page.goto('about:blank')
+  await page.goto(home)
+  let offers = []
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (mac.exitCode !== null) throw Error('Native Mac stopped while offering: ' + macError)
+    const result = await accepted('/coding/sources', { action: 'list', scope: space.id, epoch })
+    offers = result.filter((entry) => entry.repository === repository)
+    if (offers.length) break
+    await pause(500)
+  }
+  assert.equal(offers.length, 1, 'The native Mac did not offer its synthetic repository: ' + macError)
+  sourceID = offers[0].id
+  const requested = await accepted('/coding/jobs', { action: 'request', scope: space.id,
+    epoch, source: sourceID, brief: 'Change README from Before to After and run its Bun test.',
+    device: browserDevice, key: crypto.randomUUID() })
+  job = requested.id
+  assert.match(job, /^[a-f0-9-]{36}$/)
+  await accepted('/coding/jobs', { action: 'authorize', scope: space.id,
+    job, device: browserDevice })
+  let current
+  for (let attempt = 0; attempt < 180; attempt++) {
+    if (mac.exitCode !== null) throw Error('Native Mac stopped while preparing: ' + macError)
+    const jobs = await accepted('/coding/jobs', { action: 'list', scope: space.id })
+    current = jobs.find((entry) => entry.id === job)
+    if (current?.state === 'verifying' || current?.state === 'waiting_device') break
+    await pause(500)
+  }
+  assert.equal(current?.state, 'verifying', 'Mac did not prepare the worktree: ' + macError)
+  generation = current.generation
+  const queue = async (command, input) => {
+    const operation = await accepted('/coding/tools', { action: 'queue', scope: space.id,
+      job, device: browserDevice, key: crypto.randomUUID(), command, input })
+    for (let attempt = 0; attempt < 180; attempt++) {
+      if (mac.exitCode !== null) throw Error('Native Mac stopped during ' + command + ': ' + macError)
+      const result = await accepted('/coding/tools', { action: 'status', scope: space.id,
+        job, key: operation.id })
+      if (result.state === 'completed' || result.state === 'blocked') {
+        assert.equal(result.state, 'completed', `${command}: ${JSON.stringify(result)}`)
+        return result
+      }
+      await pause(500)
+    }
+    throw Error(command + ' did not return a signed receipt')
+  }
+  const read = await queue('read', { path: 'README.md' })
+  assert.equal(JSON.parse(read.result.detail).text, old)
+  await queue('replace', { path: 'README.md', old, replacement })
+  const tests = await queue('test', {})
+  const check = await queue('verify', {})
+  const testEvidence = JSON.parse(tests.result.detail)
+  const diffEvidence = JSON.parse(check.result.detail)
+  assert.equal(testEvidence.check, 'passed')
+  assert.equal(testEvidence.exit, 0)
+  assert.equal(testEvidence.base, base)
+  assert.equal(diffEvidence.base, base)
+  assert.equal(testEvidence.diff_sha256, diffEvidence.diff_sha256)
+  assert.deepEqual(diffEvidence.files, ['README.md'])
+  assert.equal(readFileSync(join(source, 'README.md'), 'utf8'), old,
+    'The original repository was changed')
+  assert.equal(git('status', '--porcelain'), '', 'The original repository became dirty')
+
+  await page.getByRole('button', { name: spaceName }).first().click()
+  await page.getByRole('button', { name: 'Space options' }).click()
+  await page.getByText('Git diff and Bun tests passed · review needed').waitFor()
+  await page.getByRole('button', { name: 'Review checks' }).click()
+  await page.getByText('bun test passed · exit 0').waitFor()
+  await page.screenshot({ path: 'docs/evidence/hosted-coding-phone.png' })
+  await page.getByText('bun test passed · exit 0').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'docs/evidence/hosted-coding-test-phone.png' })
+
+  await accepted('/coding/sources', { action: 'revoke', source: sourceID })
+  const denied = await post('/coding/tools', { action: 'queue', scope: space.id,
+    job, device: browserDevice, key: crypto.randomUUID(), command: 'read',
+    input: { path: 'README.md' } })
+  assert.notEqual(denied.status, 200, 'Revoked repository still accepts work')
+  await page.getByRole('button', { name: 'Options', exact: true }).click()
+  await page.getByRole('button', { name: 'Signed-in devices' }).click()
+  await page.getByText('Coding trial Mac', { exact: false }).first().waitFor()
+  await page.getByRole('button', { name: 'Disconnect device' }).click()
+  await page.getByRole('button', { name: 'Verify and disconnect' }).click()
+  await page.getByText('Disconnected', { exact: true }).waitFor()
+  const time = String(Date.now()), nonce = randomBytes(32).toString('base64url')
+  const digest = createHash('sha256').update('').digest('hex')
+  const signature = sign('sha256', Buffer.from(
+    `JM-device-v1\n${home}\nPOST\n/device/pulse\n${time}\n${nonce}\n${digest}`,
+  ), pair.privateKey).toString('base64url')
+  assert.equal((await fetch(home + '/device/pulse', { method: 'POST', headers: {
+    'X-JM-Device': device, 'X-JM-Time': time, 'X-JM-Nonce': nonce,
+    'X-JM-Signature': signature,
+  } })).status, 401, 'Revoked Mac key still reaches the pilot')
+  console.log(JSON.stringify({ origin: home, job, repository, base,
+    diff: diffEvidence.diff_sha256, checks: ['native offer', 'isolated prepare',
+      'read', 'replace', 'bun test', 'diff check', 'source unchanged',
+      'phone evidence', 'source revocation', 'device revocation'] }))
+} finally {
+  writeFileSync(marker, '')
+  if (mac && mac.exitCode === null) {
+    await Promise.race([new Promise((done) => mac.once('exit', done)), pause(5000)])
+    if (mac.exitCode === null) mac.kill()
+  }
+  await browser.close()
+  if (job && generation) rmSync(join(homedir(), 'Library', 'Application Support',
+    'JustMaple', 'Coding', `${job.toLowerCase()}-${generation}`), { recursive: true, force: true })
+  rmSync(temporary, { recursive: true, force: true })
+}
