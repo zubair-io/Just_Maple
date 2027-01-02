@@ -62,8 +62,7 @@ try {
   const { device } = await (await finish).json()
   assert.match(device, /^[a-f0-9-]{36}$/)
 
-  const signed = (body) => {
-    const path = '/device/code-source'
+  const signed = (path, body) => {
     const time = String(Date.now())
     const nonce = randomBytes(32).toString('base64url')
     const digest = createHash('sha256').update(body).digest('hex')
@@ -74,8 +73,20 @@ try {
       'X-JM-Nonce': nonce, 'X-JM-Signature': signature }
   }
   const offer = (body) => fetch(origin + '/device/code-source', {
-    method: 'POST', body, headers: signed(body),
+    method: 'POST', body, headers: signed('/device/code-source', body),
   })
+  const devicePost = async (path, payload) => {
+    const body = payload == null ? '' : JSON.stringify(payload)
+    const response = await fetch(origin + path, { method: 'POST',
+      body: body || undefined, headers: signed(path, body) })
+    if (!response.ok) throw Error(`${path}: ${response.status} ${await response.text()}`)
+    return response.json()
+  }
+  const appPost = (path, payload) => page.evaluate(async ({ path, payload }) => {
+    const response = await fetch(path, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    return { status: response.status, body: await response.json() }
+  }, { path, payload })
   const root = '/Users/trial/Projects/Maple'
   const payload = (epoch, key) => JSON.stringify({ space, epoch, key,
     root, repository: 'zubair-io/Maple' })
@@ -99,6 +110,59 @@ try {
   await page.getByText('Coding in this Space').waitFor()
   await page.getByText('zubair-io/Maple').waitFor()
   assert.ok(!(await page.locator('body').innerText()).includes(root), 'private Mac path stays out of shared UI')
+  const state = await page.evaluate(async () => (await fetch('/state', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: '{}' })).json())
+  const epoch = state.sections.find((item) => item.id === space).epoch
+  const browserDevice = state.devices.find((item) => item.current).handle
+  const requested = await appPost('/coding/jobs', { action: 'request', scope: space,
+    epoch, source: source.id, brief: 'Check one isolated edit', device: browserDevice,
+    key: crypto.randomUUID() })
+  assert.equal(requested.status, 200)
+  const job = requested.body.id
+  assert.equal((await appPost('/coding/jobs', { action: 'authorize', scope: space,
+    job, device: browserDevice })).status, 200)
+  const claim = (await devicePost('/device/code-next', null)).request
+  assert.equal(claim.id, job)
+  const base = 'a'.repeat(40)
+  await devicePost('/device/code-receipt', { id: job, generation: claim.generation,
+    lease: claim.lease, outcome: 'prepared',
+    detail: `Isolated Git worktree prepared at source HEAD ${base}. Verification is pending.` })
+  const queue = async (command, input) => {
+    const result = await appPost('/coding/tools', { action: 'queue', scope: space,
+      job, device: browserDevice, key: crypto.randomUUID(), command, input })
+    assert.equal(result.status, 200)
+    return result.body.id
+  }
+  const edit = await queue('replace', { path: 'README.md', old: 'before', replacement: 'after' })
+  const editClaim = (await devicePost('/device/code-tool-next', null)).request
+  assert.equal(editClaim.id, edit)
+  await devicePost('/device/code-tool-receipt', { id: edit, generation: editClaim.generation,
+    lease: editClaim.lease, outcome: 'success', detail: '{"sha256":"trial"}' })
+  const firstCheck = await queue('verify', {})
+  const firstClaim = (await devicePost('/device/code-tool-next', null)).request
+  assert.equal(firstClaim.id, firstCheck)
+  await devicePost('/device/code-tool-receipt', { id: firstCheck,
+    generation: firstClaim.generation, lease: firstClaim.lease,
+    outcome: 'blocked', detail: '{"check":"failed","reason":"Whitespace error"}' })
+  await page.reload()
+  await page.getByRole('button', { name: 'Code team' }).first().click()
+  await page.getByRole('button', { name: 'Space options' }).click()
+  await page.getByText('Check blocked · changes need another pass').waitFor()
+  const secondCheck = await queue('verify', {})
+  const secondClaim = (await devicePost('/device/code-tool-next', null)).request
+  assert.equal(secondClaim.id, secondCheck)
+  await devicePost('/device/code-tool-receipt', { id: secondCheck,
+    generation: secondClaim.generation, lease: secondClaim.lease, outcome: 'success',
+    detail: JSON.stringify({ base, check: 'passed', files: ['README.md'],
+      diff_sha256: 'b'.repeat(64), excerpt: 'diff --git a/README.md b/README.md' }) })
+  await page.reload()
+  await page.getByRole('button', { name: 'Code team' }).first().click()
+  await page.getByRole('button', { name: 'Space options' }).click()
+  await page.getByText('Git diff check passed · review needed').waitFor()
+  await page.getByRole('button', { name: 'Review checks' }).click()
+  await page.getByText('Diff fingerprint ' + 'b'.repeat(12) + '…').waitFor()
+  await page.getByText('Changed: README.md').waitFor()
+  assert.ok(!(await page.locator('body').innerText()).includes(root), 'Mac path stays private')
   if (process.env.JM_CODING_SCREENSHOT)
     await page.screenshot({ path: process.env.JM_CODING_SCREENSHOT })
   await page.getByRole('button', { name: 'Remove' }).click()
@@ -106,7 +170,7 @@ try {
   await page.getByRole('button', { name: 'Turn off coding' }).click()
   await page.getByRole('button', { name: 'Allow coding in this Space' }).waitFor()
   assert.equal((await offer(payload(3, crypto.randomUUID()))).status, 403)
-  console.log('Owner grant, signed Mac offer, private path and revocation passed')
+  console.log('Owner grant, signed Mac offer, blocked and passed diff checks, private path and revocation passed')
 } finally {
   await browser?.close()
   app.kill('SIGTERM')

@@ -5,9 +5,11 @@ import './home'
 const { id, one, origin, run } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
 const { activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobReceipt,
-  codeToolReceipt, codingHost, queueCodeTool, revokeCodeSource } =
+  codeJobEvidence, codeJobs, codeToolReceipt, codingHost, queueCodeTool, revokeCodeSource } =
   await import('../../src/server/coding-plugin')
+const { codeToolStatus } = await import('../../src/server/coding-plugin')
 const { authenticateAgentDevice, deviceMessage } = await import('../../src/server/agent-devices')
+const base = 'a'.repeat(40)
 
 function prepared() {
   const owner = id(), member = id(), device = id()
@@ -28,7 +30,8 @@ function prepared() {
   codeJobAction(owner, job.id, 'authorize')
   const claim = claimCodeJob(owner, device) as any
   codeJobReceipt(owner, device, { id: claim.id, generation: claim.generation,
-    lease: claim.lease, outcome: 'prepared', detail: 'Isolated worktree prepared' })
+    lease: claim.lease, outcome: 'prepared',
+    detail: `Isolated Git worktree prepared at source HEAD ${base}. Verification is pending.` })
   return { owner, member, device, space, source, job, claim, keys }
 }
 
@@ -65,11 +68,80 @@ test('one prepared job can read and exactly replace a file with durable tool rec
   expect(edit.state).toBe('queued')
 })
 
+test('a fixed Mac check returns bounded diff evidence for one isolated revision', () => {
+  const { owner, member, device, space, job } = prepared()
+  expect(() => queueCodeTool(member, job.id, id(), 'verify', { command: 'npm test' }))
+    .toThrow('no model-supplied command')
+  const edit = queueCodeTool(member, job.id, id(), 'replace', {
+    path: 'README.md', old: 'old', replacement: 'new',
+  })
+  const edited = claimCodeTool(owner, device) as any
+  expect(edited.id).toBe(edit.id)
+  codeToolReceipt(owner, device, { id: edited.id, generation: edited.generation,
+    lease: edited.lease, outcome: 'success', detail: '{"sha256":"ok"}' })
+  const check = queueCodeTool(member, job.id, id(), 'verify', {})
+  const claimed = claimCodeTool(owner, device) as any
+  expect(claimed).toMatchObject({ id: check.id, command: 'verify', input: {} })
+  const evidence = { base, check: 'passed', files: ['README.md'],
+    diff_sha256: 'b'.repeat(64), excerpt: 'diff --git a/README.md b/README.md' }
+  const receipt = { id: claimed.id, generation: claimed.generation,
+    lease: claimed.lease, outcome: 'success', detail: JSON.stringify(evidence) }
+  expect(codeToolReceipt(owner, device, receipt)).toEqual({ accepted: true, state: 'completed' })
+  expect(codeToolReceipt(owner, device, receipt)).toEqual({ accepted: true, state: 'completed' })
+  expect(codeJobEvidence(member, space, job.id).verification)
+    .toEqual({ state: 'completed', evidence })
+  expect(codeToolStatus(member, space, job.id, check.id)).toMatchObject({
+    command: 'verify', state: 'completed', result: { outcome: 'success' },
+  })
+  expect(() => codeToolStatus(id(), space, job.id, check.id)).toThrow('unavailable')
+  expect(() => codeToolStatus(member, id(), job.id, check.id)).toThrow('unavailable')
+  expect(codeJobs(member, space).find((item: any) => item.id === job.id).verification)
+    .toBe('completed')
+  expect(() => codeJobEvidence(id(), space, job.id)).toThrow('unavailable')
+  queueCodeTool(member, job.id, id(), 'replace', {
+    path: 'README.md', old: 'new', replacement: 'newer',
+  })
+  expect(codeJobEvidence(member, space, job.id).verification).toEqual({ state: 'pending' })
+})
+
+test('failed and stale check receipts stay blocked, and later edits can retry', () => {
+  const { owner, member, device, space, job } = prepared()
+  queueCodeTool(member, job.id, id(), 'verify', {})
+  const first = claimCodeTool(owner, device) as any
+  expect(codeToolReceipt(owner, device, { id: first.id,
+    generation: first.generation, lease: first.lease, outcome: 'success',
+    detail: JSON.stringify({ base: 'c'.repeat(40), check: 'passed',
+      files: ['README.md'], diff_sha256: 'd'.repeat(64), excerpt: '' }) }))
+    .toEqual({ accepted: true, state: 'blocked' })
+  expect(codeJobEvidence(member, space, job.id).verification.state).toBe('blocked')
+  expect(codeJobs(member, space).find((item: any) => item.id === job.id).verification)
+    .toBe('blocked')
+  const forged = queueCodeTool(member, job.id, id(), 'verify', {})
+  const forgedClaim = claimCodeTool(owner, device) as any
+  expect(forgedClaim.id).toBe(forged.id)
+  expect(codeToolReceipt(owner, device, { id: forged.id,
+    generation: forgedClaim.generation, lease: forgedClaim.lease,
+    outcome: 'success', detail: JSON.stringify({ base, check: 'passed',
+      files: ['.env.local'], diff_sha256: 'd'.repeat(64), excerpt: '' }) }))
+    .toEqual({ accepted: true, state: 'blocked' })
+  const retry = queueCodeTool(member, job.id, id(), 'verify', {})
+  const second = claimCodeTool(owner, device) as any
+  expect(second.id).toBe(retry.id)
+  expect(codeToolReceipt(owner, device, { id: second.id,
+    generation: second.generation, lease: second.lease, outcome: 'blocked',
+    detail: '{"check":"failed","reason":"Git diff whitespace check failed"}' }))
+    .toEqual({ accepted: true, state: 'blocked' })
+  codeJobAction(member, job.id, 'stop')
+  expect(() => codeToolReceipt(owner, device, { id: second.id,
+    generation: second.generation, lease: second.lease,
+    outcome: 'blocked', detail: 'late' })).toThrow('Coding job changed')
+})
+
 test('unsafe paths and large edits cannot become coding tools', () => {
   const { member, job } = prepared()
   for (const path of ['/etc/passwd', '../source.git/config', 'a//b', 'a/./b',
     'a/../b', 'a\\b', 'a\nb', '.git/config', '.env', 'config/.env.local',
-    'keys/dev.pem', '.ssh/id_rsa'])
+    'keys/dev.pem', '.ssh/id_rsa', 'config/.ENV.LOCAL'])
     expect(() => queueCodeTool(member, job.id, id(), 'read', { path })).toThrow()
   expect(() => queueCodeTool(member, job.id, id(), 'shell', { path: 'file' })).toThrow()
   expect(() => queueCodeTool(member, job.id, id(), 'replace', {

@@ -3,6 +3,10 @@ import { Icon } from '../../vendor/transit-angular/src/index'
 import { api } from './delivery'
 
 type Source = { id: string; repository: string; owner: string; device: string }
+type Job = { id: string; repository: string; actor: string; owner: string;
+  state: string; verification: string }
+type Evidence = { generation: number; verification: { state: string;
+  evidence?: { base: string; files: string[]; diff_sha256: string; excerpt: string } } }
 
 @Component({
   selector: 'jm-coding',
@@ -11,6 +15,8 @@ type Source = { id: string; repository: string; owner: string; device: string }
     :host{display:block;margin:24px 0;border-top:1px solid var(--line);padding-top:20px;color:var(--ink)}
     h3{font:400 17px/22px Lato,Arial,sans-serif;margin:0 0 8px}
     p{color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
+    .paths{overflow-wrap:anywhere}
+    pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--side);padding:12px;font:13px/18px 'JetBrains Mono',monospace}
   `],
   template: `
     @if(here?.id!==person && !here?.archived){
@@ -35,6 +41,24 @@ type Source = { id: string; repository: string; owner: string; device: string }
               @if(source.owner===person){<button class="pill" [disabled]="busy" (click)="revoke(source.id)">Remove</button>}
             </div>
           } @empty {<p>No repositories have been offered to this Space.</p>}
+          @if(jobs.length){
+            <h3>Code requests</h3>
+            @for(job of jobs;track job.id){
+              <div class="row"><tr-icon name="code"/><span>{{job.repository}}<small>{{jobStatus(job)}}</small></span>
+                @if(job.verification==='completed' && (job.actor===person || job.owner===person)){
+                  <button class="pill" [disabled]="busy" (click)="showEvidence(job.id)">Review checks</button>
+                }
+              </div>
+              @if(evidence[job.id]?.verification?.evidence; as proof){
+                <section aria-label="Coding check evidence">
+                  <p [attr.aria-label]="'Base revision '+proof.base">Base {{proof.base.slice(0,12)}}… · Git diff check passed</p>
+                  <p class="paths">Changed: {{proof.files.join(', ')}}</p>
+                  <p [attr.aria-label]="'Diff SHA-256 '+proof.diff_sha256">Diff fingerprint {{proof.diff_sha256.slice(0,12)}}…</p>
+                  <pre>{{proof.excerpt}}</pre>
+                </section>
+              }
+            }
+          }
         }
         @if(error){<p role="alert">{{error}}</p>}
       </section>
@@ -49,6 +73,8 @@ export class CodingPanel implements OnChanges {
   @Input() macShell = false
   @Output() changed = new EventEmitter<void>()
   sources: Source[] = []
+  jobs: Job[] = []
+  evidence: Record<string, Evidence> = {}
   busy = false
   error = ''
   private request = 0
@@ -58,18 +84,44 @@ export class CodingPanel implements OnChanges {
   async load() {
     const generation = ++this.request
     const { id: scope, epoch, codingEnabled } = this.here ?? {}
-    if (!codingEnabled) { this.sources = []; this.error = ''; this.cd.markForCheck(); return }
+    if (!codingEnabled) { this.sources = []; this.jobs = []; this.evidence = {};
+      this.error = ''; this.cd.markForCheck(); return }
     try {
-      const sources = await api('coding/sources', { action: 'list', scope, epoch }) as Source[]
+      const [sources, jobs] = await Promise.all([
+        api('coding/sources', { action: 'list', scope, epoch }) as Promise<Source[]>,
+        api('coding/jobs', { action: 'list', scope, epoch }) as Promise<Job[]>,
+      ])
       if (generation !== this.request || !this.here?.codingEnabled ||
           this.here.id !== scope || this.here.epoch !== epoch) return
       this.sources = sources
+      this.jobs = jobs
+      this.evidence = {}
       this.error = ''
       this.cd.markForCheck()
     } catch {
       if (generation === this.request) this.error = 'Could not load this Space’s repositories.'
       this.cd.markForCheck()
     }
+  }
+
+  jobStatus(job: Job) {
+    if (job.verification === 'blocked') return 'Check blocked · changes need another pass'
+    if (job.verification === 'completed') return 'Git diff check passed · review needed'
+    return ({ waiting_permission: 'Needs Mac owner', queued: 'Waiting for Mac',
+      claimed: 'Preparing on Mac', waiting_device: 'Mac unavailable',
+      verifying: 'Changes are not verified', stopped: 'Stopped' } as Record<string, string>)[job.state]
+      ?? 'Status unavailable'
+  }
+
+  async showEvidence(job: string) {
+    this.busy = true
+    try {
+      const proof = await api('coding/jobs', { action: 'evidence', scope: this.here.id,
+        job }) as Evidence
+      this.evidence[job] = proof
+      this.error = ''
+    } catch { this.error = 'Could not load the latest check evidence.' }
+    finally { this.busy = false; this.cd.markForCheck() }
   }
 
   async changeGrant(enabled: boolean) {

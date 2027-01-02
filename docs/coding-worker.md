@@ -2,7 +2,8 @@
 
 This contract follows the repository offer in #160. It describes the next
 first-party Code plugin boundary. The job authority lifecycle in #165 is
-implemented; Mac execution, Temporal dispatch and PR publication are not.
+implemented; bounded Mac preparation and file tools have landed, while the
+model loop, Temporal dispatch and PR publication are not.
 
 ## Current stage: server-owned job authority
 
@@ -15,9 +16,8 @@ server checks Space membership, epoch, source grant and device again at claim
 and receipt. Stop, source revocation, expired leases, device revocation, grant
 changes and membership loss fence later receipts. A returned `prepared`
 receipt enters `verifying`, never `complete`; no model or device assertion
-alone proves the requested result. This stage deliberately exposes no chat
-or UI action that would imply a working code executor. The native executor
-and Temporal sequence remain #162 work.
+alone proves the requested result. The model loop and Temporal sequence
+remain #162 work.
 
 ## Mac preparation stage (#167)
 
@@ -71,6 +71,29 @@ changed a disposable worktree while leaving its source unchanged; traversal,
 symlink and repeated replacement attempts failed. This is a tool foundation,
 not a coding model loop. Build/test commands still require their separate
 reviewed execution profile and permission decision.
+
+## Isolated diff check (#181)
+
+The fixed `verify` tool accepts no command or path from a model. The Mac
+rechecks the exact source root, GitHub origin, source HEAD and pinned container
+image, then runs Git status, diff whitespace check and bounded diff extraction
+inside the same no-network job volume. Only ordinary tracked file edits may
+pass. An unchanged worktree, unexpected file, protected path, symlink, failed
+whitespace check or diff over 1 MiB returns a blocked receipt. A passing
+receipt includes the source base SHA, changed-file list, diff SHA-256 and an
+8 KiB excerpt. The server accepts it only for the current job generation,
+device lease and prepared base revision. Later edits make the previous check
+stale. The requester and source owner can read the evidence; other Space
+members see only the check state. The Code panel shows blocked and passed
+checks without treating either as a finished job.
+
+This check is **not** a build or test. It does not prove the feature works and
+does not authorize a push or PR. A separate reviewed test profile, coordinator
+tool loop, recovery and GitHub publication are still required before Code can
+finish a user request. The native container trial uses a disposable Git repo;
+CI compiles that trial and runs browser and server protocol tests, but its
+hosted macOS runner has no pinned local image, so it cannot repeat the live
+container step.
 
 ## User journey
 
