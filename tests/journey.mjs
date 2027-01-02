@@ -96,6 +96,8 @@ async function journey() {
   await click(a, 'Continue without a model')
   await verifyEnrollment?.()
   console.log('Owner passkey registered and asserted')
+  if (process.env.JM_AGENT === '1')
+    return (await import('./agent-device-journey.mjs')).agentDeviceJourney(a, url)
   if (process.env.JM_GRAPH === '1') return (await import('./graph.mjs')).trial({ a, see, click, shot, field })
   if (process.env.JM_NATIVE === '1' && process.env.JM_MAC_ALERTS !== '1')
     await (await import('./native-journey.mjs')).nativeJourney(a, url)

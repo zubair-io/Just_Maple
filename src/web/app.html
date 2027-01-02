@@ -33,6 +33,9 @@
       @if(state.pending){
         <p>Verify this account ID with the owner.</p><p class="plain">{{me.id}}</p>
         <button class="pill" (click)="logout()">Sign out</button>
+      } @else if(enrollingAgent) {
+        <p>Sign in with the passkey for the account that should connect this Mac.</p>
+        <button class="pill go" [disabled]="busy" (click)="login(false)">Sign in with a passkey</button>
       } @else {
         <p class="sub">The host can access stored data. A model provider receives the context needed to answer when you connect one.</p>
         <label>Your name<input class="field" [(ngModel)]="name" autocomplete="name"></label>
@@ -40,6 +43,14 @@
         <div class="acts"><button class="pill" [disabled]="busy" (click)="login(false)">{{invite?'Use existing passkey and request access':'Sign in with a passkey'}}</button></div>
       }
     </div>
+  </div></div>
+} @else if(enrollingAgent){
+  <div class="join"><div>
+    <h1>Connect this Mac</h1>
+    <p class="sub">{{enrollingAgent.label}} · {{homeOrigin}}</p>
+    <p>A separate device key will let this Mac receive only work you authorize. Verify with your passkey to connect it. You can revoke the key from Signed-in devices.</p>
+    @if(agentReturn){<button class="pill go" (click)="resumeAgent()">Return to Just Maple</button>}
+    @else{<button class="pill go" [disabled]="busy" (click)="agentAction()">Verify and connect Mac</button>}
   </div></div>
 } @else if(offline && here){
   <div class="body">
@@ -226,6 +237,7 @@
             <p class="sub">Signing out a session stops its access. A saved passkey can still sign in again.</p>
             @if(macShell){
               <a class="row" href="/native-alerts"><i><tr-icon name="tool"/></i><span>Mac review alerts<small>Manage notifications while this window is open</small></span></a>
+              <a class="row" href="/native-agent"><i><tr-icon name="chip"/></i><span>Connect this Mac<small>Verify with a passkey to make this Mac available for authorized work</small></span></a>
             }
             @if(shell){<p>Open this home in a browser to verify a passkey and sign out another session.</p>}
             @for(d of state.devices;track d.handle){
@@ -233,6 +245,18 @@
               <div class="row"><span>{{d.label}}{{d.current?' · This device':''}}<small>{{date(d.created)}} · Expires {{date(d.expires)}}</small></span>
                 @if(!d.current&&!shell){<button class="pill" [disabled]="busy" (click)="verifyClient(d.handle)">Sign out session</button>}
               </div>
+            }
+            <h3 class="decisions">Connected agent devices</h3>
+            <p class="sub">A connected Mac can receive work only while its device key and the relevant Space permissions are active.</p>
+            @for(d of state.agentDevices||[];track d.id){
+              <div class="row"><span>{{d.label}}<small>{{d.revoked?'Disconnected':d.last_seen?'Last seen '+date(d.last_seen):'Not connected yet'}}</small></span>
+                @if(!d.revoked&&!shell){<button class="pill" (click)="removingAgent=d.id">Disconnect device</button>}
+              </div>
+              @if(removingAgent===d.id){
+                <p>Disconnect {{d.label}}? It will no longer receive work. Verify with your current passkey.</p>
+                <button class="pill" [disabled]="busy" (click)="agentAction(d.id)">Verify and disconnect</button>
+                <button class="pill" (click)="removingAgent=''">Cancel</button>
+              }
             }
             <h3 class="decisions">Passkeys</h3>
             <p class="sub">Keep a second passkey on a separate authenticator. If you lose all your passkeys, you lose access to this account.</p>

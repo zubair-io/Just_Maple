@@ -18,6 +18,9 @@ import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/cor
 import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
+import { agentEnrollment } from './agent-enrollment'
+import { verifyAgentDevice } from './agent-actions'
+import { verifyNativeClient } from './native-session'
 import { showStartupError } from './startup'
 import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
 @Component({
@@ -63,9 +66,25 @@ class JustMaple extends DocumentEditor {
   backup: any = null
   keyName = ''
   removingKey = ''
-  async keyAction(handle?: string) {
+  removingAgent = ''
+  readonly enrollingAgent = agentEnrollment(location.hash, location.origin)
+  agentReturn = ''
+  resumeAgent() { if (this.agentReturn) location.assign(this.agentReturn) }
+  private async passkeyAction(action: () => Promise<void>) {
     this.busy = true
-    await this.attempt(async () => {
+    await this.attempt(action)
+    this.busy = false
+    this.cd.markForCheck()
+  }
+  async agentAction(device?: string) {
+    await this.passkeyAction(async () => {
+      const callback = await verifyAgentDevice(this.enrollingAgent, device)
+      if (device) { this.removingAgent = ''; await this.refresh() }
+      else if (callback) { this.agentReturn = callback; location.assign(callback) }
+    })
+  }
+  async keyAction(handle?: string) {
+    await this.passkeyAction(async () => {
       const r = await api('auth/begin', { kind: handle ? 'removeKey' : 'addKey', handle, name: this.keyName })
       const response = await startAuthentication({ optionsJSON: r.options })
       const result = await api('auth/finish', { key: r.key, response })
@@ -74,46 +93,30 @@ class JustMaple extends DocumentEditor {
         await this.refresh()
       } else this.backup = result
     })
-    this.busy = false
-    this.cd.markForCheck()
   }
   async addBackup() {
     const r = this.backup
-    this.busy = true
     this.backup = null
-    await this.attempt(async () => {
+    await this.passkeyAction(async () => {
       const response = await startRegistration({ optionsJSON: r.options })
       await api('auth/finish', { key: r.key, response })
       this.keyName = ''
       await this.refresh()
     })
-    this.busy = false
-    this.cd.markForCheck()
   }
   macShell = navigator.userAgent.includes('JustMapleMac')
   shell = navigator.userAgent.includes('JustMapleNative')
   returnToApp = ''
   homeOrigin = location.origin
-  resumeNative() {
-    if (this.returnToApp) location.assign(this.returnToApp)
-  }
+  resumeNative() { if (this.returnToApp) location.assign(this.returnToApp) }
   async verifyClient(handle?: string) {
     this.busy = true
     await this.attempt(async () => {
-      const native = handle
-        ? undefined
-        : JSON.parse(atob(this.native!.replaceAll('-', '+').replaceAll('_', '/')))
-      const r = await api('auth/begin', { kind: handle ? 'revoke' : 'native', native, handle })
-      const response = await startAuthentication({ optionsJSON: r.options })
-      const result = await api('auth/finish', { key: r.key, response })
+      const callback = await verifyNativeClient(this.native, handle)
       if (handle) await this.refresh()
-      else {
-        this.returnToApp =
-          (native.callback === 'app.justmaple.blackmaple.preview:/session'
-            ? 'app.justmaple.blackmaple.preview:/session?'
-            : 'app.justmaple.blackmaple:/session?') +
-          new URLSearchParams({ code: result.code, state: result.state })
-        location.assign(this.returnToApp)
+      else if (callback) {
+        this.returnToApp = callback
+        location.assign(callback)
       }
     })
     this.busy = false
@@ -557,12 +560,8 @@ class JustMaple extends DocumentEditor {
   inviteSomeone() {
     this.act('invite', { role: this.role }, (r) => (this.link = r.url))
   }
-  async copy() {
-    await this.attempt(() => navigator.clipboard.writeText(this.link))
-  }
-  conflict(c: any) {
-    return this.here.docs.find((d: any) => d.id === c.doc)
-  }
+  async copy() { await this.attempt(() => navigator.clipboard.writeText(this.link)) }
+  conflict(c: any) { return this.here.docs.find((d: any) => d.id === c.doc) }
   matches(text: string) {
     return text.toLowerCase().includes(this.query.toLowerCase())
   }
