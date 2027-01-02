@@ -399,9 +399,11 @@ print(json.dumps({'base': base, 'runner': runner,
         }
         let bare = folder.appendingPathComponent("source.git")
         if !FileManager.default.fileExists(atPath: bare.path) {
+            let localSource = URL(fileURLWithPath: root, isDirectory: true).absoluteString
             _ = try output("/usr/bin/git", ["-c", "core.fsmonitor=false",
-                "-c", "core.hooksPath=/dev/null", "clone", "--bare", "--no-hardlinks",
-                "--no-tags", root, bare.path], timeout: 180)
+                "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always",
+                "clone", "--bare", "--depth=1", "--no-tags", localSource, bare.path],
+                timeout: 180)
         }
         guard (try? bare.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]))?
             .isDirectory == true,

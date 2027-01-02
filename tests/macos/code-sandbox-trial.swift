@@ -28,6 +28,12 @@ import Foundation
         _ = try git(source, ["init", "-q"])
         _ = try git(source, ["config", "user.name", "Fixture"])
         _ = try git(source, ["config", "user.email", "fixture@example.invalid"])
+        let historical = source.appendingPathComponent("older-private-note.txt")
+        try "Only in earlier history\n".write(to: historical,
+            atomically: true, encoding: .utf8)
+        _ = try git(source, ["add", "older-private-note.txt"])
+        _ = try git(source, ["commit", "-q", "-m", "Earlier history"])
+        try FileManager.default.removeItem(at: historical)
         let original = "The original checkout stays unchanged.\n"
         try original.write(to: source.appendingPathComponent("README.md"),
                            atomically: true, encoding: .utf8)
@@ -74,6 +80,7 @@ import Foundation
                           atomically: true, encoding: .utf8)
         _ = try git(source, ["add", "README.md", "README.test.ts", "src", ".env.local",
                               ".gitignore", "package.json", "package-lock.json"])
+        _ = try git(source, ["add", "-u"])
         _ = try git(source, ["commit", "-q", "-m", "Fixture"])
         _ = try git(source, ["remote", "add", "origin",
                              "https://github.com/zubair-io/Maple.git"])
@@ -85,6 +92,11 @@ import Foundation
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         let second = try MacCodeSandbox.prepare(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        let isolatedGit = base.appendingPathComponent("\(job.lowercased())-2/source.git")
+        guard try git(source, ["rev-list", "--count", "--all"]) == "2",
+              try git(isolatedGit, ["rev-list", "--count", "--all"]) == "1" else {
+            throw NSError(domain: "CodingSandboxTrial", code: 31)
+        }
         let rootListing = try MacCodeSandbox.listFiles(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         let rootItems = (try JSONSerialization.jsonObject(with: Data(rootListing.utf8))
