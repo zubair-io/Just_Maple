@@ -24,6 +24,8 @@ const bundle = 'app.justmaple.hostedcodingtrial.' + randomBytes(8).toString('hex
 const identityFile = join(temporary, 'device.json')
 const marker = join(temporary, 'done')
 const repository = 'example/JustMapleFixture'
+const autoCode = process.env.JM_TEST_AUTOCODE === '1'
+const model = 'muse-glimmer-1.5:30b-nvfp4'
 const old = 'Before.\n', replacement = 'After.\n'
 const git = (...args) => {
   const result = spawnSync('/usr/bin/git', ['-C', source, ...args], { encoding: 'utf8',
@@ -104,7 +106,7 @@ try {
   assert.ok(browserDevice, 'The passkey session has no current device')
   await accepted('/coding/grant', { scope: space.id, epoch: space.epoch,
     device: browserDevice, enabled: true })
-  const epoch = space.epoch + 1
+  let epoch = space.epoch + 1
 
   const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
@@ -123,10 +125,31 @@ try {
   writeFileSync(identityFile, JSON.stringify({ device,
     key: Buffer.from(privateKey.d, 'base64url').toString('base64') }), { mode: 0o600 })
   mac = spawn(executable, [home, identityFile, marker, canonical, repository, space.id, String(epoch)],
-    { stdio: ['ignore', 'pipe', 'pipe'] })
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
+      JM_TEST_AUTOCODE: autoCode ? '1' : '0' } })
   mac.stderr.on('data', (bytes) => { macError += bytes.toString().slice(0, 1200) })
   await page.goto('about:blank')
   await page.goto(home)
+  if (autoCode) {
+    const person = state.person.id
+    let connected = false
+    for (let attempt = 0; attempt < 40 && !connected; attempt++) {
+      const result = await post('/provider/device', { scope: person,
+        device, key: crypto.randomUUID() })
+      if (result.status === 200) connected = true
+      else await pause(500)
+    }
+    assert.ok(connected, 'Mac local model did not connect')
+    await accepted('/provider/share', { scope: space.id, connection: person,
+      key: crypto.randomUUID() })
+    await accepted('/command', { action: 'allowance', scope: space.id,
+      key: crypto.randomUUID(), limit: 2_000_000 })
+    await accepted('/command', { action: 'model', scope: space.id,
+      key: crypto.randomUUID(), model })
+    state = await accepted('/state', {})
+    epoch = state.sections.find((entry) => entry.id === space.id).epoch
+    writeFileSync(marker + '.offer', String(epoch))
+  }
   let offers = []
   for (let attempt = 0; attempt < 80; attempt++) {
     if (mac.exitCode !== null) throw Error('Native Mac stopped while offering: ' + macError)
@@ -169,21 +192,38 @@ try {
     }
     throw Error(command + ' did not return a signed receipt')
   }
-  const listed = await queue('list', {})
-  assert.deepEqual(JSON.parse(listed.result.detail).entries, [
-    { name: 'README.md', kind: 'file' }, { name: 'README.test.ts', kind: 'file' },
-    { name: 'src', kind: 'directory' },
-  ])
-  const nested = await queue('list', { path: 'src' })
-  assert.deepEqual(JSON.parse(nested.result.detail).entries,
-    [{ name: 'view.ts', kind: 'file' }])
-  const read = await queue('read', { path: 'README.md' })
-  assert.equal(JSON.parse(read.result.detail).text, old)
-  await queue('replace', { path: 'README.md', old, replacement })
-  const tests = await queue('test', {})
-  const check = await queue('verify', {})
-  const testEvidence = JSON.parse(tests.result.detail)
-  const diffEvidence = JSON.parse(check.result.detail)
+  let testEvidence, diffEvidence
+  if (autoCode) {
+    for (let attempt = 0; attempt < 1200; attempt++) {
+      if (mac.exitCode !== null) throw Error('Native Mac stopped during autonomous coding: ' + macError)
+      const jobs = await accepted('/coding/jobs', { action: 'list', scope: space.id })
+      current = jobs.find((entry) => entry.id === job)
+      if (current?.state === 'blocked' || current?.state === 'stopped')
+        throw Error('Coding loop stopped: ' + JSON.stringify(current))
+      if (current?.state === 'ready_for_review') break
+      await pause(500)
+    }
+    assert.equal(current?.state, 'ready_for_review', 'Coding loop did not finish with Mac evidence')
+    const proof = await accepted('/coding/jobs', { action: 'evidence', scope: space.id, job })
+    testEvidence = proof.tests.evidence
+    diffEvidence = proof.verification.evidence
+  } else {
+    const listed = await queue('list', {})
+    assert.deepEqual(JSON.parse(listed.result.detail).entries, [
+      { name: 'README.md', kind: 'file' }, { name: 'README.test.ts', kind: 'file' },
+      { name: 'src', kind: 'directory' },
+    ])
+    const nested = await queue('list', { path: 'src' })
+    assert.deepEqual(JSON.parse(nested.result.detail).entries,
+      [{ name: 'view.ts', kind: 'file' }])
+    const read = await queue('read', { path: 'README.md' })
+    assert.equal(JSON.parse(read.result.detail).text, old)
+    await queue('replace', { path: 'README.md', old, replacement })
+    const tests = await queue('test', {})
+    const check = await queue('verify', {})
+    testEvidence = JSON.parse(tests.result.detail)
+    diffEvidence = JSON.parse(check.result.detail)
+  }
   assert.equal(testEvidence.check, 'passed')
   assert.equal(testEvidence.exit, 0)
   assert.equal(testEvidence.base, base)
@@ -196,7 +236,8 @@ try {
 
   await page.getByRole('button', { name: spaceName }).first().click()
   await page.getByRole('button', { name: 'Space options' }).click()
-  await page.getByText('Git diff and Bun tests passed · review needed').waitFor()
+  await page.getByText(autoCode ? 'Mac checks passed · review changes before a PR' :
+    'Git diff and Bun tests passed · review needed').waitFor()
   await page.getByRole('button', { name: 'Review checks' }).click()
   await page.getByText('bun test passed · exit 0').waitFor()
   await page.screenshot({ path: 'docs/evidence/hosted-coding-phone.png' })

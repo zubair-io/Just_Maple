@@ -1,8 +1,9 @@
 import { access, db, event, hash, id, one, Problem, requireThat, run } from './store'
+import { codeJobEvidence } from './coding-plugin'
 import './agent-devices'
 import './scheduler'
 
-export type DevicePurpose = 'models' | 'chat'
+export type DevicePurpose = 'models' | 'chat' | 'code'
 export type DeviceWork = {
   device: string
   actor: string
@@ -74,10 +75,20 @@ function authorized(work: DeviceWork) {
       current.owner === work.owner && current.version === work.version &&
       current.endpoint === 'jm-device://' + work.device && selected?.model === work.model,
     'Model connection changed', 409)
-    requireThat(work.attempt && one(`SELECT 1 FROM jobs j JOIN calls c ON c.attempt=j.attempt
-      WHERE j.id=c.job AND j.attempt=? AND j.actor=? AND j.source=?
-      AND j.state='running' AND c.attempt=?`,
-    work.attempt, work.actor, work.scope, work.attempt), 'Model work changed', 409)
+    if (work.purpose === 'code') {
+      const code = one(`SELECT j.* FROM code_jobs j JOIN code_agent_steps s
+        ON s.job=j.id AND s.generation=j.generation
+        JOIN calls c ON c.attempt=s.attempt WHERE s.attempt=? AND s.state='calling'
+        AND j.state='verifying' AND j.actor=? AND j.space=? AND c.attempt=?`,
+      work.attempt, work.actor, work.scope, work.attempt)
+      requireThat(code && code.epoch === work.epoch, 'Coding model work changed', 409)
+      codeJobEvidence(work.actor, work.scope, code.id)
+    } else {
+      requireThat(work.attempt && one(`SELECT 1 FROM jobs j JOIN calls c ON c.attempt=j.attempt
+        WHERE j.id=c.job AND j.attempt=? AND j.actor=? AND j.source=?
+        AND j.state='running' AND c.attempt=?`,
+      work.attempt, work.actor, work.scope, work.attempt), 'Model work changed', 409)
+    }
   }
 }
 
@@ -89,7 +100,7 @@ function asWork(row: any): DeviceWork {
 }
 
 export function queueDeviceWork(work: DeviceWork) {
-  requireThat(work.purpose === 'models' || work.purpose === 'chat', 'Unknown device work', 400)
+  requireThat(['models', 'chat', 'code'].includes(work.purpose), 'Unknown device work', 400)
   const payload = work.payload || ''
   requireThat(Buffer.byteLength(payload) <= 65536, 'Model request too large', 413)
   return db.transaction(() => {
@@ -158,7 +169,7 @@ export function appendDeviceChunk(device: string, owner: string, input: any) {
   return db.transaction(() => {
     const row = one('SELECT * FROM device_work WHERE id=? AND device=? AND owner=? AND lease=?',
       input.id, device, owner, input.lease)
-    requireThat(row && row.purpose === 'chat' && row.state === 'claimed' &&
+    requireThat(row && (row.purpose === 'chat' || row.purpose === 'code') && row.state === 'claimed' &&
       row.deadline > Date.now(), 'Device request changed', 409)
     authorized(asWork(row))
     const prior = one('SELECT text FROM device_chunks WHERE work=? AND sequence=?', row.id, input.sequence)
@@ -203,7 +214,7 @@ export function completeDeviceWork(device: string, owner: string, input: any) {
     requireThat(row.state === 'claimed' && row.deadline > Date.now(),
       'Device request expired', 409)
     authorized(asWork(row))
-    if (row.purpose === 'chat' && !input.error) {
+    if ((row.purpose === 'chat' || row.purpose === 'code') && !input.error) {
       const answer = input.result?.choices?.[0]?.message?.content
       requireThat(typeof answer === 'string' && answer &&
         streamedAnswer(row.attempt) === answer,
