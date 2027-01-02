@@ -16,6 +16,8 @@ Keep the launcher running. See [local service recovery](docs/jobs.md#recover-loc
 
 [Jobs, limitations and recovery tests](docs/jobs.md) · [Pilot host launch contract](docs/pilot-host.md) · [Transit Angular](https://github.com/zubair-io/transit-angular)
 
+The [Notebook ink engine](plugins/notebooks/README.md) is imported with its Rust and WebAssembly parity checks. The multiplayer page editor and document migration are still in progress.
+
 ![Desktop home with two synthetic Spaces](docs/evidence/home.png)
 
 See [backup, restore and the one-time baseline for older previews](docs/recovery.md) before starting an existing populated home.

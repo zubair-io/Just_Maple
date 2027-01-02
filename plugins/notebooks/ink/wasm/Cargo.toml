@@ -1,0 +1,31 @@
+[package]
+name = "just-maple-ink-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "The shared ink library (jm_ink) for browsers, Bun and the Apple apps' web view"
+license = "Proprietary"
+publish = false
+
+[lib]
+name = "jm_ink_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+just-maple-ink = { path = ".." }
+# Pinned exactly: the generated JS glue must match the wasm-bindgen CLI that
+# build.sh installs, or the module fails to load.
+wasm-bindgen = "=0.2.130"
+js-sys = "=0.3.107"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[profile.release]
+# Speed over size: 8 KB more gzipped than "s", and a large page merges about a third faster.
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false
+debug = false
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
