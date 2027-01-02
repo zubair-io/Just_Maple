@@ -8,10 +8,13 @@ The source document, revision bodies and IDs remain in the original tables.
 
 A Space owner sees how many Documents are ready on the Notebooks screen and
 chooses **Import documents**. The operation is idempotent. It records a source
-fingerprint and a link for each copied revision. Documents with missing or
-purged revisions, oversized content, or a source changed after an earlier
-import are reported for review; they are never silently replaced. The
-original Documents screen remains the rollback view.
+fingerprint and a link for each copied revision. If a source later gains only
+new revisions, the owner can explicitly update its Notebook copy. Before
+that update, every earlier source revision is compared with its recorded hash,
+actor and saved copy. An erased revision stays erased. Missing or altered
+earlier revisions and oversized new content are reported for review; they are
+never silently replaced. The original Documents screen remains the rollback
+view.
 
 Imported pages are read-only during this stage. This prevents a new edit from
 creating an untracked derivative of source content. Purging an original
@@ -19,8 +22,8 @@ revision erases the matching notebook tree and search entry. The server also
 upgrades local notebook databases created before that erasure link existed.
 
 The cutover gate remains open. Before removing the Documents screen, the
-product must support page edit provenance through purge, reconcile Documents
-changed after import, verify attachments and old ink when present, and pass
+product must support page edit provenance through purge, resolve non-append
+source changes, verify attachments and old ink when present, and pass
 backup recovery and a two-person Mac/phone journey on notebook pages. The
 current migration copies text histories; it does not claim those later checks.
 
