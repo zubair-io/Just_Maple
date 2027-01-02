@@ -50,7 +50,7 @@ try {
   await page.getByLabel('Page title').fill('First page')
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('A shared idea')
   await page.getByRole('button', { name: 'Save page' }).click()
-  await page.getByText('Revision 1').first().waitFor()
+  await page.getByRole('status', { name: 'Saved revision 1 of 1' }).waitFor()
   await page.getByRole('button', { name: 'Close page' }).click()
   if (process.env.JM_NOTEBOOK_BOOK_SCREENSHOT) {
     await page.setViewportSize({ width: 393, height: 852 })
@@ -64,15 +64,17 @@ try {
   await page.getByRole('button', { name: /Plans/ }).click()
   await page.getByRole('button', { name: /First page/ }).click()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
+  await page.getByRole('button', { name: 'Rename page' }).click()
+  assert.equal(await page.getByLabel('Page title').evaluate((field) => field === document.activeElement), true)
   assert.equal(await page.getByLabel('Page title').inputValue(), 'First page')
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('Second version')
   await page.getByRole('button', { name: 'Save page' }).click()
-  await page.getByText('Revision 2 of 2').waitFor()
+  await page.getByRole('status', { name: 'Saved revision 2 of 2' }).waitFor()
   await page.getByRole('button', { name: 'Revision history' }).click()
   await page.getByRole('button', { name: /Revision 1 · First page/ }).click()
   await page.getByText('Viewing an earlier revision').waitFor()
   await page.getByRole('button', { name: 'Restore revision 1' }).click()
-  await page.getByText('Revision 3 of 3').waitFor()
+  await page.getByRole('status', { name: 'Saved revision 3 of 3' }).waitFor()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
   await page.getByRole('button', { name: 'Draw ink' }).click()
   await page.waitForFunction(() => document.querySelector('[aria-label="Draw ink"]')
@@ -84,7 +86,7 @@ try {
   await page.mouse.move(canvas.x + 130, canvas.y + 235, { steps: 12 })
   await page.mouse.up()
   await page.getByRole('button', { name: 'Save page' }).click()
-  await page.getByText('Revision 4 of 4').waitFor()
+  await page.getByRole('status', { name: 'Saved revision 4 of 4' }).waitFor()
   const ink = await page.evaluate(async () => {
     const post = async (path, body) => (await (await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -107,6 +109,14 @@ try {
   await page.setViewportSize({ width: 393, height: 852 })
   if (process.env.JM_NOTEBOOK_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   await page.evaluate(() => document.querySelectorAll('*').forEach((element) => { element.scrollTop = 0 }))
+  const writingTools = await page.getByRole('toolbar', { name: 'Writing tools' }).boundingBox()
+  assert.ok(writingTools && writingTools.y >= 0 && writingTools.y + writingTools.height <= 852,
+    'Writing tools remain visible on the phone')
+  assert.equal(await page.evaluate(() => {
+    const tools = document.querySelector('[aria-label="Writing tools"]')
+    const rect = tools.getBoundingClientRect()
+    return tools.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+  }), true, 'Writing tools are not covered by the page')
   if (process.env.JM_NOTEBOOK_EDITOR_SCREENSHOT) await page.screenshot({ path: process.env.JM_NOTEBOOK_EDITOR_SCREENSHOT })
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('Uncommitted draft')
   await page.getByRole('button', { name: 'Close page' }).click()
@@ -164,13 +174,13 @@ try {
   await second.mouse.move(secondCanvas.x + 160, secondCanvas.y + 310, { steps: 12 })
   await second.mouse.up()
   await second.getByRole('button', { name: 'Save page' }).click()
-  await second.getByText('Revision 5 of 5').waitFor()
+  await second.getByRole('status', { name: 'Saved revision 5 of 5' }).waitFor()
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByText('Another member saved revision 5').waitFor()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
   await page.getByRole('button', { name: 'Keep my draft and compare against revision 5' }).click()
   await page.getByRole('button', { name: 'Save page' }).click()
-  await page.getByText('Revision 6 of 6').waitFor()
+  await page.getByRole('status', { name: 'Saved revision 6 of 6' }).waitFor()
   const merged = await page.evaluate(async () => {
     const post = async (path, body) => (await (await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -207,7 +217,8 @@ try {
   await page.getByRole('button', { name: /Imported documents/ }).click()
   await page.getByRole('button', { name: /Legacy plan/ }).click()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Literal list').waitFor()
-  assert.equal(await page.getByLabel('Page title').getAttribute('readonly'), '')
+  await page.getByRole('heading', { name: 'Write: Legacy plan' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Rename page' }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Draw ink' }).isDisabled(), true)
   assert.equal(await page.getByRole('button', { name: 'Save page' }).count(), 0)
   await page.getByRole('button', { name: 'Close page' }).click()
