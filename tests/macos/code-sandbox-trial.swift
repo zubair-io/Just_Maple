@@ -49,12 +49,15 @@ import Foundation
             withDestinationPath: "../README.md")
         let fixture = """
         import { test, expect } from 'bun:test'
-        import { readFileSync } from 'node:fs'
+        import { existsSync, readFileSync } from 'node:fs'
         test('isolated edit has the expected content', () => {
           expect(readFileSync('README.md', 'utf8')).toBe('An isolated edit stays in the worktree.')
         })
         test('a new plugin manifest is included in the isolated worktree', () => {
           expect(JSON.parse(readFileSync('plugins/demo/manifest.json', 'utf8')).id).toBe('demo')
+        })
+        test('tests cannot read untracked files from the original checkout', () => {
+          expect(existsSync('/source/.env.local')).toBe(false)
         })
         """
         try fixture.write(to: source.appendingPathComponent("README.test.ts"),
@@ -291,7 +294,7 @@ import Foundation
             _ = try MacCodePublisher.prepareCommit(changed, support: base)
             throw NSError(domain: "CodingSandboxTrial", code: 30)
         } catch MacCodePublisher.Failure.evidence { }
-        print("Mac sandbox and publisher verified the same isolated diff and Bun tests, committed once across retry, preserved source, and refused changed evidence and unsafe paths")
+        print("Mac sandbox withheld the original checkout from tests, verified the isolated diff, committed once across retry, preserved source, and refused changed evidence and unsafe paths")
     }
 }
 #endif
