@@ -4,7 +4,9 @@ import { api } from './delivery'
 
 type Source = { id: string; repository: string; owner: string; device: string }
 type Job = { id: string; repository: string; actor: string; owner: string;
-  state: string; detail?: string; auto?: number; verification: string; tests: string }
+  state: string; detail?: string; auto?: number; verification: string; tests: string;
+  publication?: string | null; review?: { decision?: string; summary?: string;
+    findings?: string[]; detail?: string } | null }
 type Evidence = { generation: number; verification: { state: string;
   evidence?: { base: string; files: string[]; diff_sha256: string; excerpt: string } };
   tests: { state: string; evidence?: { runner: string; exit: number;
@@ -59,6 +61,12 @@ type Evidence = { generation: number; verification: { state: string;
                   <button class="pill" [disabled]="busy" (click)="showEvidence(job.id)">Review checks</button>
                 }
               </div>
+              @if(job.publication==='changes_requested' && job.review?.findings?.length){
+                <details><summary>Review findings</summary>
+                  @if(job.review?.summary){<p>{{job.review?.summary}}</p>}
+                  @for(finding of job.review?.findings;track finding){<p>{{finding}}</p>}
+                </details>
+              }
               @if(evidence[job.id]?.verification?.evidence; as proof){
                 <section aria-label="Coding check evidence">
                   <p [attr.aria-label]="'Base revision '+proof.base">Base {{proof.base.slice(0,12)}}… · Git diff check passed</p>
@@ -126,6 +134,14 @@ export class CodingPanel implements OnChanges {
 
   jobStatus(job: Job) {
     if (job.state === 'stopped') return 'Stopped'
+    if (job.publication === 'reviewing' || job.publication === 'awaiting_review')
+      return 'Independent code review in progress'
+    if (job.publication === 'review_passed')
+      return 'Independent review passed · owner approval pending'
+    if (job.publication === 'changes_requested')
+      return 'Review found changes to make'
+    if (job.publication === 'blocked' || job.publication === 'stopped')
+      return job.review?.detail || 'Independent review needs attention'
     if (job.state === 'ready_for_review')
       return 'Mac checks passed · review changes before a PR'
     if (job.tests === 'stale') return 'Test result belongs to another diff'
