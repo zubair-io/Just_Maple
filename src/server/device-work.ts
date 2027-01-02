@@ -126,6 +126,18 @@ export function takeDeviceWork(device: string, owner: string) {
   }).immediate()
 }
 
+export function activeDeviceWork(device: string, owner: string, input: any) {
+  requireThat(typeof input?.id === 'string' && typeof input?.lease === 'string' &&
+    /^[a-f0-9-]{36}$/.test(input.id) && /^[a-f0-9-]{36}$/.test(input.lease),
+  'Invalid device request', 400)
+  const row = one('SELECT * FROM device_work WHERE id=? AND device=? AND owner=? AND lease=?',
+    input.id, device, owner, input.lease)
+  if (!row || row.state !== 'claimed' || row.deadline <= Date.now()) return { active: false }
+  try { authorized(asWork(row)) }
+  catch { return { active: false } }
+  return { active: true }
+}
+
 export function completeDeviceWork(device: string, owner: string, input: any) {
   requireThat(typeof input?.id === 'string' && typeof input?.lease === 'string' &&
     (typeof input?.error === 'string' ||

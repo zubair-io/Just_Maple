@@ -214,6 +214,36 @@ struct AgentIdentity: Codable {
         return result
     }
 
+    private func workActive(_ body: Data) async throws -> Bool {
+        let data = try await request("/device/check", body: body)
+        guard let status = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let active = status["active"] as? Bool else { throw URLError(.badServerResponse) }
+        return active
+    }
+
+    private func checkedLocal(_ purpose: String, at endpoint: URL, body: Data?,
+                              id: String, lease: String) async throws -> [String: Any] {
+        let check = try JSONSerialization.data(withJSONObject: ["id": id, "lease": lease])
+        guard try await workActive(check) else { throw URLError(.cancelled) }
+        return try await withThrowingTaskGroup(of: [String: Any].self) { group in
+            group.addTask {
+                if purpose == "models" { return try await self.localModels(at: endpoint) }
+                guard let body else { throw URLError(.badServerResponse) }
+                return try await self.local("chat/completions", at: endpoint, body: body)
+            }
+            group.addTask {
+                while true {
+                    try await Task.sleep(for: .seconds(2))
+                    guard await self.modelURL == endpoint else { throw URLError(.cancelled) }
+                    guard try await self.workActive(check) else { throw URLError(.cancelled) }
+                }
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw URLError(.badServerResponse) }
+            return result
+        }
+    }
+
     private func receiveWork() async throws {
         guard let endpoint = modelURL, modelReady else { return }
         let data = try await request("/device/next")
@@ -226,13 +256,15 @@ struct AgentIdentity: Codable {
         do {
             guard modelURL == endpoint else { throw URLError(.cancelled) }
             if purpose == "models" {
-                receipt["result"] = try await localModels(at: endpoint)
+                receipt["result"] = try await checkedLocal(purpose, at: endpoint,
+                    body: nil, id: id, lease: lease)
             } else if purpose == "chat", let payload = work["payload"] as? String,
                       let model = work["model"] as? String,
                       let body = payload.data(using: .utf8), body.count <= 65_536,
                       let parsed = try JSONSerialization.jsonObject(with: body) as? [String: Any],
                       parsed["model"] as? String == model {
-                receipt["result"] = try await local("chat/completions", at: endpoint, body: body)
+                receipt["result"] = try await checkedLocal(purpose, at: endpoint,
+                    body: body, id: id, lease: lease)
             } else { throw URLError(.badServerResponse) }
             guard modelURL == endpoint else { throw URLError(.cancelled) }
         } catch {

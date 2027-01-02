@@ -4,7 +4,7 @@ import './home'
 
 const { id, one, run } = await import('../../src/server/store')
 const { registerAgentDevice, revokeAgentDevice } = await import('../../src/server/agent-devices')
-const { queueDeviceWork, takeDeviceWork, completeDeviceWork, waitDeviceWork } =
+const { queueDeviceWork, takeDeviceWork, activeDeviceWork, completeDeviceWork, waitDeviceWork } =
   await import('../../src/server/device-work')
 const { connectDevice, share, transport } = await import('../../src/server/providers')
 const { command, invalidate } = await import('../../src/server/api')
@@ -48,7 +48,9 @@ test('access lost after claim rejects the Mac reply and stops the waiter', async
   const id = queueDeviceWork({ device: active, owner: person, actor: person, scope: person,
     epoch: 1, purpose: 'models' })
   const claim = takeDeviceWork(active, person)
+  expect(activeDeviceWork(active, person, { id, lease: claim.lease })).toEqual({ active: true })
   revokeAgentDevice(person, active)
+  expect(activeDeviceWork(active, person, { id, lease: claim.lease })).toEqual({ active: false })
   expect(() => completeDeviceWork(active, person,
     { id, lease: claim.lease, result: { data: [{ id: 'untrusted' }] } })).toThrow()
   await expect(waitDeviceWork(id)).rejects.toThrow()
