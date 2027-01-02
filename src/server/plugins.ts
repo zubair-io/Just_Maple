@@ -85,6 +85,21 @@ export class PluginHost {
     return definition.manifest
   }
 
+  authorize(actor: string, space: string, epoch: number, plugin: string, commandName: string) {
+    const definition = this.definitions.get(plugin)
+    requireThat(definition, 'Plugin unavailable', 404)
+    const command = definition.manifest.commands.find((entry) => entry.name === commandName)
+    requireThat(command, 'Plugin command unavailable', 404)
+    const grant = access(actor, space, command.role)
+    requireThat(actor !== space && grant.epoch === epoch && !grant.archived,
+      'Space changed. Review this request again.', 409)
+    requireThat(one(`SELECT 1 FROM plugin_grants
+      WHERE space=? AND plugin=? AND version=? AND command=?`,
+    space, plugin, definition.manifest.version, commandName),
+    'Plugin command is not allowed in this Space', 403)
+    return command
+  }
+
   // The owner chooses the exact commands the Space may use. Changing the grant
   // advances the Space epoch, so queued commands cannot reuse an old decision.
   setGrant(actor: string, space: string, epoch: number, plugin: string,
@@ -120,15 +135,7 @@ export class PluginHost {
     return db.transaction(() => {
       const definition = this.definitions.get(plugin)
       requireThat(definition, 'Plugin unavailable', 404)
-      const command = definition.manifest.commands.find((entry) => entry.name === commandName)
-      requireThat(command, 'Plugin command unavailable', 404)
-      const grant = access(actor, space, command.role)
-      requireThat(actor !== space && grant.epoch === epoch && !grant.archived,
-        'Space changed. Review this request again.', 409)
-      requireThat(one(`SELECT 1 FROM plugin_grants
-        WHERE space=? AND plugin=? AND version=? AND command=?`,
-      space, plugin, definition.manifest.version, commandName),
-      'Plugin command is not allowed in this Space', 403)
+      const command = this.authorize(actor, space, epoch, plugin, commandName)
 
       const context = { actor, space, epoch, operation }
       if (!command.mutates) return definition.handlers[commandName](context, input)
