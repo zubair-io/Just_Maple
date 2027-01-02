@@ -33,8 +33,8 @@ Rust ink rules and save tombstones, so a second member's merge cannot restore
 erased ink. The most recent eraser stroke undoes and redoes text and canvas
 changes together; another edit clears that transient shortcut history. The
 browser journey checks text reflow, text mark persistence, eraser undo and
-redo, save, merge, phone visibility and historical read-only
-mode. This does not yet provide Japanese Maple's recording, attachments, or a
+redo, save, merge, phone visibility and historical read-only mode. This does
+not yet provide Japanese Maple's recording, attachments, or a
 hosted two-person Mac and phone journey. Those remain cutover gates.
 
 A member can ask or review one saved Notebook page from chat. A review pins the
