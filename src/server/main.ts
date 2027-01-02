@@ -21,6 +21,7 @@ import { connect, disconnect, models, share as shareProvider, unshare as unshare
 import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
+import { createNotebook, listNotebooks, readPage, savePage } from './notebooks'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -157,6 +158,19 @@ async function handle(req: Request, audit: AuditContext) {
   if (path === '/provider/share') return json(shareProvider(me.id, word(b.scope), b, invalidate))
   if (path === '/provider/unshare') return json(unshareProvider(me.id, word(b.scope), b, invalidate))
   if (path === '/doc') return json(revision(me.id, b.id, b.version))
+  if (path === '/notebooks') {
+    const scope = word(b.scope)
+    if (b.action === 'list') return json(listNotebooks(me.id, scope))
+    if (b.action === 'read') return json(readPage(me.id, scope, word(b.page), b.version))
+    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+      me.session, word(b.device)), 'Session changed', 409)
+    if (b.action === 'create')
+      return json(createNotebook(me.id, scope, b.epoch, b.title, b.key))
+    if (b.action === 'save')
+      return json(savePage(me.id, scope, b.epoch, b.notebook, b.page ?? null,
+        b.base, b.title, b.tree, b.key))
+    requireThat(false)
+  }
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))
   requireThat(path === '/command')

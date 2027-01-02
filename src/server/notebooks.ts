@@ -1,0 +1,142 @@
+import { access, all, db, hash, id, one, requireThat, run, word } from './store'
+
+export interface PageTree {
+  schema: 1
+  doc: { type: 'doc'; content: unknown[] }
+}
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS notebooks(
+  id TEXT PRIMARY KEY, space TEXT NOT NULL, title TEXT NOT NULL, created_by TEXT NOT NULL,
+  FOREIGN KEY(space) REFERENCES spaces(id));
+CREATE INDEX IF NOT EXISTS notebooks_in_space ON notebooks(space);
+CREATE TABLE IF NOT EXISTS notebook_pages(
+  id TEXT PRIMARY KEY, notebook TEXT NOT NULL, parent TEXT, position INTEGER NOT NULL,
+  title TEXT NOT NULL, head INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY(notebook) REFERENCES notebooks(id));
+CREATE TABLE IF NOT EXISTS notebook_revisions(
+  page TEXT NOT NULL, version INTEGER NOT NULL, tree TEXT NOT NULL, actor TEXT NOT NULL,
+  at INTEGER NOT NULL, PRIMARY KEY(page,version),
+  FOREIGN KEY(page) REFERENCES notebook_pages(id));
+CREATE TABLE IF NOT EXISTS notebook_operations(
+  id TEXT PRIMARY KEY, actor TEXT NOT NULL, space TEXT NOT NULL, kind TEXT NOT NULL,
+  digest TEXT NOT NULL, result TEXT NOT NULL);
+`)
+
+function checkGrant(actor: string, space: string, epoch: number, level: 'viewer' | 'editor') {
+  requireThat(actor !== space, 'Select a shared Space', 400)
+  const grant = access(actor, space, level)
+  requireThat(Number.isSafeInteger(epoch) && grant.epoch === epoch, 'Space changed. Refresh before editing.', 409)
+}
+
+function once<T>(actor: string, space: string, kind: string, operation: string, input: unknown, act: () => T): T {
+  const key = word(operation, 100)
+  const digest = hash(JSON.stringify(input))
+  return db.transaction(() => {
+    const prior = one('SELECT * FROM notebook_operations WHERE id=?', key)
+    if (prior) {
+      requireThat(prior.actor === actor && prior.space === space && prior.kind === kind && prior.digest === digest,
+        'Operation ID belongs to another edit', 409)
+      return JSON.parse(prior.result) as T
+    }
+    const result = act()
+    run('INSERT INTO notebook_operations VALUES(?,?,?,?,?,?)', key, actor, space, kind, digest, JSON.stringify(result))
+    return result
+  }).immediate()
+}
+
+function parseTree(input: unknown): PageTree {
+  const json = JSON.stringify(input)
+  requireThat(json && json.length <= 2_097_152, 'Page is too large', 413)
+  const tree = input as PageTree
+  requireThat(tree && typeof tree === 'object' && tree.schema === 1 &&
+    tree.doc?.type === 'doc' && Array.isArray(tree.doc.content), 'Invalid page tree', 400)
+  let count = 0
+  function visit(node: unknown, depth: number) {
+    requireThat(depth <= 64 && ++count <= 50_000, 'Page is too complex', 413)
+    requireThat(node && typeof node === 'object' && !Array.isArray(node), 'Invalid page node', 400)
+    const n = node as Record<string, unknown>
+    requireThat(typeof n.type === 'string' && /^[a-z][a-z0-9_-]*$/i.test(n.type) &&
+      !['html', 'script', 'iframe', 'style'].includes(n.type), 'Unsupported page node', 400)
+    if (n.text !== undefined) requireThat(n.type === 'text' && typeof n.text === 'string', 'Invalid page text', 400)
+    if (n.attrs !== undefined) {
+      requireThat(n.attrs && typeof n.attrs === 'object' && !Array.isArray(n.attrs), 'Invalid page attributes', 400)
+      for (const [key, value] of Object.entries(n.attrs as object)) {
+        requireThat(!/^on[a-z]/i.test(key) && key !== 'innerHTML', 'Unsafe page attribute', 400)
+        if (key === 'href' && typeof value === 'string')
+          requireThat(/^(https?:\/\/|mailto:|\/[^/])/.test(value), 'Unsafe link', 400)
+      }
+    }
+    if (n.marks !== undefined) {
+      requireThat(Array.isArray(n.marks), 'Invalid page marks', 400)
+      for (const mark of n.marks) visit(mark, depth + 1)
+    }
+    if (n.content !== undefined) {
+      requireThat(Array.isArray(n.content), 'Invalid page children', 400)
+      for (const child of n.content) visit(child, depth + 1)
+    }
+  }
+  for (const node of tree.doc.content) visit(node, 1)
+  return tree
+}
+
+export function createNotebook(actor: string, space: string, epoch: number, title: string, operation: string) {
+  checkGrant(actor, space, epoch, 'editor')
+  const name = word(title, 200)
+  return once(actor, space, 'create', operation, { epoch, name }, () => {
+    const notebook = id()
+    run('INSERT INTO notebooks VALUES(?,?,?,?)', notebook, space, name, actor)
+    return { id: notebook, title: name }
+  })
+}
+
+export function savePage(actor: string, space: string, epoch: number, notebook: string,
+  page: string | null, base: number, title: string, input: unknown, operation: string) {
+  checkGrant(actor, space, epoch, 'editor')
+  const name = word(title, 200)
+  const tree = parseTree(input)
+  requireThat(Number.isSafeInteger(base) && base >= 0, 'Invalid page revision', 400)
+  return once(actor, space, 'save', operation, { epoch, notebook, page, base, name, tree }, () => {
+    requireThat(one('SELECT 1 FROM notebooks WHERE id=? AND space=?', notebook, space))
+    const current = page ? one('SELECT * FROM notebook_pages WHERE id=? AND notebook=?', page, notebook) : null
+    requireThat((current?.head ?? 0) === base && (!page || current),
+      'Page changed. Compare the current revision before saving.', 409)
+    const key = current?.id ?? id()
+    if (!current) {
+      const next = one('SELECT COALESCE(MAX(position),0)+1 next FROM notebook_pages WHERE notebook=?', notebook).next
+      run('INSERT INTO notebook_pages VALUES(?,?,NULL,?,?,0)', key, notebook, next, name)
+    }
+    run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?)', key, base + 1, JSON.stringify(tree), actor, Date.now())
+    run('UPDATE notebook_pages SET title=?,head=? WHERE id=? AND head=?', name, base + 1, key, base)
+    return { id: key, notebook, version: base + 1 }
+  })
+}
+
+export function listNotebooks(actor: string, space: string) {
+  access(actor, space)
+  return all('SELECT id,title FROM notebooks WHERE space=? ORDER BY rowid', space).map((notebook) => ({
+    ...notebook,
+    pages: all('SELECT id,parent,position,title,head FROM notebook_pages WHERE notebook=? ORDER BY position', notebook.id),
+  }))
+}
+
+export function readPage(actor: string, space: string, page: string, version?: number) {
+  access(actor, space)
+  const row = one(`SELECT p.id,p.notebook,p.title,p.head,n.space FROM notebook_pages p
+    JOIN notebooks n ON n.id=p.notebook WHERE p.id=? AND n.space=?`, page, space)
+  requireThat(row)
+  const revision = one('SELECT version,tree,actor,at FROM notebook_revisions WHERE page=? AND version=?',
+    page, version ?? row.head)
+  requireThat(revision)
+  return { ...row, ...revision, tree: JSON.parse(revision.tree) as PageTree }
+}
+
+export function pageText(tree: PageTree) {
+  const words: string[] = []
+  function visit(node: any) {
+    if (node.type === 'text' && typeof node.text === 'string') words.push(node.text)
+    else if (Array.isArray(node.content)) node.content.forEach(visit)
+  }
+  tree.doc.content.forEach(visit)
+  return words.join(' ')
+}
