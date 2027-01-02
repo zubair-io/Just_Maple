@@ -227,6 +227,12 @@ export async function waitDeviceWork(key: string, signal?: AbortSignal): Promise
         error instanceof Problem ? error.message : 'Access changed', key)
       throw error
     }
+    if (!deviceIsReady(row.owner, row.device)) {
+      const reason = 'The Mac model is offline. Open Just Maple on that Mac.'
+      run("UPDATE device_work SET state='failed',error=? WHERE id=? AND state IN ('queued','claimed')",
+        reason, key)
+      throw new Problem(reason, 503)
+    }
     if (signal?.aborted || row.deadline <= Date.now()) {
       run("UPDATE device_work SET state='failed',error=? WHERE id=? AND state IN ('queued','claimed')",
         signal?.aborted ? 'Model call stopped' : 'Mac model did not answer in time', key)

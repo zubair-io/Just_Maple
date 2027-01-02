@@ -11,3 +11,5 @@ CI runs the scripted `--stream` and `--cancel` cases on macOS. The real Ollama c
 The trial compiles the production `MacAgentDevice` and `NativeExchange` Swift sources into a disposable command-line process. It creates a temporary device identity in Keychain for a random local home, verifies signed pulses, claims and receipts against a mock server, and sends a real completion to Ollama through the Mac device code. It removes its Keychain item and temporary model setting on exit.
 
 The local-model trial checks the native request loop, a real local model call and mid-call cancellation. The server-model trial also checks the production Bun device routes, model discovery, personal connection, chat execution and metering. Neither proves passkey enrollment in the signed app, a phone using the hosted pilot, or recovery after a Mac sleeps. Those require separate release evidence.
+
+The Bun device tests also simulate a Mac that stops advertising its model during a claimed call. The server fails that work promptly and shows the chat as blocked with an explicit offline reason. A real sleep and reconnect still needs a hosted pilot trial.

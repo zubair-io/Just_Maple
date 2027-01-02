@@ -71,6 +71,23 @@ test('a claimed Mac failure has one idempotent receipt and returns promptly', as
   await expect(waitDeviceWork(id)).rejects.toThrow('Local model unavailable')
 })
 
+test('a Mac going offline releases queued work with a visible reason', async () => {
+  const publicKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey
+    .export({ format: 'der', type: 'spki' }) as Buffer
+  const offline = registerAgentDevice(person, credential, 'Offline Mac', publicKey).device
+  run('UPDATE agent_devices SET last_seen=?,model_ready=1 WHERE id=?', Date.now(), offline)
+  const key = queueDeviceWork({ device: offline, owner: person, actor: person, scope: person,
+    epoch: 1, purpose: 'models' })
+  const claim = takeDeviceWork(offline, person)
+  expect(claim?.id).toBe(key)
+  run('UPDATE agent_devices SET model_ready=0 WHERE id=?', offline)
+  await expect(waitDeviceWork(key)).rejects.toThrow('The Mac model is offline')
+  expect(one('SELECT state,error FROM device_work WHERE id=?', key)).toMatchObject({
+    state: 'failed', error: 'The Mac model is offline. Open Just Maple on that Mac.',
+  })
+  expect(activeDeviceWork(offline, person, { id: key, lease: claim.lease })).toEqual({ active: false })
+})
+
 test('a Mac connection is discovered personally and shared with one Space', async () => {
   const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey
     .export({ format: 'der', type: 'spki' }) as Buffer
