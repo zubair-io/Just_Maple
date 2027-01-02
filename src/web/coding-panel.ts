@@ -126,17 +126,17 @@ export class CodingPanel implements OnChanges {
 
   jobStatus(job: Job) {
     if (job.state === 'stopped') return 'Stopped'
-    if (job.state === 'blocked') return job.detail || 'Needs review'
     if (job.state === 'ready_for_review')
       return 'Mac checks passed · review changes before a PR'
-    if (job.state === 'verifying' && job.auto) return job.detail || 'Coding agent working'
     if (job.tests === 'stale') return 'Test result belongs to another diff'
     if (job.tests === 'blocked') return 'Bun test did not pass'
     if (job.verification === 'blocked') return 'Check blocked · changes need another pass'
+    if (job.state === 'blocked') return job.detail || 'Needs review'
     if (job.verification === 'completed' && job.tests === 'completed')
       return 'Git diff and Bun tests passed · review needed'
     if (job.verification === 'completed') return 'Git diff check passed · tests pending'
     if (job.tests === 'completed') return 'Bun tests passed · diff check pending'
+    if (job.state === 'verifying' && job.auto) return job.detail || 'Coding agent working'
     return ({ waiting_permission: 'Needs Mac owner', queued: 'Waiting for Mac',
       claimed: 'Preparing on Mac', waiting_device: 'Mac unavailable',
       verifying: 'Changes are not verified', stopped: 'Stopped' } as Record<string, string>)[job.state]
