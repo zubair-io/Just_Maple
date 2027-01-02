@@ -5,7 +5,10 @@ import { chromium } from 'playwright'
 // Creates two isolated pilot identities. Never point this at a populated Space:
 // the script owns only the Space and Notebook it creates.
 const origin = process.env.JM_TEST_ORIGIN
-assert.ok(origin && new URL(origin).protocol === 'https:', 'Set JM_TEST_ORIGIN to the hosted HTTPS origin')
+const address = origin && new URL(origin)
+assert.ok(address && (address.protocol === 'https:' ||
+  (address.protocol === 'http:' && address.hostname === 'localhost')),
+  'Set JM_TEST_ORIGIN to the hosted HTTPS origin or a disposable localhost server')
 assert.equal(process.env.JM_TEST_WRITE, 'create-two-test-accounts',
   'Set JM_TEST_WRITE=create-two-test-accounts to permit synthetic pilot records')
 const suffix = randomUUID().slice(0, 8)
