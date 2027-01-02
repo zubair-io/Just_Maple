@@ -16,6 +16,16 @@ CREATE TABLE IF NOT EXISTS code_jobs(
   deadline INTEGER, receipt TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS code_jobs_for_device ON code_jobs(device,state,created);
 CREATE INDEX IF NOT EXISTS code_jobs_for_space ON code_jobs(space,created);
+CREATE TABLE IF NOT EXISTS code_tools(
+  id TEXT PRIMARY KEY, job TEXT NOT NULL, generation INTEGER NOT NULL,
+  command TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL,
+  lease TEXT, deadline INTEGER, result TEXT, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS code_tools_for_device ON code_tools(state,created);
+CREATE TRIGGER IF NOT EXISTS fence_code_tools AFTER UPDATE OF state,generation ON code_jobs
+  WHEN new.state='stopped' OR new.generation<>old.generation BEGIN
+  UPDATE code_tools SET state='stopped',lease=NULL
+    WHERE job=new.id AND state IN ('queued','claimed');
+END;
 `)
 
 const manifest: PluginManifest = {
@@ -246,5 +256,121 @@ export function codeJobReceipt(owner: string, device: string, input: any) {
       receipt, Date.now(), row.id, row.generation)
     event(row.actor, row.space, 'coding-job')
     return { accepted: true, state: input.outcome === 'prepared' ? 'verifying' : 'waiting_device' }
+  }).immediate()
+}
+
+function toolInput(command: string, input: any) {
+  requireThat(command === 'read' || command === 'replace', 'Unknown coding tool', 400)
+  const path = input?.path
+  requireThat(typeof path === 'string' && path.length > 0 && path.length <= 200 &&
+    !path.startsWith('/') && !path.includes('\\') &&
+    !/[\x00-\x1f\x7f]/.test(path) &&
+    path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' &&
+      part !== '.git' && part !== '.ssh') &&
+    !path.split('/').at(-1)!.startsWith('.env') &&
+    !/\.(pem|key)$/i.test(path),
+  'Choose a file within the worktree', 400)
+  if (command === 'read') return JSON.stringify({ path })
+  const old = input?.old
+  requireThat(typeof old === 'string' && old.length > 0 &&
+    Buffer.byteLength(old) <= 16_384, 'Original text is too large', 413)
+  requireThat(typeof input?.replacement === 'string' &&
+    Buffer.byteLength(input.replacement) <= 16_384,
+  'Replacement text is too large', 413)
+  return JSON.stringify({ path, old, replacement: input.replacement })
+}
+
+// A coordinator will call this after a prepared worktree. Saving the operation
+// before dispatch gives retries one exact action and one durable receipt.
+export function queueCodeTool(actor: string, job: string, operation: string,
+                              command: string, input: any) {
+  return db.transaction(() => {
+    const row = one('SELECT * FROM code_jobs WHERE id=?', job)
+    requireThat(row && row.actor === actor && row.state === 'verifying',
+      'Coding job is not ready for a tool', 409)
+    currentJob(row)
+    const payload = toolInput(command, input)
+    const key = word(operation, 100)
+    const prior = one('SELECT * FROM code_tools WHERE id=?', key)
+    if (prior) {
+      requireThat(prior.job === job && prior.generation === row.generation &&
+        prior.command === command && prior.input === payload,
+      'Coding operation changed', 409)
+      return { id: key, state: prior.state }
+    }
+    requireThat(!one("SELECT 1 FROM code_tools WHERE job=? AND state IN ('queued','claimed')",
+      job), 'Finish the current coding tool first', 409)
+    requireThat(one('SELECT COUNT(*) n FROM code_tools WHERE job=?', job).n < 200,
+      'Coding tool budget reached', 409)
+    run(`INSERT INTO code_tools VALUES(?,?,?, ?,?,'queued',NULL,?,NULL,?)`,
+      key, job, row.generation, command, payload, Date.now() + 120_000, Date.now())
+    event(actor, row.space, 'coding-tool')
+    return { id: key, state: 'queued' }
+  }).immediate()
+}
+
+function toolAuthority(row: any, owner: string, device: string) {
+  const job = one('SELECT * FROM code_jobs WHERE id=?', row.job)
+  requireThat(job && job.owner === owner && job.device === device &&
+    job.generation === row.generation && job.state === 'verifying',
+  'Coding job changed', 409)
+  const source = currentJob(job)
+  return { job, source }
+}
+
+export function claimCodeTool(owner: string, device: string) {
+  return db.transaction(() => {
+    for (const row of all(`SELECT t.* FROM code_tools t JOIN code_jobs j ON j.id=t.job
+      WHERE j.owner=? AND j.device=? AND t.state='queued' ORDER BY t.created LIMIT 10`,
+    owner, device)) {
+      try {
+        requireThat(row.deadline > Date.now(), 'Coding tool expired', 409)
+        const { job, source } = toolAuthority(row, owner, device)
+        const lease = id()
+        run("UPDATE code_tools SET state='claimed',lease=? WHERE id=? AND state='queued'",
+          lease, row.id)
+        return { id: row.id, job: job.id, generation: row.generation, lease,
+          command: row.command, input: JSON.parse(row.input), root: source.root,
+          repository: source.repository, deadline: row.deadline }
+      } catch {
+        run("UPDATE code_tools SET state='stopped',lease=NULL WHERE id=? AND state='queued'",
+          row.id)
+      }
+    }
+    return null
+  }).immediate()
+}
+
+export function activeCodeTool(owner: string, device: string, input: any) {
+  const row = one('SELECT * FROM code_tools WHERE id=?', word(input?.id))
+  if (!row || row.state !== 'claimed' || row.generation !== input.generation ||
+      row.lease !== input.lease || row.deadline <= Date.now()) return { active: false }
+  try { toolAuthority(row, owner, device) }
+  catch { return { active: false } }
+  return { active: true }
+}
+
+export function codeToolReceipt(owner: string, device: string, input: any) {
+  return db.transaction(() => {
+    const row = one('SELECT * FROM code_tools WHERE id=?', word(input?.id))
+    requireThat(row && row.generation === input.generation && row.lease === input.lease,
+      'Coding tool lease changed', 409)
+    const { job } = toolAuthority(row, owner, device)
+    requireThat(input?.outcome === 'success' || input?.outcome === 'blocked',
+      'Invalid coding tool receipt', 400)
+    requireThat(typeof input?.detail === 'string' &&
+      Buffer.byteLength(input.detail) <= 20_000, 'Coding tool receipt too large', 413)
+    const result = JSON.stringify({ outcome: input.outcome, detail: input.detail })
+    if (row.state === 'completed' || row.state === 'blocked') {
+      requireThat(row.result === result, 'Coding tool receipt changed', 409)
+      return { accepted: true, state: row.state }
+    }
+    requireThat(row.state === 'claimed' && row.deadline > Date.now(),
+      'Coding tool expired', 409)
+    const state = input.outcome === 'success' ? 'completed' : 'blocked'
+    run('UPDATE code_tools SET state=?,result=? WHERE id=? AND state=\'claimed\'',
+      state, result, row.id)
+    event(job.actor, job.space, 'coding-tool')
+    return { accepted: true, state }
   }).immediate()
 }

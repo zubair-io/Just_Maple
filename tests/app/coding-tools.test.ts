@@ -1,0 +1,137 @@
+import { expect, test } from 'bun:test'
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import './home'
+
+const { id, one, origin, run } = await import('../../src/server/store')
+const { command } = await import('../../src/server/api')
+const { activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobReceipt,
+  codeToolReceipt, codingHost, queueCodeTool, revokeCodeSource } =
+  await import('../../src/server/coding-plugin')
+const { authenticateAgentDevice, deviceMessage } = await import('../../src/server/agent-devices')
+
+function prepared() {
+  const owner = id(), member = id(), device = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL),(?,?,1,NULL)', owner, 'Owner', member, 'Member')
+  const space = command(owner, { action: 'create', scope: owner, key: id(), name: 'Code' }).id
+  run("INSERT INTO members VALUES(?,?,'editor')", space, member)
+  const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  run('INSERT INTO agent_devices(id,person,credential,label,public_key,created) VALUES(?,?,?,?,?,?)',
+    device, owner, id(), 'Mac',
+    keys.publicKey.export({ format: 'der', type: 'spki' }), Date.now())
+  codingHost.setGrant(owner, space, 1, 'coding', ['list', 'offer', 'request'])
+  const source = codingHost.invoke(owner, space, 2, 'coding', 'offer', {
+    device, root: '/Users/owner/Code', repository: 'zubair-io/Maple',
+  }, id()) as any
+  const job = codingHost.invoke(member, space, 2, 'coding', 'request', {
+    source: source.id, brief: 'Fix a typo',
+  }, id()) as any
+  codeJobAction(owner, job.id, 'authorize')
+  const claim = claimCodeJob(owner, device) as any
+  codeJobReceipt(owner, device, { id: claim.id, generation: claim.generation,
+    lease: claim.lease, outcome: 'prepared', detail: 'Isolated worktree prepared' })
+  return { owner, member, device, space, source, job, claim, keys }
+}
+
+test('one prepared job can read and exactly replace a file with durable tool receipts', () => {
+  const { owner, member, device, job } = prepared()
+  const operation = id()
+  const request = { path: 'src/view.ts' }
+  expect(queueCodeTool(member, job.id, operation, 'read', request))
+    .toEqual({ id: operation, state: 'queued' })
+  expect(() => queueCodeTool(member, job.id, id(), 'read', request))
+    .toThrow('current coding tool')
+  expect(queueCodeTool(member, job.id, operation, 'read', request))
+    .toEqual({ id: operation, state: 'queued' })
+  expect(() => queueCodeTool(owner, job.id, id(), 'read', request)).toThrow()
+  expect(() => queueCodeTool(member, job.id, operation, 'read',
+    { path: 'src/other.ts' })).toThrow('changed')
+  const claim = claimCodeTool(owner, device) as any
+  expect(claim).toMatchObject({ id: operation, job: job.id,
+    command: 'read', input: request, root: '/Users/owner/Code' })
+  expect(activeCodeTool(owner, device, claim)).toEqual({ active: true })
+  expect(activeCodeTool(owner, id(), claim)).toEqual({ active: false })
+  const receipt = { id: claim.id, generation: claim.generation, lease: claim.lease,
+    outcome: 'success', detail: '{"text":"hello"}' }
+  expect(codeToolReceipt(owner, device, receipt)).toEqual({ accepted: true, state: 'completed' })
+  expect(codeToolReceipt(owner, device, receipt)).toEqual({ accepted: true, state: 'completed' })
+  expect(() => codeToolReceipt(owner, device, { ...receipt, detail: 'changed' }))
+    .toThrow('changed')
+
+  const edit = queueCodeTool(member, job.id, id(), 'replace', {
+    path: 'src/view.ts', old: ' hello\n', replacement: ' Hello\n',
+  })
+  expect((claimCodeTool(owner, device) as any).input.old).toBe(' hello\n')
+  expect(one('SELECT state FROM code_jobs WHERE id=?', job.id).state).toBe('verifying')
+  expect(edit.state).toBe('queued')
+})
+
+test('unsafe paths and large edits cannot become coding tools', () => {
+  const { member, job } = prepared()
+  for (const path of ['/etc/passwd', '../source.git/config', 'a//b', 'a/./b',
+    'a/../b', 'a\\b', 'a\nb', '.git/config', '.env', 'config/.env.local',
+    'keys/dev.pem', '.ssh/id_rsa'])
+    expect(() => queueCodeTool(member, job.id, id(), 'read', { path })).toThrow()
+  expect(() => queueCodeTool(member, job.id, id(), 'shell', { path: 'file' })).toThrow()
+  expect(() => queueCodeTool(member, job.id, id(), 'replace', {
+    path: 'file', old: 'x', replacement: 'x'.repeat(20_000),
+  })).toThrow()
+})
+
+test('stop, revocation and expiry fence late file-operation receipts', () => {
+  const { owner, member, device, source, job } = prepared()
+  queueCodeTool(member, job.id, id(), 'read', { path: 'README.md' })
+  const claim = claimCodeTool(owner, device) as any
+  codeJobAction(member, job.id, 'stop')
+  expect(activeCodeTool(owner, device, claim)).toEqual({ active: false })
+  expect(() => codeToolReceipt(owner, device, { id: claim.id,
+    generation: claim.generation, lease: claim.lease,
+    outcome: 'success', detail: '{"text":"late"}' })).toThrow('lease changed')
+  expect(one('SELECT state FROM code_tools WHERE id=?', claim.id).state).toBe('stopped')
+
+  const next = prepared()
+  queueCodeTool(next.member, next.job.id, id(), 'read', { path: 'README.md' })
+  const late = claimCodeTool(next.owner, next.device) as any
+  revokeCodeSource(next.owner, next.source.id)
+  expect(activeCodeTool(next.owner, next.device, late)).toEqual({ active: false })
+  expect(() => codeToolReceipt(next.owner, next.device, { id: late.id,
+    generation: late.generation, lease: late.lease,
+    outcome: 'success', detail: '{"text":"late"}' })).toThrow('lease changed')
+  expect(source.id).not.toBe(next.source.id)
+
+  const last = prepared()
+  queueCodeTool(last.member, last.job.id, id(), 'read', { path: 'README.md' })
+  const expired = claimCodeTool(last.owner, last.device) as any
+  run('UPDATE code_tools SET deadline=? WHERE id=?', Date.now() - 1, expired.id)
+  expect(activeCodeTool(last.owner, last.device, expired)).toEqual({ active: false })
+  expect(() => codeToolReceipt(last.owner, last.device, { id: expired.id,
+    generation: expired.generation, lease: expired.lease,
+    outcome: 'success', detail: '{"text":"late"}' })).toThrow('expired')
+})
+
+test('a registered Mac signs the tool claim, check and receipt', async () => {
+  const { owner, member, device, job, keys } = prepared()
+  queueCodeTool(member, job.id, id(), 'read', { path: 'README.md' })
+  function proof(path: string, input: unknown) {
+    const body = input === null ? new Uint8Array() :
+      new TextEncoder().encode(JSON.stringify(input))
+    const time = String(Date.now())
+    const nonce = randomBytes(32).toString('base64url')
+    const signature = sign('sha256', Buffer.from(deviceMessage('POST', path, time, nonce, body)),
+      keys.privateKey).toString('base64url')
+    return new Request(origin + path, { method: 'POST', body: body.length ? body : undefined,
+      headers: { 'X-JM-Device': device, 'X-JM-Time': time,
+        'X-JM-Nonce': nonce, 'X-JM-Signature': signature } })
+  }
+  const claimed = await authenticateAgentDevice(proof('/device/code-tool-next', null),
+    '/device/code-tool-next')
+  const tool = claimCodeTool(claimed.person, claimed.device) as any
+  const identity = { id: tool.id, generation: tool.generation, lease: tool.lease }
+  const checked = await authenticateAgentDevice(proof('/device/code-tool-check', identity),
+    '/device/code-tool-check')
+  expect(activeCodeTool(checked.person, checked.device, identity)).toEqual({ active: true })
+  const receipt = { ...identity, outcome: 'success', detail: '{"text":"Read in sandbox"}' }
+  const sent = await authenticateAgentDevice(proof('/device/code-tool-receipt', receipt),
+    '/device/code-tool-receipt')
+  expect(codeToolReceipt(sent.person, sent.device, receipt))
+    .toEqual({ accepted: true, state: 'completed' })
+})

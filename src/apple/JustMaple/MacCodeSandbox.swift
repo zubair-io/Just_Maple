@@ -6,6 +6,59 @@ enum MacCodeSandbox {
     nonisolated private static let image = "paperaero:local"
     nonisolated private static let imageID = "837d2b554929e8085975524c1cb4db80093888ba3ee7f9a0ae465daf72b7a7c6"
     nonisolated private static let container = "/opt/homebrew/bin/container"
+    nonisolated private static let fileTool = #"""
+import hashlib, json, os, stat, sys, uuid
+p = json.loads(sys.argv[1])
+parts = p['path'].split('/')
+if not parts or any(x in ('', '.', '..') for x in parts):
+    raise ValueError('invalid path')
+if any(x in ('.git', '.ssh') for x in parts) or parts[-1].startswith('.env') or parts[-1].lower().endswith(('.pem', '.key')):
+    raise ValueError('protected path')
+directory = os.open('/work/job', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+for part in parts[:-1]:
+    next_directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+    os.close(directory)
+    directory = next_directory
+name = parts[-1]
+file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+meta = os.fstat(file)
+if not stat.S_ISREG(meta.st_mode) or meta.st_size > 65536:
+    raise ValueError('file unavailable')
+body = os.read(file, 65537)
+os.close(file)
+if len(body) > 65536:
+    raise ValueError('file too large')
+if p['command'] == 'read':
+    if len(body) > 8192:
+        raise ValueError('read too large')
+    text = body.decode('utf-8')
+    result = {'text': text}
+elif p['command'] == 'replace':
+    old = p['old'].encode('utf-8')
+    new = p['replacement'].encode('utf-8')
+    if not old or body.count(old) != 1:
+        raise ValueError('original text changed')
+    changed = body.replace(old, new, 1)
+    if len(changed) > 65536:
+        raise ValueError('result too large')
+    temporary = '.jm-' + uuid.uuid4().hex
+    target = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     stat.S_IMODE(meta.st_mode), dir_fd=directory)
+    with os.fdopen(target, 'wb') as writer:
+        writer.write(changed)
+        writer.flush()
+        os.fsync(writer.fileno())
+    os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+    os.fsync(directory)
+    result = {'sha256': hashlib.sha256(changed).hexdigest(), 'bytes': len(changed)}
+else:
+    raise ValueError('unknown operation')
+os.close(directory)
+encoded = json.dumps(result, ensure_ascii=False)
+if len(encoded.encode('utf-8')) > 18000:
+    raise ValueError('receipt too large')
+print(encoded)
+"""#
 
     enum Failure: LocalizedError {
         case source, image, workspace, command
@@ -123,6 +176,42 @@ enum MacCodeSandbox {
         let prepared = try git(["-C", "/work/job", "rev-parse", "--verify", "HEAD"])
         guard prepared == head else { throw Failure.source }
         return "Isolated Git worktree prepared at source HEAD \(head). Verification is pending."
+    }
+
+    nonisolated static func fileOperation(root: String, repository: String, job: String,
+                                          generation: Int, command: String,
+                                          path: String, old: String? = nil,
+                                          replacement: String? = nil,
+                                          base: URL? = nil) throws -> String {
+        guard command == "read" || command == "replace",
+              !path.isEmpty && path.utf8.count <= 200 && !path.hasPrefix("/") &&
+              !path.contains("\\") &&
+              !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+              path.split(separator: "/", omittingEmptySubsequences: false)
+                .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." &&
+                              $0 != ".git" && $0 != ".ssh" }),
+              !path.split(separator: "/").last!.hasPrefix(".env") &&
+              !path.lowercased().hasSuffix(".pem") &&
+              !path.lowercased().hasSuffix(".key"),
+              command == "read" || (old?.isEmpty == false &&
+                old!.utf8.count <= 16_384 && (replacement?.utf8.count ?? 16_385) <= 16_384)
+        else { throw Failure.command }
+        let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
+                                                       in: .userDomainMask)[0]
+            .appendingPathComponent("JustMaple/Coding", isDirectory: true)
+        let folder = support.appendingPathComponent("\(job.lowercased())-\(generation)",
+                                                   isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("job").path)
+        else { throw Failure.workspace }
+        _ = try prepare(root: root, repository: repository, job: job,
+                        generation: generation, base: base)
+        let input: [String: String] = ["command": command, "path": path,
+                                       "old": old ?? "", "replacement": replacement ?? ""]
+        let data = try JSONSerialization.data(withJSONObject: input)
+        guard let payload = String(data: data, encoding: .utf8) else { throw Failure.command }
+        let common = try mounts(source: root, work: folder.path)
+        return try output(container, ["run"] + common + [image, "/usr/bin/python3",
+                                                       "-c", fileTool, payload])
     }
 }
 #endif
