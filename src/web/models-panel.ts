@@ -1,4 +1,5 @@
 import { ChangeDetectorRef, Component, inject, input, output } from '@angular/core'
+import { DatePipe } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { Icon } from '../../vendor/transit-angular/src/index'
 import { api } from './delivery'
@@ -7,7 +8,7 @@ import { Spending } from './spending'
 
 @Component({
   selector: 'jm-models',
-  imports: [FormsModule, Icon, Provider, Spending],
+  imports: [FormsModule, DatePipe, Icon, Provider, Spending],
   styles: [':host{display:block}'],
   template: `
     <p>{{here().provider}} · {{here().model||'No model connected'}}</p>
@@ -17,6 +18,13 @@ import { Spending } from './spending'
       @if (here().connection.owner===me().id || here().role==='owner') {
         <button class="pill" [disabled]="busy" (click)="unshare()">Stop using this connection</button>
       }
+    }
+    @if (!personal() && here().providerActivity?.length) {
+      <details><summary>Provider changes</summary>
+        @for (change of here().providerActivity; track change.id) {
+          <p class="sub">{{change.text}} · {{change.at | date:'short'}}</p>
+        }
+      </details>
     }
     @if (personal()) {
       <p class="sub">Across Spaces using your connections today: {{me().providerUsage?.actual||0}} tokens measured · {{me().providerUsage?.pending||0}} pending.</p>

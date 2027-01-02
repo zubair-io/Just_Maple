@@ -1,6 +1,7 @@
 import { applyRecovery, checkRecovery } from './succession'
 import { generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { access, all, db, event, id, one, origin, requireThat, run, word } from './store'
+import { recordProviderActivity } from './providers'
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS offers(
@@ -152,6 +153,8 @@ export async function transfer(path: string, b: any, me: any, invalidate: (scope
           Date.now(),
         )
         run('DELETE FROM invitations WHERE space=?', t.space)
+        if (one('SELECT 1 FROM provider_shares WHERE space=?', t.space))
+          recordProviderActivity(t.actor, t.space, 'transfer')
         run('DELETE FROM provider_shares WHERE space=?', t.space)
         run('UPDATE spaces SET model=NULL WHERE id=?', t.space)
         invalidate(t.space)

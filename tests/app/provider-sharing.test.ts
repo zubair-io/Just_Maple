@@ -7,12 +7,13 @@ const { connect, disconnect, ownedConnections, share, unshare, transport } = awa
 const { execute } = await import('../../src/server/inference')
 
 test('one personal credential can be shared with two Spaces and revoked independently', async () => {
-  const owner = id(), editor = id(), key = 'shared-' + id()
-  for (const person of [owner, editor]) run('INSERT INTO people VALUES(?,?,1,NULL)', person, person)
+  const owner = id(), editor = id(), viewer = id(), key = 'shared-' + id()
+  for (const person of [owner, editor, viewer]) run('INSERT INTO people VALUES(?,?,1,NULL)', person, person)
   const a = command(owner, { key: id(), scope: owner, action: 'create', name: 'One' }).id
   const b = command(owner, { key: id(), scope: owner, action: 'create', name: 'Two' }).id
   run("INSERT INTO members VALUES(?,?,'editor')", a, editor)
   run("INSERT INTO members VALUES(?,?,'editor')", b, editor)
+  run("INSERT INTO members VALUES(?,?,'viewer')", a, viewer)
   const old = globalThis.fetch
   globalThis.fetch = (async () => Response.json({ data: [{ id: 'shared-model' }] })) as typeof fetch
   try {
@@ -22,13 +23,24 @@ test('one personal credential can be shared with two Spaces and revoked independ
     share(editor, b, { key: id(), connection: editor }, () => invalidate(b))
     expect(transport(a).authorization).toBe('Bearer ' + key)
     expect(transport(b).authorization).toBe('Bearer ' + key)
-    expect(snapshot({ id: owner, active: 1 }).sections.find((s: any) => s.id === a).connection.owner).toBe(editor)
+    const visible = snapshot({ id: owner, active: 1 }).sections.find((s: any) => s.id === a)
+    expect(visible.connection.owner).toBe(editor)
+    expect(visible.providerActivity[0].text).toContain('shared a model connection (shared.example)')
+    expect(visible.providerActivity[0].text).not.toContain(key)
+    expect(snapshot({ id: viewer, active: 1 }).sections.find((s: any) => s.id === a).providerActivity[0].text)
+      .toContain('shared a model connection (shared.example)')
     expect(JSON.stringify(snapshot({ id: owner, active: 1 }))).not.toContain(key)
+    const outsider = id()
+    run('INSERT INTO people VALUES(?,?,1,NULL)', outsider, outsider)
+    expect(JSON.stringify(snapshot({ id: outsider, active: 1 }))).not.toContain('shared.example')
     unshare(editor, a, { key: id() }, () => invalidate(a))
     expect(transport(a).authorization).toBeUndefined()
     expect(transport(b).authorization).toBe('Bearer ' + key)
+    expect(snapshot({ id: owner, active: 1 }).sections.find((s: any) => s.id === a).providerActivity.at(-1).action).toBe('unshare')
     run('DELETE FROM members WHERE space=? AND person=?', b, editor)
     expect(transport(b).authorization).toBeUndefined()
+    expect(snapshot({ id: owner, active: 1 }).sections.find((s: any) => s.id === b).providerActivity.at(-1).text)
+      .toContain('Former member left; model connection access ended')
     run("INSERT INTO members VALUES(?,?,'editor')", b, editor)
     expect(transport(b).authorization).toBeUndefined()
   } finally {

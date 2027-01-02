@@ -19,6 +19,7 @@ const fields = {
   calls: 'attempt job generation actor payer credential_owner model kind started period ceiling actual finished slot cleared remote',
   allowances: 'scope ceiling',
   provider_shares: 'space connection',
+  provider_activity: 'id space actor action at',
   viewer_limits: 'scope ceiling',
   viewer_reads: 'attempt scope person period',
   tariffs: 'scope version model owner inputRate outputRate fixed cap',

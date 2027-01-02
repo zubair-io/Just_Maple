@@ -56,6 +56,9 @@
   <div class="body">
   <ng-template #threadView>
             <div class="thread">
+              @if(!personal&&here.providerActivity?.length){
+                <button class="row" (click)="go('models')">Provider change: {{here.providerActivity[here.providerActivity.length-1].text}} · {{here.providerActivity[here.providerActivity.length-1].at | date:'short'}}</button>
+              }
               @if(!here.messages.length){
                 <h2 class="big">{{personal?'This space is yours':'Nothing said here yet'}}</h2>
                 <div class="acts">

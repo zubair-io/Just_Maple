@@ -86,6 +86,18 @@ try {
     await page.getByRole('button', { name: 'Set limit' }).click()
     await page.getByRole('button', { name: 'test-model' }).click()
     await page.getByText('Connected provider · test-model').waitFor()
+    if (name === 'First') {
+      await page.getByRole('button', { name: 'Conversation', exact: true }).click()
+      await page.getByRole('button', { name: /Provider change: Zubair shared a model connection/ }).waitFor()
+      await page.reload()
+      await page.getByRole('button', { name: /^First/ }).click()
+      await page.getByRole('button', { name: /Provider change: Zubair shared a model connection/ }).waitFor()
+      if (process.env.JM_SHARE_ACTIVITY_SCREENSHOT) {
+        mkdirSync(dirname(process.env.JM_SHARE_ACTIVITY_SCREENSHOT), { recursive: true })
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: process.env.JM_SHARE_ACTIVITY_SCREENSHOT })
+      }
+    }
   }
   if (process.env.JM_SHARE_SCREENSHOT) {
     mkdirSync(dirname(process.env.JM_SHARE_SCREENSHOT), { recursive: true })
