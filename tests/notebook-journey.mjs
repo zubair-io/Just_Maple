@@ -201,6 +201,8 @@ try {
   await page.setViewportSize({ width: 393, height: 852 })
   if (process.env.JM_NOTEBOOK_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   await page.evaluate(() => document.querySelectorAll('*').forEach((element) => { element.scrollTop = 0 }))
+  const pageTitle = await page.locator('.page-signpost').boundingBox()
+  assert.ok(pageTitle && pageTitle.height <= 44, 'Transit page heading stays on one line on a phone')
   const writingTools = await page.getByRole('toolbar', { name: 'Writing tools' }).boundingBox()
   assert.ok(writingTools && writingTools.y >= 0 && writingTools.y + writingTools.height <= 852,
     'Writing tools remain visible on the phone')

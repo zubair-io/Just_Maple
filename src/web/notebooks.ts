@@ -27,8 +27,8 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .page-paper{position:relative;width:min(800px,100%);min-height:100%;margin:auto;padding:0 24px}
     .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
     .page-head{min-height:26px;margin-bottom:24px;padding:0;background:transparent}
-    .page-signpost{color:var(--ink);font:300 40px/44px Lato,Arial,sans-serif;overflow-wrap:anywhere}
-    .page-signpost button{display:block;width:100%;min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit}
+    .page-signpost{color:var(--ink);font:400 17px/22px Lato,Arial,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .page-signpost button{display:block;width:100%;min-height:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font:inherit}
     .page-title{display:block;width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit}
     .page-title:focus-visible,.page-signpost button:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
     .page-state{display:flex;align-items:center;gap:8px;margin-top:2px;color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
