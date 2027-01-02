@@ -49,8 +49,8 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .page-close,.page-more{position:fixed;top:calc(12px + env(safe-area-inset-top));z-index:112;width:44px;height:44px;background:transparent;color:var(--ink);font-size:20px}
     .page-close{right:calc(16px + env(safe-area-inset-right))}
     .page-more{right:calc(68px + env(safe-area-inset-right));font-size:15px}
-    .page-foot{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom);z-index:112;display:flex;justify-content:center;align-items:center;gap:12px;padding:8px 16px;background:var(--base);border-top:1px solid var(--line)}
-    .toolbar{display:flex;align-items:center;gap:2px;max-width:100%;height:52px;padding:0 4px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--base)}
+    .page-foot{position:fixed;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));z-index:112;display:flex;justify-content:center;align-items:center;pointer-events:none}
+    .toolbar{display:flex;align-items:center;gap:2px;max-width:calc(100% - 24px);height:52px;padding:0 4px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--base);pointer-events:auto}
     .toolbar button{flex:none;min-width:44px;height:44px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--i2);font:400 15px/20px Lato,Arial,sans-serif}
     .toolbar button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -2px var(--active)}
     .toolbar button:focus-visible,.page-close:focus-visible,.page-more:focus-visible{outline:2px solid var(--active)}
@@ -62,7 +62,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .collision h3{font:700 13px/16px Lato,Arial,sans-serif;margin-bottom:8px}
     .collision pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;padding:12px;background:var(--side);font:400 15px/21px Lato,Arial,sans-serif}
     @media(max-width:699px){.collision{grid-template-columns:1fr}}
-    @media(max-width:560px){.page-scroll{padding-top:16px}.page-paper{width:100%;padding:0 16px}.page-foot{justify-content:flex-start}.page-head{padding-right:104px}}
+    @media(max-width:560px){.page-scroll{padding-top:16px}.page-paper{width:100%;padding:0 16px}.page-foot{justify-content:flex-start;padding-left:calc(12px + env(safe-area-inset-left))}.page-head{padding-right:104px}}
   `],
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
