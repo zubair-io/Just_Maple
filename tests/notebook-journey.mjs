@@ -74,6 +74,9 @@ try {
   if (process.env.JM_NOTEBOOK_RHYTHM_SCREENSHOT)
     await page.screenshot({ path: process.env.JM_NOTEBOOK_RHYTHM_SCREENSHOT })
   await page.setViewportSize({ width: 1280, height: 800 })
+  await writing.getByText('A shared idea').click()
+  await page.getByRole('button', { name: 'Heading' }).click()
+  await page.waitForFunction(() => document.querySelector('.surface .ProseMirror')?.firstElementChild?.tagName === 'P')
   await writing.fill('A shared idea travels through a long opening paragraph with enough words to wrap across several lines on a phone while remaining readable on a desktop screen.')
   await writing.press('ControlOrMeta+A')
   await page.getByRole('button', { name: 'Circle selected words' }).click()
@@ -111,8 +114,53 @@ try {
   assert.equal(await page.getByLabel('Page title').evaluate((field) => field === document.activeElement), true)
   assert.equal(await page.getByLabel('Page title').inputValue(), 'First page')
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('Second version')
+  await page.waitForFunction(() => !document.querySelector('[data-ink-shape]'))
+  await page.getByRole('button', { name: 'Draw ink' }).click()
+  await page.waitForFunction(() => document.querySelector('[aria-label="Draw ink"]')
+    ?.getAttribute('aria-pressed') === 'true')
+  const word = await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector('.surface .ProseMirror p'), NodeFilter.SHOW_TEXT)
+    let text
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent.includes('version')) { text = walker.currentNode; break }
+    }
+    if (!text) throw Error('The word to mark is missing')
+    const start = text.textContent.indexOf('version')
+    const range = document.createRange()
+    range.setStart(text, start)
+    range.setEnd(text, start + 'version'.length)
+    const box = range.getBoundingClientRect()
+    return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2,
+      rx: box.width / 2 + 5, ry: box.height / 2 + 5 }
+  })
+  await page.mouse.move(word.x + word.rx, word.y)
+  await page.mouse.down()
+  for (let step = 1; step <= 32; step++) {
+    const angle = step * Math.PI / 16
+    await page.mouse.move(word.x + Math.cos(angle) * word.rx,
+      word.y + Math.sin(angle) * word.ry)
+  }
+  await page.mouse.up()
+  await page.locator('[data-ink-shape="circle"]').first().waitFor()
+  assert.equal(await page.locator('mark[data-ink="circle"]').first().textContent(), 'version')
+  await page.getByRole('button', { name: 'Draw ink' }).click()
+  if (process.env.JM_NOTEBOOK_PEN_MARK_SCREENSHOT)
+    await page.screenshot({ path: process.env.JM_NOTEBOOK_PEN_MARK_SCREENSHOT })
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByRole('status', { name: 'Saved revision 2 of 2' }).waitFor()
+  await page.locator('[data-ink-shape="circle"]').first().waitFor()
+  assert.equal(await page.locator('mark[data-ink="circle"]').first().textContent(), 'version')
+  const drawn = await page.evaluate(async () => {
+    const post = async (path, body) => (await (await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })).json())
+    const state = await post('/state', {})
+    const section = state.sections.find((space) => space.name === 'Shared writing')
+    const books = await post('/notebooks', { action: 'list', scope: section.id, epoch: section.epoch })
+    return (await post('/notebooks', { action: 'read', scope: section.id,
+      epoch: section.epoch, page: books[0].pages[0].id })).tree
+  })
+  assert.equal(drawn.ink.strokes.length, 0, 'A recognised pen loop is not saved twice as freehand ink')
   await page.getByRole('button', { name: 'Revision history' }).click()
   await page.getByRole('button', { name: /Revision 1 · First page/ }).click()
   await page.getByText('Viewing an earlier revision').waitFor()

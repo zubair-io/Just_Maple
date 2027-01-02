@@ -47,7 +47,8 @@ export class NotebookInkCanvas {
 
   constructor(private readonly canvas: HTMLCanvasElement,
     private readonly changed: (ink: PageInk) => void,
-    private readonly failed: (error: unknown) => void) {
+    private readonly failed: (error: unknown) => void,
+    private readonly recognize: (points: number[][]) => boolean) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('This browser cannot draw notebook ink.')
     this.context = context
@@ -114,13 +115,15 @@ export class NotebookInkCanvas {
     this.points.push(this.point(event))
     this.pointer = null
     try {
-      const flat = new Float64Array(this.points.flatMap((point) =>
-        [point[0], point[1], point.length === 3 ? point[2] : NaN]))
-      const stroke = this.rules.finishStroke(JSON.stringify({ color: '#222222', tone: 'text', width: 2.5 }),
-        flat, 0.25)
-      if (stroke) {
-        this.ink = { ...this.ink, strokes: [...this.ink.strokes, JSON.parse(stroke)] }
-        this.changed(structuredClone(this.ink))
+      if (!this.recognize(this.points)) {
+        const flat = new Float64Array(this.points.flatMap((point) =>
+          [point[0], point[1], point.length === 3 ? point[2] : NaN]))
+        const stroke = this.rules.finishStroke(JSON.stringify({ color: '#222222', tone: 'text', width: 2.5 }),
+          flat, 0.25)
+        if (stroke) {
+          this.ink = { ...this.ink, strokes: [...this.ink.strokes, JSON.parse(stroke)] }
+          this.changed(structuredClone(this.ink))
+        }
       }
     } catch (error) { this.failed(error) }
     this.points = []
