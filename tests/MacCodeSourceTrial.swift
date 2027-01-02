@@ -14,6 +14,7 @@ import Foundation
               "SSH URL")
         for remote in ["https://token@github.com/zubair-io/Maple.git",
                        "https://github.com.evil.test/zubair-io/Maple",
+                       "https://github.com/zubair-io/..",
                        "https://github.com/zubair-io/../Maple",
                        "https://github.com/zubair-io/Maple/other"] {
             check(MacCodeSource.githubRepository(remote) == nil, "Rejected unsafe remote")

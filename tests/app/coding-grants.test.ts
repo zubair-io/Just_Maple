@@ -65,7 +65,8 @@ test('repository grants reject paths and names that could change command meaning
   for (const root of ['/', 'relative/path', '/Users/editor/../admin', '/Users/editor//Maple', '/Users/editor/Maple\nother'])
     expect(() => codingHost.invoke(editor, space, 2, 'coding', 'offer',
       { device, root, repository: 'zubair-io/Maple' }, id())).toThrow()
-  for (const repository of ['https://github.com/zubair-io/Maple', 'zubair-io/Maple.git', 'a/b; rm -rf ~'])
+  for (const repository of ['https://github.com/zubair-io/Maple', 'zubair-io/Maple.git',
+    'zubair-io/..', 'a/b; rm -rf ~'])
     expect(() => codingHost.invoke(editor, space, 2, 'coding', 'offer',
       { device, root: '/Users/editor/Maple', repository }, id())).toThrow()
 })

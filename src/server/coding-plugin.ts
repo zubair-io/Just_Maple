@@ -29,6 +29,7 @@ function exactRoot(input: unknown) {
 function githubRepository(input: unknown) {
   const repository = word(input, 200)
   requireThat(/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repository) &&
+    !['.', '..'].includes(repository.split('/')[1]) &&
     !repository.toLowerCase().endsWith('.git'), 'Choose a GitHub repository', 400)
   return repository
 }
