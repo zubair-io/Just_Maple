@@ -7,6 +7,8 @@ import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk
 import { combinePage, readablePage } from './notebook-merge'
 import { NotebookPresence } from './notebook-presence'
 import { PaperRhythm } from './notebook-paper-rhythm'
+import { DEFAULT_INK_COLOR, InkMark } from './notebook-text-ink/ink-mark'
+import { NotebookTextInkOverlay } from './notebook-text-ink/overlay'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 
@@ -24,7 +26,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:32px 0 108px;scrollbar-width:none}
     .page-paper{position:relative;width:min(800px,100%);min-height:100%;margin:auto;padding:0 24px}
     .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
-    .page-head{min-height:26px;padding:0 0 0;background:transparent}
+    .page-head{min-height:26px;margin-bottom:24px;padding:0;background:transparent}
     .page-signpost{color:var(--ink);font:300 40px/44px Lato,Arial,sans-serif;overflow-wrap:anywhere}
     .page-signpost button{display:block;width:100%;min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit}
     .page-title{display:block;width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit}
@@ -32,8 +34,8 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .page-state{display:flex;align-items:center;gap:8px;margin-top:2px;color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
     .page-state:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--done)}
     .page-state.unsaved:before{background:var(--changed)}
-    .surface{min-height:calc(100dvh - 210px);background:repeating-linear-gradient(to bottom,transparent 0 25px,color-mix(in srgb,var(--ink) 7.5%,transparent) 25px 26px)}
-    .surface .ProseMirror{min-height:calc(100dvh - 300px);outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
+    .surface{position:relative;min-height:calc(100dvh - 210px);background:repeating-linear-gradient(to bottom,transparent 0 25px,color-mix(in srgb,var(--ink) 7.5%,transparent) 25px 26px)}
+    .surface .ProseMirror{position:relative;z-index:1;min-height:calc(100dvh - 300px);outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
     .surface .ProseMirror>*+*{margin-top:26px}
     .surface .ProseMirror p{margin:0}
     .surface .ProseMirror p+p{margin-top:0}
@@ -154,6 +156,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
             <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
             <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
             <button aria-label="Draw ink" [attr.aria-pressed]="inkMode" [disabled]="!canEditPage" (click)="toggleInk()">✎</button>
+            <button aria-label="Circle selected words" [disabled]="!canEditPage || !editor || editor.state.selection.empty" (click)="editor?.chain().focus().setInkMark({shape:'circle',color:inkColor}).run()">◯</button>
             @if (!historical && !page.source_document) {<button class="save-page" aria-label="Save page" [disabled]="!canEditPage || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
           </div>
         </div>
@@ -168,16 +171,18 @@ export class Notebooks implements OnChanges, OnDestroy {
   @Input() notebookVersion = 0
   @Input() editing: Record<string, string[]> = {}
   @ViewChild('surface') set surface(host: ElementRef<HTMLElement> | undefined) {
-    if (!host) { this.editor?.destroy(); this.editor = undefined; return }
+    if (!host) { this.textInk?.dispose(); this.textInk = undefined; this.editor?.destroy(); this.editor = undefined; return }
     if (this.editor) return
     this.editor = new Editor({
       element: host.nativeElement,
-      extensions: [StarterKit, PaperRhythm],
+      extensions: [StarterKit, PaperRhythm, InkMark],
       content: this.page?.tree?.doc ?? empty(),
       editable: this.canEditPage,
       onUpdate: () => { this.syncPresence(); this.cd.markForCheck() },
+      onSelectionUpdate: () => this.cd.markForCheck(),
       editorProps: { attributes: { role: 'textbox', 'aria-label': 'Notebook page body' } },
     })
+    this.textInk = new NotebookTextInkOverlay(this.editor, host.nativeElement)
     this.markSaved()
     queueMicrotask(() => this.titleInput?.nativeElement.focus())
   }
@@ -193,6 +198,8 @@ export class Notebooks implements OnChanges, OnDestroy {
   }
   private readonly cd = inject(ChangeDetectorRef)
   editor?: Editor
+  readonly inkColor = DEFAULT_INK_COLOR
+  private textInk?: NotebookTextInkOverlay
   private inkLayer?: NotebookInkCanvas
   private readonly presence = new NotebookPresence()
   inkData: PageInk = blankInk()
@@ -282,7 +289,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     if (this.here?.id && this.here.role !== undefined)
       void this.load(request, !grantChanged)
   }
-  ngOnDestroy() { this.editor?.destroy(); this.inkLayer?.dispose(); this.presence.stop() }
+  ngOnDestroy() { this.textInk?.dispose(); this.editor?.destroy(); this.inkLayer?.dispose(); this.presence.stop() }
   private async load(request = this.request, checkPage = false) {
     try {
       const books = await api('notebooks', { action: 'list', scope: this.here.id, epoch: this.here.epoch })
