@@ -29,6 +29,7 @@ try {
   assert.ok(ready, 'App did not start: ' + stderr)
   browser = await chromium.launch()
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  if (process.env.JM_NOTEBOOK_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   page.setDefaultTimeout(10000)
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
@@ -46,9 +47,34 @@ try {
   await page.getByRole('button', { name: 'Notebooks', exact: true }).click()
   await page.getByLabel('New notebook').fill('Plans')
   await page.getByRole('button', { name: 'Create notebook' }).click()
-  await page.getByRole('button', { name: 'New page' }).click()
+  try { await page.getByRole('button', { name: 'New page' }).click() }
+  catch (error) {
+    console.error('Notebook creation state:', (await page.locator('body').innerText()).slice(0, 2000))
+    throw error
+  }
   await page.getByLabel('Page title').fill('First page')
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('A shared idea')
+  const writing = page.getByRole('textbox', { name: 'Notebook page body' })
+  await writing.press('End')
+  await writing.press('Enter')
+  await writing.type('Second paragraph')
+  await writing.getByText('A shared idea').click()
+  await page.getByRole('button', { name: 'Heading' }).click()
+  const rhythmAligned = () => {
+    const blocks = document.querySelectorAll('.surface .ProseMirror > *')
+    if (blocks.length !== 2 || blocks[0].tagName !== 'H2' || blocks[1].tagName !== 'P') return false
+    const height = blocks[0].getBoundingClientRect().height
+    const distance = blocks[1].getBoundingClientRect().top - blocks[0].getBoundingClientRect().top
+    return Math.abs(height / 26 - Math.round(height / 26)) < 0.02 &&
+      Math.abs(distance / 26 - Math.round(distance / 26)) < 0.02
+  }
+  await page.waitForFunction(rhythmAligned, undefined, { timeout: 5000 })
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.waitForFunction(rhythmAligned, undefined, { timeout: 5000 })
+  if (process.env.JM_NOTEBOOK_RHYTHM_SCREENSHOT)
+    await page.screenshot({ path: process.env.JM_NOTEBOOK_RHYTHM_SCREENSHOT })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await writing.fill('A shared idea')
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByRole('status', { name: 'Saved revision 1 of 1' }).waitFor()
   await page.getByRole('button', { name: 'Close page' }).click()
