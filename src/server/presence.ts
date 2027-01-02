@@ -1,4 +1,5 @@
 import { access, all, db, one, requireThat, run, word } from './store'
+import { notebookHost } from './notebook-plugin'
 
 // Activity belongs to this server process only. A restart drops all signals.
 // A short-lived stop marker prevents delayed updates from relighting a tab.
@@ -18,7 +19,12 @@ export function presence(me: { id: string; session: string }, space: string, b: 
   )
   const doc = word(b.doc),
     tab = word(b.tab)
-  requireThat(one('SELECT 1 FROM documents WHERE space=? AND id=?', space, doc))
+  const document = one('SELECT 1 FROM documents WHERE space=? AND id=?', space, doc)
+  const notebook = one(`SELECT 1 FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
+    WHERE p.id=? AND n.space=? AND EXISTS(SELECT 1 FROM plugin_grants g
+      WHERE g.space=? AND g.plugin='notebooks' AND g.command='save' AND g.version=?)`,
+    doc, space, space, notebookHost.manifest('notebooks').version)
+  requireThat(document || notebook)
   requireThat(
     typeof b.editing === 'boolean' && Number.isSafeInteger(b.sequence) && b.sequence > 0,
     'Invalid activity',

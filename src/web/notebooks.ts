@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { api } from './delivery'
 import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk } from './notebook-ink'
 import { combinePage, readablePage } from './notebook-merge'
+import { NotebookPresence } from './notebook-presence'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 
@@ -109,7 +110,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
           <div class="page-paper">
             <header class="page-head">
               @if (titleEditing && canEditPage) {
-                <h1 class="page-signpost">Write:<input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (blur)="titleEditing=false" /></h1>
+                <h1 class="page-signpost">Write:<input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (ngModelChange)="syncPresence()" (blur)="titleEditing=false" /></h1>
               } @else {
                 <h1 class="page-signpost">
                   @if (canEditPage) {<button aria-label="Rename page" (click)="editTitle()">Write: {{title||'Untitled page'}}</button>}
@@ -117,6 +118,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
                 </h1>
               }
               <p class="page-state" [class.unsaved]="dirty" role="status" [attr.aria-label]="dirty?'Unsaved changes':page.id?'Saved revision '+page.version+' of '+page.head:'Saved'">{{dirty?'Unsaved changes':'Saved'}}</p>
+              @if (peerEditors.length) {<p role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
             </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
             @if (page.removed) {<p role="status">Content removed from the original document</p>}
@@ -162,6 +164,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   @Input({ required: true }) device: string | null = null
   @Input() offline = false
   @Input() notebookVersion = 0
+  @Input() editing: Record<string, string[]> = {}
   @ViewChild('surface') set surface(host: ElementRef<HTMLElement> | undefined) {
     if (!host) { this.editor?.destroy(); this.editor = undefined; return }
     if (this.editor) return
@@ -170,7 +173,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       extensions: [StarterKit],
       content: this.page?.tree?.doc ?? empty(),
       editable: this.canEditPage,
-      onUpdate: () => this.cd.markForCheck(),
+      onUpdate: () => { this.syncPresence(); this.cd.markForCheck() },
       editorProps: { attributes: { role: 'textbox', 'aria-label': 'Notebook page body' } },
     })
     this.markSaved()
@@ -181,7 +184,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   @ViewChild('inkCanvas') set inkCanvas(host: ElementRef<HTMLCanvasElement> | undefined) {
     this.inkLayer?.dispose()
     this.inkLayer = host ? new NotebookInkCanvas(host.nativeElement,
-      (ink) => { this.inkData = ink; this.cd.markForCheck() },
+      (ink) => { this.inkData = ink; this.syncPresence(); this.cd.markForCheck() },
       (error) => this.fail(error)) : undefined
     this.inkLayer?.setInk(this.inkData)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
@@ -189,6 +192,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   private readonly cd = inject(ChangeDetectorRef)
   editor?: Editor
   private inkLayer?: NotebookInkCanvas
+  private readonly presence = new NotebookPresence()
   inkData: PageInk = blankInk()
   inkMode = false
   books: any[] = []
@@ -223,6 +227,14 @@ export class Notebooks implements OnChanges, OnDestroy {
     entry.status === 'changed' || entry.status === 'unavailable' || entry.status === 'too-large').length }
   get historical() { return this.page?.version && this.page.version < this.page.head }
   get dirty() { return !!this.page && this.signature() !== this.saved }
+  get peerEditors() { return this.editing?.[this.page?.id] ?? [] }
+  syncPresence() {
+    this.presence.update(this.page?.id && this.canEditPage && this.dirty && this.device &&
+      !this.offline && !document.hidden
+      ? { device: this.device, space: this.here.id, page: this.page.id, epoch: this.here.epoch }
+      : undefined)
+  }
+  @HostListener('document:visibilitychange') onVisibility() { this.syncPresence() }
   editTitle() {
     if (!this.canEditPage) return
     this.titleEditing = true
@@ -252,21 +264,23 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.seenVersion = this.notebookVersion
     this.editor?.setEditable(this.canEditPage)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
-    if (!grantChanged && !versionChanged) return
+    if (!grantChanged && !versionChanged) { this.syncPresence(); return }
     this.grant = grant
     const request = ++this.request
     if (grantChanged) {
+      this.presence.stop()
       this.book = null
       this.page = null
       this.titleEditing = false
       this.problem = ''
       this.confirmDiscard = false
     }
+    this.syncPresence()
     this.cd.markForCheck()
     if (this.here?.id && this.here.role !== undefined)
       void this.load(request, !grantChanged)
   }
-  ngOnDestroy() { this.editor?.destroy(); this.inkLayer?.dispose() }
+  ngOnDestroy() { this.editor?.destroy(); this.inkLayer?.dispose(); this.presence.stop() }
   private async load(request = this.request, checkPage = false) {
     try {
       const books = await api('notebooks', { action: 'list', scope: this.here.id, epoch: this.here.epoch })
@@ -320,11 +334,13 @@ export class Notebooks implements OnChanges, OnDestroy {
   openBook(book: any) { if (!book) return; this.book = book; this.closePage() }
   closeBook() { this.book = null; this.closePage() }
   closePage(force = false) { if (this.dirty && !force) { this.confirmDiscard = true; this.cd.markForCheck(); return }
+    this.presence.stop()
     this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
     this.mergeNotice = ''
     this.confirmDiscard = false; this.cd.markForCheck() }
   newPage() { this.page = {}; this.base = 0; this.title = ''; this.titleEditing = true; this.latest = null;
     this.mergeNotice = ''
+    this.presence.stop()
     this.inkData = blankInk(); this.inkLayer?.setInk(this.inkData)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
@@ -343,6 +359,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.inkLayer?.setInk(this.inkData)
       this.editor?.commands.setContent(result.tree.doc)
       if (this.editor) this.markSaved()
+      this.syncPresence()
       this.confirmDiscard = false
       this.editor?.setEditable(this.canEditPage)
       this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
@@ -394,6 +411,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       const baseline = pageInk(this.page.tree.ink)
       this.inkData = await mergedInk(baseline, this.inkData, pageInk(this.latest.tree.ink))
       this.inkLayer?.setInk(this.inkData)
+      this.syncPresence()
       this.title = combined.title
       this.editor?.commands.setContent(combined.doc)
       this.mergeNotice = combined.needsReview
@@ -402,6 +420,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.base = this.latest.version
       this.page = this.latest
       this.latest = null; this.key = ''; this.problem = ''
+      this.syncPresence()
     } catch (error) { this.fail(error) }
     this.cd.markForCheck()
   }
@@ -409,7 +428,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.editor?.commands.setContent(this.latest.tree.doc); this.inkData = pageInk(this.latest.tree.ink)
     this.page = this.latest
     this.inkLayer?.setInk(this.inkData); this.latest = null; this.key = ''; this.problem = '';
-    this.mergeNotice = ''; this.markSaved() }
+    this.mergeNotice = ''; this.markSaved(); this.syncPresence() }
   async toggleInk() {
     if (!this.canEditPage) return
     try {

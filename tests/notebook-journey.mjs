@@ -163,6 +163,7 @@ try {
   await page.getByRole('button', { name: /Plans/ }).click()
   await page.getByRole('button', { name: /First page/ }).click()
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('Writer draft')
+  await second.getByText('Writer is editing').waitFor()
   await second.getByRole('textbox', { name: 'Notebook page body' }).fill('Alex edit')
   await second.getByRole('button', { name: 'Draw ink' }).click()
   await second.waitForFunction(() => document.querySelector('[aria-label="Draw ink"]')
@@ -188,6 +189,7 @@ try {
   await page.getByRole('status', { name: 'Saved revision 6 of 6' }).waitFor()
   await second.getByRole('status', { name: 'Saved revision 6 of 6' }).waitFor()
   await second.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
+  await second.getByText('Writer is editing').waitFor({ state: 'detached' })
   const merged = await page.evaluate(async () => {
     const post = async (path, body) => (await (await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

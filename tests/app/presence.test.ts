@@ -3,6 +3,8 @@ import './home'
 const { id, run, one, db } = await import('../../src/server/store')
 const { command, snapshot } = await import('../../src/server/api')
 const { presence } = await import('../../src/server/presence')
+const { createNotebook, savePage } = await import('../../src/server/notebooks')
+const { notebookHost } = await import('../../src/server/notebook-plugin')
 function member(name: string) {
   const me = { id: id(), name, active: 1, session: id() }
   run('INSERT INTO people VALUES(?,?,1,NULL)', me.id, name)
@@ -70,4 +72,21 @@ test('demotion, removal and archive invalidate old heartbeats', () => {
     expect(editors()).toEqual([])
     expect(() => presence(editor, space, { ...data, sequence: 3 })).toThrow()
   }
+})
+test('notebook editing presence is scoped to a granted page and ends on revocation', () => {
+  const { space, data } = fixture()
+  const book = createNotebook(owner.id, space, 1, 'Plans', id())
+  const page = savePage(owner.id, space, 1, book.id, null, 0, 'Shared page',
+    { schema: 1, doc: { type: 'doc', content: [{ type: 'paragraph' }] } }, id())
+  const pulse = { ...data, doc: page.id }
+  presence(editor, space, pulse)
+  const visible = () => snapshot(viewer).sections.find((s: any) => s.id === space).editing[page.id]
+  expect(visible()).toEqual(['Alex'])
+  expect(() => presence(editor, space, { ...pulse, doc: id(), sequence: 2 })).toThrow()
+  notebookHost.setGrant(owner.id, space, 1, 'notebooks', ['save'])
+  presence(editor, space, { ...pulse, epoch: 2, sequence: 2 })
+  expect(visible()).toBeUndefined()
+  call('role', space, { person: editor.id, role: 'viewer' })
+  expect(visible()).toBeUndefined()
+  expect(() => presence(editor, space, { ...pulse, sequence: 2 })).toThrow()
 })
