@@ -23,3 +23,9 @@ product must support page edit provenance through purge, reconcile Documents
 changed after import, verify attachments and old ink when present, and pass
 backup recovery and a two-person Mac/phone journey on notebook pages. The
 current migration copies text histories; it does not claim those later checks.
+
+A member can ask or review one saved Notebook page from chat. A review pins the
+page revision, checks the current read grant before and after inference, and
+accepts findings only when their quoted text occurs in that revision. Invalid
+quotes retry once and then leave the job blocked. General Space reviews still
+use Documents until the full resource cutover passes the gates above.

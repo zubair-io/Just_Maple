@@ -24,7 +24,7 @@ savePage(owner, space, epoch, book.id, null, 0, 'Unrelated', tree('Confidential 
 act(owner, space, 'save', { base: 0, title: 'Legacy secret', body: 'Confidential legacy document' })
 const page = { id: saved.id, head: saved.version }
 const ask = (person: string, scope: string, args: any = {}) =>
-  act(person, scope, 'ask', { text: 'Review this Notebook page.', page, ...args }).job
+  act(person, scope, 'ask', { text: 'What does this Notebook page say?', page, ...args }).job
 
 test('a named Notebook page is the only resource sent to the model', async () => {
   append(owner, space, 'Confidential previous conversation')
@@ -47,6 +47,55 @@ test('a named Notebook page is the only resource sent to the model', async () =>
   expect(one('SELECT state FROM jobs WHERE id=?', job).state).toBe('ready')
   const sources = JSON.parse(one('SELECT usage FROM jobs WHERE id=?', job).usage).sources
   expect(sources.some((source: any) => source.kind === 'page' && source.id === page.id)).toBe(true)
+})
+
+test('reviewing one Notebook page verifies exact quotes against its pinned revision', async () => {
+  const created = savePage(owner, space, epoch, book.id, null, 0, 'Launch checks',
+    tree('Check the invited member can read the page'), id())
+  const current = { id: created.id, head: created.version }
+  const job = ask(owner, space, { page: current, text: 'Review this Notebook page.' })
+  expect(one('SELECT kind FROM jobs WHERE id=?', job).kind).toBe('review')
+  const old = globalThis.fetch
+  let payload: any
+  globalThis.fetch = (async (_url: any, init: any) => {
+    payload = JSON.parse(init.body)
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ findings: [{
+      quote: 'invited member can read the page',
+      item: 'Test that a removed member can no longer read this page',
+    }] }) } }], usage: { prompt_tokens: 25, completion_tokens: 20 } })
+  }) as any
+  try { await execute(job, 1) } finally { globalThis.fetch = old }
+  const result = one('SELECT state,findings,usage FROM jobs WHERE id=?', job)
+  expect(result.state).toBe('ready')
+  expect(JSON.parse(result.findings)[0]).toMatchObject({ document: current.id,
+    revision: current.head, quote: 'invited member can read the page' })
+  expect(JSON.parse(result.usage).sources).toContainEqual({ kind: 'page',
+    id: current.id, version: current.head })
+  const context = JSON.parse(payload.messages[1].content)
+  expect(context.documents).toEqual([{ title: 'Launch checks',
+    body: 'Check the invited member can read the page', head: 1 }])
+  expect(context.history).toEqual([])
+  expect(context.notes).toEqual([])
+})
+
+test('a Notebook review cannot publish a finding with a fabricated page quote', async () => {
+  const created = savePage(owner, space, epoch, book.id, null, 0, 'Review source',
+    tree('The owner must invite a second member'), id())
+  const job = ask(owner, space, { page: { id: created.id, head: 1 },
+    text: 'Review this Notebook page.' })
+  const old = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{ message: { content:
+    JSON.stringify({ findings: [{ quote: 'A fabricated requirement', item: 'Invented test' }] }) } }],
+    usage: { prompt_tokens: 20, completion_tokens: 8 } })) as any
+  try {
+    await execute(job, 1)
+    expect(one('SELECT state FROM jobs WHERE id=?', job).state).toBe('queued')
+    await execute(job, 2)
+  } finally { globalThis.fetch = old }
+  const result = one('SELECT state,findings,detail FROM jobs WHERE id=?', job)
+  expect(result.state).toBe('blocked')
+  expect(result.findings).toBeNull()
+  expect(result.detail).toContain('invalid review')
 })
 
 test('a changed page or revoked member cannot send a stale page to the model', async () => {

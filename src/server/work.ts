@@ -90,7 +90,7 @@ export function ask(actor: string, b: any) {
   }
   requireThat(!b.page || (!b.reply && !plan.transfer && !plan.count && !plan.remember),
     'Ask about one saved Notebook page at a time.', 400)
-  const review = !b.reply && !!plan.review && !b.page
+  const review = !b.reply && !!plan.review
   const count = !b.reply && !!plan.count
   const route = review || count ? [plan.count, plan.review].join(' ') : plan.visible
   const matches = personal && !b.reply ? refs(actor, route, 'source', b.bindings?.source, b.reader) : []
@@ -139,7 +139,8 @@ export function ask(actor: string, b: any) {
   if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
   const page = b.page ? notebookInput(actor, source, s.epoch, b.page) : null
   const docs = page ? [] : documentHeads(source)
-  if (review) requireThat(source !== actor && docs.length, 'Choose a Space with documents to review.', 409)
+  if (review) requireThat(source !== actor && (page || docs.length),
+    'Choose a Space with Notebook pages or Documents to review.', 409)
   const key = id(),
     stamp = now()
   const checklist = target
