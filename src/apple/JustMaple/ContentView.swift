@@ -173,8 +173,8 @@ struct ContentView: View {
         }
 
         private func configureModel(_ view: WKWebView) {
-            guard let agent, agent.connected, !agent.keyUnavailable else {
-                agentError.wrappedValue = "Connect this Mac in Signed-in devices first."
+            guard let agent else {
+                agentError.wrappedValue = "The Mac model connection is unavailable. Reopen the app and try again."
                 return
             }
             let prompt = NSAlert()
