@@ -201,6 +201,10 @@ export async function connect(actor: string, scope: string, input: any, changed:
   access(actor, scope, 'owner')
   const prior = recorded(actor, scope, input)
   if (prior.result) return prior.result
+  const connection = input.connection || actor
+  requireThat(typeof connection === 'string' && /^[a-f0-9-]{36}$/.test(connection), 'Invalid connection', 400)
+  const existing = one('SELECT owner FROM provider_connections WHERE scope=?', connection)
+  requireThat(!existing || existing.owner === actor, 'This connection belongs to another person', 403)
   const target = endpoint(input.endpoint)
   requireThat(
     typeof input.credential === 'string' && input.credential.length > 0 && input.credential.length <= 4096,
@@ -208,28 +212,30 @@ export async function connect(actor: string, scope: string, input: any, changed:
     400,
   )
   const available = await catalogAt(target, 'Bearer ' + input.credential)
-  const result = { endpoint: target, models: available }
+  const result = { id: connection, endpoint: target, models: available }
   const sealed = seal(input.credential)
   return db
     .transaction(() => {
       access(actor, scope, 'owner')
+      const current = one('SELECT owner FROM provider_connections WHERE scope=?', connection)
+      requireThat(!current || current.owner === actor, 'This connection belongs to another person', 403)
       const repeated = recorded(actor, scope, input)
       if (repeated.result) return repeated.result
       run(
         `INSERT INTO provider_connections(scope,endpoint,credential,version,owner) VALUES(?,?,?,1,?)
       ON CONFLICT(scope) DO UPDATE SET endpoint=excluded.endpoint,credential=excluded.credential,
       version=provider_connections.version+1`,
-        scope,
+        connection,
         target,
         sealed,
         actor,
       )
-      run('UPDATE people SET model=NULL WHERE id=?', scope)
-      for (const grant of all('SELECT space FROM provider_shares WHERE connection=?', scope)) {
+      if (connection === actor) run('UPDATE people SET model=NULL WHERE id=?', actor)
+      for (const grant of all('SELECT space FROM provider_shares WHERE connection=?', connection)) {
         run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
         changed(grant.space)
       }
-      changed(scope)
+      if (connection === actor) changed(scope)
       event(actor, scope, 'provider')
       saveReceipt(actor, scope, input, prior.digest, result)
       return result
@@ -241,21 +247,25 @@ export function disconnect(actor: string, scope: string, input: any, changed: (s
   access(actor, scope, 'owner')
   const prior = recorded(actor, scope, input)
   if (prior.result) return prior.result
+  const connection = input.connection || actor
+  requireThat(typeof connection === 'string' && /^[a-f0-9-]{36}$/.test(connection), 'Invalid connection', 400)
   return db
     .transaction(() => {
       access(actor, scope, 'owner')
+      requireThat(one('SELECT 1 FROM provider_connections WHERE scope=? AND owner=?', connection, actor),
+        'Only the connection owner can remove it', 403)
       const repeated = recorded(actor, scope, input)
       if (repeated.result) return repeated.result
-      const grants = all('SELECT space FROM provider_shares WHERE connection=?', scope)
-      run('DELETE FROM provider_shares WHERE connection=?', scope)
-      run('DELETE FROM provider_connections WHERE scope=? AND owner=?', scope, actor)
-      run('UPDATE people SET model=NULL WHERE id=?', scope)
+      const grants = all('SELECT space FROM provider_shares WHERE connection=?', connection)
+      run('DELETE FROM provider_shares WHERE connection=?', connection)
+      run('DELETE FROM provider_connections WHERE scope=? AND owner=?', connection, actor)
+      if (connection === actor) run('UPDATE people SET model=NULL WHERE id=?', actor)
       for (const grant of grants) {
         run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
         run('DELETE FROM allowances WHERE scope=?', grant.space)
         changed(grant.space)
       }
-      changed(scope)
+      if (connection === actor) changed(scope)
       event(actor, scope, 'provider')
       const result = { endpoint: localAvailable ? local : '' }
       saveReceipt(actor, scope, input, prior.digest, result)

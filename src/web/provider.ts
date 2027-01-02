@@ -75,6 +75,7 @@ import { api } from './delivery'
 export class Provider {
   private cd = inject(ChangeDetectorRef)
   scope = input.required<string>()
+  connection = input<string>('')
   endpoint = input<string>('')
   configured = input<boolean>(false)
   localAvailable = input<boolean>(false)
@@ -84,14 +85,16 @@ export class Provider {
   busy = false
   error = ''
   editing = false
-  private request?: { key: string; endpoint: string; credential: string; scope: string }
+  private request?: { key: string; endpoint: string; credential: string; scope: string; connection?: string }
   async connect() {
     this.busy = true
     this.error = ''
     try {
       const endpoint = this.address.trim(), credential = this.credential, scope = this.scope()
-      if (!this.request || this.request.endpoint !== endpoint || this.request.credential !== credential || this.request.scope !== scope)
-        this.request = { key: crypto.randomUUID(), endpoint, credential, scope }
+      const connection = this.connection() || undefined
+      if (!this.request || this.request.endpoint !== endpoint || this.request.credential !== credential ||
+        this.request.scope !== scope || this.request.connection !== connection)
+        this.request = { key: crypto.randomUUID(), endpoint, credential, scope, connection }
       const result = await api('provider', this.request, 12000)
       this.request = undefined
       this.credential = ''
@@ -108,11 +111,15 @@ export class Provider {
     this.busy = true
     this.error = ''
     try {
-      await api('provider/disconnect', { key: crypto.randomUUID(), scope: this.scope() })
+      await api('provider/disconnect', { key: crypto.randomUUID(), scope: this.scope(), connection: this.connection() || undefined })
       this.credential = ''
       this.address = ''
       this.editing = false
-      this.changed.emit(await api('catalog', { scope: this.scope() }))
+      let models: string[] = []
+      if (this.localAvailable()) {
+        try { models = await api('catalog', { scope: this.scope() }) } catch {}
+      }
+      this.changed.emit(models)
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Connection failed'
     } finally {

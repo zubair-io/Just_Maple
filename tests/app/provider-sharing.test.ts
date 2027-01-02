@@ -3,7 +3,7 @@ import './home'
 
 const { id, one, run } = await import('../../src/server/store')
 const { command, invalidate, snapshot } = await import('../../src/server/api')
-const { connect, share, unshare, transport } = await import('../../src/server/providers')
+const { connect, disconnect, ownedConnections, share, unshare, transport } = await import('../../src/server/providers')
 const { execute } = await import('../../src/server/inference')
 
 test('one personal credential can be shared with two Spaces and revoked independently', async () => {
@@ -48,6 +48,27 @@ test('a member cannot share another person’s credential or share outside membe
     run("INSERT INTO members VALUES(?,?,'viewer')", space, other)
     expect(() => share(other, space, { key: id(), connection: owner }, () => invalidate(space))).toThrow()
     expect(one('SELECT * FROM provider_shares WHERE space=?', space)).toBeNull()
+  } finally {
+    globalThis.fetch = old
+  }
+})
+
+test('one person can own several providers and revoke one without affecting another', async () => {
+  const person = id(), second = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', person, person)
+  const space = command(person, { key: id(), scope: person, action: 'create', name: 'Multiple' }).id
+  const old = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ data: [{ id: 'test-model' }] })) as typeof fetch
+  try {
+    await connect(person, person, { key: id(), endpoint: 'https://first.example/v1', credential: 'first-key' }, invalidate)
+    await connect(person, person, { key: id(), connection: second,
+      endpoint: 'https://second.example/v1', credential: 'second-key' }, invalidate)
+    expect(ownedConnections(person)).toHaveLength(2)
+    share(person, space, { key: id(), connection: second }, invalidate)
+    expect(transport(space).authorization).toBe('Bearer second-key')
+    disconnect(person, person, { key: id(), connection: second }, invalidate)
+    expect(transport(space).authorization).toBeUndefined()
+    expect(transport(person).authorization).toBe('Bearer first-key')
   } finally {
     globalThis.fetch = old
   }
