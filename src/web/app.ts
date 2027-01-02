@@ -6,6 +6,7 @@ import { describeChoice, spaceMenu, groupDecisions, alertsFor, spaceStops, focus
 import { Live, readState } from './live'
 import { ModelsPanel } from './models-panel'
 import { ModelOnboarding } from './model-onboarding'
+import { Notebooks } from './notebooks'
 import { audienceFor } from './audience'
 import { Changes } from './changes'
 import { DatePipe, NgTemplateOutlet } from '@angular/common'
@@ -30,6 +31,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
     Why,
     ModelsPanel,
     ModelOnboarding,
+    Notebooks,
     Changes,
     DatePipe,
     Verdict,
@@ -49,6 +51,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
 })
 class JustMaple extends DocumentEditor {
   cd = inject(ChangeDetectorRef)
+  get deviceHandle() { return this.state ? currentDevice(this.state) ?? null : null }
   state: any = null
   width = innerWidth
   openAttention = location.hash === '#attention'

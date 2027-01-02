@@ -435,6 +435,9 @@
             <span role="status">{{receipt}}</span>
             @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}} @if(!doc && d.editors?.length){ · {{editingLabel(d.editors)}}}</small></span></button>}
           }
+          @case('notebooks'){
+            <jm-notebooks [here]="here" [device]="deviceHandle" [offline]="offline" />
+          }
           @case('work'){
             <h3 tabindex="-1" id="work-list">{{alerts.length?'Needs you':'Nothing needs you'}}</h3>
             @for(a of alerts;track a.id){<button class="row amber decision" [id]="'work-'+a.id" (click)="inspect(a)"><span>{{a.label}} · {{label(a.scope)}}@if(a.expires){<small>Until {{a.expires|date:'medium'}}</small>}</span></button>}
