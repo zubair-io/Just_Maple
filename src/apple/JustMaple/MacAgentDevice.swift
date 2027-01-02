@@ -22,6 +22,7 @@ struct AgentIdentity: Codable {
     private(set) var keyUnavailable = false
     private var polling: Task<Void, Never>?
     private var workPolling: Task<Void, Never>?
+    private var codePolling: Task<Void, Never>?
     private var modelReady = false
     private var modelURL: URL? {
         guard let raw = UserDefaults.standard.string(forKey: modelSetting) else { return nil }
@@ -343,6 +344,43 @@ struct AgentIdentity: Codable {
         _ = try await request("/device/receipt", body: body)
     }
 
+    private func receiveCodingWork() async throws {
+        guard identity != nil else { return }
+        let data = try await request("/device/code-next")
+        guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let job = response["request"] as? [String: Any] else { return }
+        guard let id = job["id"] as? String, let lease = job["lease"] as? String,
+              let generation = job["generation"] as? Int,
+              let root = job["root"] as? String,
+              let repository = job["repository"] as? String,
+              let deadline = job["deadline"] as? Double else {
+            throw URLError(.badServerResponse)
+        }
+        let claim: [String: Any] = ["id": id, "generation": generation, "lease": lease]
+        let check = try await request("/device/code-check",
+                                      body: JSONSerialization.data(withJSONObject: claim))
+        guard let status = try JSONSerialization.jsonObject(with: check) as? [String: Any],
+              status["active"] as? Bool == true else { return }
+        var receipt = claim
+        do {
+            guard deadline > Date().timeIntervalSince1970 * 1000 else {
+                throw URLError(.timedOut)
+            }
+            let detail = try await Task.detached(priority: .utility) {
+                try MacCodeSandbox.prepare(root: root, repository: repository,
+                                           job: id, generation: generation)
+            }.value
+            receipt["outcome"] = "prepared"
+            receipt["detail"] = detail
+        } catch {
+            receipt["outcome"] = "blocked"
+            receipt["detail"] = (error as? MacCodeSandbox.Failure)?.errorDescription ??
+                "Isolated Mac preparation could not finish"
+        }
+        _ = try await request("/device/code-receipt",
+                              body: JSONSerialization.data(withJSONObject: receipt))
+    }
+
     func offerRepository(root: String, repository: String, space: String,
                          epoch: Int) async throws {
         let body = try JSONSerialization.data(withJSONObject: [
@@ -373,6 +411,13 @@ struct AgentIdentity: Codable {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
+        codePolling = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await self?.receiveCodingWork() }
+                catch { /* The server owns the visible job state and retries. */ }
+                do { try await Task.sleep(for: .seconds(2)) } catch { break }
+            }
+        }
     }
 
     func stop() {
@@ -380,6 +425,8 @@ struct AgentIdentity: Codable {
         polling = nil
         workPolling?.cancel()
         workPolling = nil
+        codePolling?.cancel()
+        codePolling = nil
     }
 }
 #endif

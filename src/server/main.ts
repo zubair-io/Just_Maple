@@ -24,7 +24,7 @@ import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
 import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
-import { claimCodeJob, codeJobAction, codeJobReceipt, codeJobs, codingHost, revokeCodeSource } from './coding-plugin'
+import { activeCodeJob, claimCodeJob, codeJobAction, codeJobReceipt, codeJobs, codingHost, revokeCodeSource } from './coding-plugin'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -106,7 +106,8 @@ async function handle(req: Request, audit: AuditContext) {
       'coding', 'offer', { device: proof.device, root: offer.root,
         repository: offer.repository }, word(offer.key)))
   }
-  if (path === '/device/code-next' || path === '/device/code-receipt') {
+  if (path === '/device/code-next' || path === '/device/code-receipt' ||
+      path === '/device/code-check') {
     const proof = await authenticateAgentDevice(req, path)
     audit.actor = proof.person
     if (path === '/device/code-next') {
@@ -116,6 +117,8 @@ async function handle(req: Request, audit: AuditContext) {
     let receipt: any
     try { receipt = JSON.parse(Buffer.from(proof.body).toString()) }
     catch { requireThat(false, 'Invalid coding receipt', 400) }
+    if (path === '/device/code-check')
+      return json(activeCodeJob(proof.person, proof.device, receipt))
     return json(codeJobReceipt(proof.person, proof.device, receipt))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)

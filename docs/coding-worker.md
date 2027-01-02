@@ -19,6 +19,37 @@ alone proves the requested result. This stage deliberately exposes no chat
 or UI action that would imply a working code executor. The native executor
 and Temporal sequence remain #162 work.
 
+## Mac preparation stage (#167)
+
+The registered Mac now polls coding jobs independently of model readiness. A
+signed claim is checked again before preparation, and its final receipt is
+checked by the server. The Mac re-resolves the selected path and compares the
+exact Git top-level root, GitHub origin and HEAD. The app never accepts a
+command or executable from the job brief. It looks up the reviewed local
+`paperaero:local` image and checks its expected image ID; an absent or
+changed image blocks the job. The image is not pulled during preparation.
+
+For each job generation, the app makes a private directory under Application
+Support. Apple container runs Git with a read-only `/source` mount, a writable
+`/work` mount, a read-only container root, tmpfs at `/tmp`, no DNS or network,
+two CPUs and 2 GB memory. It does not pass Keychain, an SSH agent or host
+environment variables. Fixed Git arguments clone a bare repository without
+hardlinks and create a detached worktree in `/work`. A second attempt on the
+same generation inspects that worktree rather than making a second one. Each
+process has a 60-second timeout and a 64 KiB output cap. A mismatch or missing
+sandbox returns `blocked`; a successful preparation returns `prepared`, which
+the server records as `verifying`, never `complete`.
+
+The local disposable-repository trial used the actual Apple container CLI and
+image on the Mac. It proved worktree reuse, unchanged source file and Git
+status, and refusal of a changed origin or image. A signed-device protocol
+test covered claim, active check and receipt. The Mac app built in Xcode. This
+is not an end-to-end coding result: the app has not run a model, changed code,
+executed tests, or opened a PR. The private job directory currently needs a
+bounded retention and cleanup policy. In-flight preparation is fenced at
+receipt after revocation but is not yet interrupted mid-command. The image is
+available on this Mac only; distribution or setup on another Mac remains.
+
 ## User journey
 
 1. In a shared Space, a member asks the coordinator to fix an issue. The

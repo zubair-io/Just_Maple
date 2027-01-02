@@ -7,6 +7,10 @@ enum MacCodeSource {
         let command = Process()
         command.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         command.arguments = ["-C", folder] + arguments
+        command.environment = ["HOME": "/tmp", "PATH": "/usr/bin:/bin",
+                               "GIT_CONFIG_NOSYSTEM": "1",
+                               "GIT_CONFIG_GLOBAL": "/dev/null",
+                               "GIT_TERMINAL_PROMPT": "0"]
         let output = Pipe()
         command.standardOutput = output
         command.standardError = FileHandle.nullDevice
@@ -49,6 +53,13 @@ enum MacCodeSource {
               let remote = gitValue(root, ["config", "--get", "remote.origin.url"]),
               let repository = githubRepository(remote) else { return nil }
         return (root, repository)
+    }
+
+    static func head(_ root: String) -> String? {
+        guard let value = gitValue(root, ["rev-parse", "--verify", "HEAD"]),
+              value.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil
+        else { return nil }
+        return value
     }
 }
 #endif
