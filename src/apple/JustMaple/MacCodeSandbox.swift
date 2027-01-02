@@ -60,7 +60,7 @@ if len(encoded.encode('utf-8')) > 18000:
 print(encoded)
 """#
     nonisolated private static let listTool = #"""
-import json, os, stat, subprocess, sys, tempfile
+import json, os, select, stat, subprocess, sys, time
 request = json.loads(sys.argv[1])
 path, after = request['path'], request['after']
 if (not isinstance(path, str) or len(path.encode('utf-8')) > 200 or
@@ -84,46 +84,61 @@ args = ['/usr/bin/git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev
         '-C', '/work/job', 'ls-files', '--cached', '-z', '--']
 if path:
     args.append(':(literal)' + path + '/')
-with tempfile.TemporaryFile() as output:
-    result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=output,
-        stderr=subprocess.DEVNULL, timeout=25)
-    if result.returncode:
-        raise ValueError('tracked files unavailable')
-    size = output.tell()
-    output.seek(0)
-    data = output.read(4 * 1024 * 1024)
-truncated = size > len(data)
-if truncated:
-    data = data[:data.rfind(b'\0') + 1]
 prefix = path + '/' if path else ''
-children = set()
-for raw in data.split(b'\0'):
-    if not raw:
-        continue
-    try:
-        name = raw.decode('utf-8')
-    except UnicodeDecodeError:
-        continue
-    if not name.startswith(prefix):
-        continue
-    child = name[len(prefix):].split('/')[0]
-    if not child or len((prefix + child).encode('utf-8')) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in child):
-        continue
-    if child.lower() in ('.git', '.ssh') or child.lower().startswith('.env') or child.lower().endswith(('.pem', '.key')):
-        continue
-    children.add(child)
 entries = []
-for child in sorted(name for name in children if name > after):
-    try:
-        meta = os.stat(child, dir_fd=directory, follow_symlinks=False)
-    except OSError:
-        continue
-    kind = 'directory' if stat.S_ISDIR(meta.st_mode) else 'file' if stat.S_ISREG(meta.st_mode) else None
-    if kind:
-        entries.append({'name': child, 'kind': kind})
-    if len(entries) > 50:
-        truncated = True
-        break
+truncated = False
+previous = None
+pending = b''
+process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    stderr=subprocess.DEVNULL)
+deadline = time.monotonic() + 25
+try:
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError('tracked file listing timed out')
+        ready, _, _ = select.select([process.stdout], [], [], min(remaining, 1))
+        if not ready:
+            continue
+        chunk = os.read(process.stdout.fileno(), 65536)
+        if not chunk:
+            if pending or process.wait(timeout=2):
+                raise ValueError('tracked files unavailable')
+            break
+        segments = (pending + chunk).split(b'\0')
+        pending = segments.pop()
+        for raw in segments:
+            try:
+                name = raw.decode('utf-8')
+            except UnicodeDecodeError:
+                continue
+            if not name.startswith(prefix):
+                continue
+            child = name[len(prefix):].split('/')[0]
+            if child == previous:
+                continue
+            previous = child
+            if (not child or child <= after or len((prefix + child).encode('utf-8')) > 200 or
+                    any(ord(c) < 32 or ord(c) == 127 for c in child) or
+                    child.lower() in ('.git', '.ssh') or child.lower().startswith('.env') or
+                    child.lower().endswith(('.pem', '.key'))):
+                continue
+            try:
+                meta = os.stat(child, dir_fd=directory, follow_symlinks=False)
+            except OSError:
+                continue
+            kind = 'directory' if stat.S_ISDIR(meta.st_mode) else 'file' if stat.S_ISREG(meta.st_mode) else None
+            if kind:
+                entries.append({'name': child, 'kind': kind})
+            if len(entries) > 50:
+                truncated = True
+                break
+        if truncated:
+            break
+finally:
+    if process.poll() is None:
+        process.kill()
+        process.wait()
 os.close(directory)
 result = {'path': path, 'after': after, 'entries': entries[:50], 'truncated': truncated}
 encoded = json.dumps(result, ensure_ascii=False)
