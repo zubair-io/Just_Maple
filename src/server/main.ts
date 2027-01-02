@@ -15,6 +15,7 @@ import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, draftKey } from './auth'
+import { authenticateAgentDevice } from './agent-devices'
 import { command } from './api'
 import { controllers } from './work'
 import { connect, disconnect, models, share as shareProvider, unshare as unshareProvider } from './providers'
@@ -63,6 +64,12 @@ async function handle(req: Request, audit: AuditContext) {
     return json({})
   }
   requireThat(req.headers.get('host') === new URL(origin).host, 'Unexpected host', 403)
+  if (path === '/device/pulse') {
+    const proof = await authenticateAgentDevice(req, path)
+    requireThat(proof.body.length === 0, 'Unexpected device body', 400)
+    audit.actor = proof.person
+    return json({ at: Date.now() })
+  }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
   if ((path === '/events' || path === '/attention' || why) && req.method === 'GET') {
     const site = req.headers.get('Sec-Fetch-Site')

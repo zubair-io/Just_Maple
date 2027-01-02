@@ -1,5 +1,6 @@
 import { activeKey, removeKey, passkeys } from './passkeys'
 import { binding, issue, exchange } from './handoff'
+import { agentDevices, devicePublicKey, registerAgentDevice, revokeAgentDevice } from './agent-devices'
 import {
   generateRegistrationOptions,
   generateAuthenticationOptions,
@@ -21,6 +22,8 @@ const pending = new Map<
     invite: string
     native?: ReturnType<typeof binding>
     revoke?: string
+    agent?: { label: string; publicKey: Buffer }
+    agentRevoke?: string
     target?: string
     session?: string
   }
@@ -94,13 +97,20 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
     return Response.json({}, { headers: { 'Set-Cookie': cookie('', 0) } })
   }
   if (path === 'begin') {
-    requireThat(['login', 'register', 'native', 'revoke', 'addKey', 'removeKey'].includes(b.kind))
+    requireThat(['login', 'register', 'native', 'revoke', 'addKey', 'removeKey',
+      'agentRegister', 'agentRevoke'].includes(b.kind))
     const target = b.kind === 'removeKey' ? word(b.handle) : undefined
-    const current = target || b.kind === 'addKey' ? activeKey(me, me?.session) : null
+    const current = target || ['addKey', 'agentRegister', 'agentRevoke'].includes(b.kind)
+      ? activeKey(me, me?.session) : null
     if (target) requireThat(passkeys(me).some((k) => !k.current && k.handle === target))
     const native = b.kind === 'native' ? binding(b.native) : undefined
     const revoke = b.kind === 'revoke' ? word(b.handle) : undefined
     if (revoke) requireThat(me?.active && devices(me).some((d) => d.handle === revoke && !d.current))
+    const agent = b.kind === 'agentRegister'
+      ? { label: word(b.name, 60), publicKey: devicePublicKey(b.publicKey) } : undefined
+    const agentRevoke = b.kind === 'agentRevoke' ? word(b.device) : undefined
+    if (agentRevoke) requireThat(agentDevices(me.id).some((d: any) => d.id === agentRevoke && !d.revoked),
+      'Device unavailable', 409)
     const register = b.kind === 'register'
     const key = id(),
       user = id(),
@@ -135,6 +145,8 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
       kind: b.kind,
       native,
       revoke,
+      agent,
+      agentRevoke,
       target,
       session: me?.session,
       invite: invite?.id || '',
@@ -236,6 +248,18 @@ export async function auth(path: string, b: any, me: any, request?: Request) {
         return Response.json({ key, options })
       })
       .immediate()
+  }
+  if (item.kind === 'agentRegister' || item.kind === 'agentRevoke') {
+    requireThat(activeKey(me, item.session!) === c.id && me.id === c.person,
+      'Use the current passkey', 403)
+    return db.transaction(() => {
+      requireThat(activeKey(me, item.session!) === c.id, 'Passkey changed', 409)
+      requireThat(run('UPDATE credentials SET counter=? WHERE id=? AND counter=?',
+        result.authenticationInfo.newCounter, c.id, c.counter).changes, 'Passkey changed', 409)
+      return Response.json(item.agent
+        ? registerAgentDevice(me.id, c.id, item.agent.label, item.agent.publicKey)
+        : revokeAgentDevice(me.id, item.agentRevoke!))
+    }).immediate()
   }
   return db
     .transaction(() => {
