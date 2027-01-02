@@ -346,12 +346,13 @@ function checkedListing(detail: string, input: string) {
       proof.entries.every((entry: any) => entry &&
         typeof entry.name === 'string' && entry.name.length > 0 &&
         !entry.name.includes('/') &&
-        entry.name > proof.after &&
+        Buffer.compare(Buffer.from(entry.name), Buffer.from(proof.after)) > 0 &&
         safeCodingPath([requested.path, entry.name].filter(Boolean).join('/')) &&
         (entry.kind === 'file' || entry.kind === 'directory')) &&
       new Set(proof.entries.map((entry: any) => entry.name)).size === proof.entries.length &&
       proof.entries.every((entry: any, index: number) =>
-        index === 0 || proof.entries[index - 1].name < entry.name) &&
+        index === 0 || Buffer.compare(Buffer.from(proof.entries[index - 1].name),
+          Buffer.from(entry.name)) < 0) &&
       Buffer.byteLength(detail) <= 8192,
     'Invalid file listing', 400)
     return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })

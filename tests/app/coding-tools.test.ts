@@ -117,6 +117,18 @@ test('a signed file listing cannot disclose a protected or mismatched path', () 
   }
 })
 
+test('file listing order follows UTF-8 filenames across Unicode planes', () => {
+  const { owner, member, device, job } = prepared()
+  queueCodeTool(member, job.id, id(), 'list', {})
+  const claim = claimCodeTool(owner, device) as any
+  const detail = JSON.stringify({ path: '', after: '', entries: [
+    { name: '\uE000.ts', kind: 'file' }, { name: '🚀.ts', kind: 'file' } ],
+    truncated: false })
+  expect(codeToolReceipt(owner, device, { id: claim.id,
+    generation: claim.generation, lease: claim.lease,
+    outcome: 'success', detail })).toEqual({ accepted: true, state: 'completed' })
+})
+
 test('a fixed Mac check returns bounded diff evidence for one isolated revision', () => {
   const { owner, member, device, space, job } = prepared()
   expect(() => queueCodeTool(member, job.id, id(), 'verify', { command: 'npm test' }))
