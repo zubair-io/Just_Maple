@@ -20,7 +20,7 @@ use jm_ink::fence::{find_ink_fence, write_ink_fence};
 use jm_ink::merge::{merge_page_ink, merge_strokes, OnConflict, StrokeMergeInput};
 use jm_ink::outline::{discs_distance, drawn_with_pressure, even_points, pressure_discs, Disc};
 use jm_ink::stroke::{self, Ink, Point, Shape};
-use js_sys::{Array, Float64Array, Object, Reflect};
+use js_sys::{Array, Float64Array, Object, Reflect, Uint32Array};
 use serde_json::{Map, Value};
 use wasm_bindgen::prelude::*;
 
@@ -212,6 +212,28 @@ pub fn element_lines(stroke_json: &str) -> Result<Array, JsError> {
 #[wasm_bindgen(js_name = distanceToElement)]
 pub fn distance_to_element(stroke_json: &str, x: f64, y: f64) -> Result<f64, JsError> {
     Ok(stroke::distance_to_element(&json_in(stroke_json)?, (x, y)))
+}
+
+/// Indices of canvas strokes touched by an eraser path (`x, y` pairs).
+#[wasm_bindgen(js_name = erasedBy)]
+pub fn erased_by(
+    strokes_json: &str,
+    path: &[f64],
+    radius: f64,
+    step: f64,
+) -> Result<Uint32Array, JsError> {
+    if !radius.is_finite() || radius <= 0.0 || !step.is_finite() || step <= 0.0 {
+        return Err(JsError::new("invalid eraser size"));
+    }
+    let strokes = json_in(strokes_json)?;
+    let strokes = strokes
+        .as_array()
+        .ok_or_else(|| JsError::new("strokes must be an array"))?;
+    let taken: Vec<u32> = jm_ink::erase::erased_by(strokes, &pairs_in(path), radius, step)
+        .into_iter()
+        .map(|index| index as u32)
+        .collect();
+    Ok(Uint32Array::from(taken.as_slice()))
 }
 
 /// Whether a lasso (`x, y` pairs) takes the element.

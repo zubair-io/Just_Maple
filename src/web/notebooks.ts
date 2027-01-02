@@ -3,12 +3,13 @@ import { FormsModule } from '@angular/forms'
 import { Editor, Mark } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { api } from './delivery'
-import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk } from './notebook-ink'
+import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type InkTool, type PageInk } from './notebook-ink'
 import { combinePage, readablePage } from './notebook-merge'
 import { NotebookPresence } from './notebook-presence'
 import { PaperRhythm } from './notebook-paper-rhythm'
 import { DEFAULT_INK_COLOR, InkMark } from './notebook-text-ink/ink-mark'
 import { NotebookTextInkOverlay } from './notebook-text-ink/overlay'
+import { currentStyle, cycleStyleMenuKey, revealInkTool, styleLabel, textStyles } from './notebook-toolbar'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' }],
@@ -162,13 +163,15 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
             @for(style of textStyles;track style.id){<button role="menuitemradio" [attr.aria-checked]="currentStyle===style.id" (mousedown)="$event.preventDefault()" (click)="chooseStyle(style.id)">{{style.label}}</button>}
           </div>}
           <div class="toolbar" role="toolbar" aria-label="Writing tools">
-            <div class="toolbar-tools">
+            <div #toolbarTools class="toolbar-tools">
             <button #styleTrigger aria-label="Text style" aria-haspopup="menu" [attr.aria-expanded]="showStyles" [disabled]="!canEditPage" (mousedown)="$event.preventDefault()" (click)="toggleStyles()">{{styleLabel}}⌄</button>
             <button aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
             <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
             <button aria-label="Underline" [attr.aria-pressed]="editor?.isActive('underline')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleMark('underline').run()"><u>U</u></button>
             <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
-            <button aria-label="Draw ink" [attr.aria-pressed]="inkMode" [disabled]="!canEditPage" (click)="toggleInk()">✎</button>
+            <button data-ink-tool="pen" aria-label="Pen" title="Pen: write on top of the page" [attr.aria-pressed]="inkTool==='pen'" [disabled]="!canEditPage" (click)="chooseInkTool('pen')">✎</button>
+            <button data-ink-tool="highlighter" aria-label="Highlighter" title="Highlighter" [attr.aria-pressed]="inkTool==='highlighter'" [disabled]="!canEditPage" (click)="chooseInkTool('highlighter')"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M2 14.5h12" stroke="#f5c400" stroke-width="2.5" stroke-linecap="round"/><path d="M10 1.5l3 3-5.5 5.5H4.5V7z M4.5 10l-1.5 2h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+            @if (inkTool) {<button data-ink-tool="eraser" aria-label="Eraser" title="Eraser: removes ink it touches" [attr.aria-pressed]="inkTool==='eraser'" [disabled]="!canEditPage" (click)="chooseInkTool('eraser')"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M9.5 2.5l4 4-6.5 6.5H4l-2-2a1 1 0 010-1.4z M6 6l4 4 M8 13h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>}
             <button aria-label="Circle selected words" [disabled]="!canEditPage || !editor || editor.state.selection.empty" (click)="editor?.chain().focus().setInkMark({shape:'circle',color:inkColor}).run()">◯</button>
             </div>
             @if (!historical && !page.source_document) {<button class="save-page" aria-label="Save page" [disabled]="!canEditPage || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
@@ -215,6 +218,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   }
   @ViewChild('styleMenu') styleMenu?: ElementRef<HTMLElement>
   @ViewChild('styleTrigger') styleTrigger?: ElementRef<HTMLElement>
+  @ViewChild('toolbarTools') toolbarTools?: ElementRef<HTMLElement>
   @ViewChild('titleInput') titleInput?: ElementRef<HTMLInputElement>
   @ViewChild('inkCanvas') set inkCanvas(host: ElementRef<HTMLCanvasElement> | undefined) {
     this.inkLayer?.dispose()
@@ -223,7 +227,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       (error) => this.fail(error),
       (points) => this.textInk?.recognize(points) ?? false) : undefined
     this.inkLayer?.setInk(this.inkData)
-    this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
+    this.inkLayer?.setTool(this.canEditPage ? this.inkTool : null)
   }
   private readonly cd = inject(ChangeDetectorRef)
   editor?: Editor
@@ -232,7 +236,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   private inkLayer?: NotebookInkCanvas
   private readonly presence = new NotebookPresence()
   inkData: PageInk = blankInk()
-  inkMode = false
+  inkTool: InkTool = null
   books: any[] = []
   legacy: { document: string; title: string; status: string }[] = []
   book: any = null
@@ -250,20 +254,9 @@ export class Notebooks implements OnChanges, OnDestroy {
   versions: any[] = []
   showVersions = false
   showStyles = false
-  readonly textStyles = [{ id: 'paragraph', label: 'Text' }, { id: 'h1', label: 'Heading 1' },
-    { id: 'h2', label: 'Heading 2' }, { id: 'h3', label: 'Heading 3' },
-    { id: 'quote', label: 'Quote' }, { id: 'code', label: 'Code block' },
-    { id: 'numbered', label: 'Numbered list' }]
-  get currentStyle() {
-    if (!this.editor) return 'paragraph'
-    for (const level of [1, 2, 3]) if (this.editor.isActive('heading', { level })) return `h${level}`
-    if (this.editor.isActive('blockquote')) return 'quote'
-    if (this.editor.isActive('codeBlock')) return 'code'
-    if (this.editor.isActive('orderedList')) return 'numbered'
-    return 'paragraph'
-  }
-  get styleLabel() { return ({ paragraph: 'Text', h1: 'H1', h2: 'H2', h3: 'H3',
-    quote: 'Quote', code: 'Code', numbered: '1.' } as Record<string, string>)[this.currentStyle] }
+  readonly textStyles = textStyles
+  get currentStyle() { return currentStyle(this.editor) }
+  get styleLabel() { return styleLabel(this.currentStyle) }
   toggleStyles() {
     this.showStyles = !this.showStyles
     this.cd.detectChanges()
@@ -276,15 +269,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.editor?.commands.focus()
     this.cd.markForCheck()
   }
-  styleKey(event: KeyboardEvent) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    const options = Array.from(this.styleMenu?.nativeElement.querySelectorAll('button') ?? [])
-    const current = options.indexOf(document.activeElement as HTMLButtonElement)
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 :
-      (current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
-    event.preventDefault()
-    options[next]?.focus()
-  }
+  styleKey(event: KeyboardEvent) { cycleStyleMenuKey(this.styleMenu?.nativeElement, event) }
   @HostListener('document:pointerdown', ['$event']) styleOutside(event: PointerEvent) {
     if (!this.showStyles) return
     const target = event.target as Node
@@ -362,7 +347,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     const versionChanged = this.notebookVersion !== this.seenVersion
     this.seenVersion = this.notebookVersion
     this.editor?.setEditable(this.canEditPage)
-    this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
+    this.inkLayer?.setTool(this.canEditPage ? this.inkTool : null)
     if (!grantChanged && !versionChanged) { this.syncPresence(); return }
     this.grant = grant
     const request = ++this.request
@@ -445,7 +430,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.mergeNotice = ''
     this.presence.stop()
     this.inkData = blankInk(); this.inkLayer?.setInk(this.inkData)
-    this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
+    this.inkLayer?.setTool(this.canEditPage ? this.inkTool : null)
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
   async openPage(page: any, version?: number) {
     try {
@@ -465,7 +450,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.syncPresence()
       this.confirmDiscard = false
       this.editor?.setEditable(this.canEditPage)
-      this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
+      this.inkLayer?.setTool(this.canEditPage ? this.inkTool : null)
       this.versions = await api('notebooks', { action: 'versions', scope: this.here.id,
         epoch: this.here.epoch, page: page.id })
     } catch (error) { this.fail(error) }
@@ -532,14 +517,20 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.page = this.latest
     this.inkLayer?.setInk(this.inkData); this.latest = null; this.key = ''; this.problem = '';
     this.mergeNotice = ''; this.markSaved(); this.syncPresence() }
-  async toggleInk() {
+  async chooseInkTool(tool: Exclude<InkTool, null>) {
     if (!this.canEditPage) return
     try {
       await inkRules()
-      this.inkMode = !this.inkMode
-      this.inkLayer?.setEnabled(this.inkMode)
-      this.cd.markForCheck()
+      this.inkTool = this.inkTool === tool ? null : tool
+      this.inkLayer?.setTool(this.inkTool)
+      this.cd.detectChanges()
+      revealInkTool(this.toolbarTools?.nativeElement, tool)
     } catch (error) { this.fail(error) }
+  }
+  @HostListener('window:resize') onResize() {
+    if (this.inkTool) requestAnimationFrame(() => {
+      if (this.inkTool) revealInkTool(this.toolbarTools?.nativeElement, this.inkTool)
+    })
   }
   async restore() {
     if (!this.canWrite || !this.device || !this.historical || this.page.source_document || this.busy) return

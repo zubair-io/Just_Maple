@@ -1,9 +1,11 @@
 export type PageInk = { origin: 'editor'; strokes: Record<string, any>[]; deleted: string[] }
+export type InkTool = 'pen' | 'highlighter' | 'eraser' | null
 
 type InkWasm = {
   default: () => Promise<unknown>
   finishStroke: (ink: string, points: Float64Array, tolerance: number) => string | undefined
   placedPoints: (stroke: string) => Float64Array
+  erasedBy: (strokes: string, path: Float64Array, radius: number, step: number) => Uint32Array
   mergeStrokes: (input: string) => string
 }
 
@@ -39,7 +41,7 @@ export class NotebookInkCanvas {
   private readonly context: CanvasRenderingContext2D
   private readonly observer: ResizeObserver
   private readonly theme: MutationObserver
-  private enabled = false
+  private tool: InkTool = null
   private points: number[][] = []
   private pointer: number | null = null
   private ink: PageInk = blankInk()
@@ -65,10 +67,16 @@ export class NotebookInkCanvas {
   }
 
   setInk(ink: PageInk) { this.ink = structuredClone(ink); this.draw() }
-  setEnabled(enabled: boolean) {
-    this.enabled = enabled
-    this.canvas.style.pointerEvents = enabled ? 'auto' : 'none'
-    this.canvas.style.touchAction = enabled ? 'none' : 'auto'
+  setTool(tool: InkTool) {
+    if (!tool && this.pointer !== null) {
+      if (this.canvas.hasPointerCapture(this.pointer)) this.canvas.releasePointerCapture(this.pointer)
+      this.pointer = null
+      this.points = []
+      this.draw()
+    }
+    this.tool = tool
+    this.canvas.style.pointerEvents = tool ? 'auto' : 'none'
+    this.canvas.style.touchAction = tool ? 'none' : 'auto'
   }
   dispose() {
     this.observer.disconnect()
@@ -99,7 +107,7 @@ export class NotebookInkCanvas {
     return point
   }
   private down = (event: PointerEvent) => {
-    if (!this.enabled || !this.rules || this.pointer !== null) return
+    if (!this.tool || !this.rules || this.pointer !== null) return
     event.preventDefault()
     this.pointer = event.pointerId
     this.points = [this.point(event)]
@@ -111,14 +119,29 @@ export class NotebookInkCanvas {
     this.draw()
   }
   private up = (event: PointerEvent) => {
-    if (event.pointerId !== this.pointer || !this.rules) return
+    if (event.pointerId !== this.pointer || !this.rules || !this.tool) return
     this.points.push(this.point(event))
     this.pointer = null
     try {
-      if (!this.recognize(this.points)) {
+      if (this.tool === 'eraser') {
+        const path = new Float64Array(this.points.flatMap(([x, y]) => [x, y]))
+        const touched = this.rules.erasedBy(JSON.stringify(this.ink.strokes), path, 10, 3)
+        const deleted = new Set(this.ink.deleted)
+        for (const index of touched) {
+          const stroke = this.ink.strokes[index]
+          if (stroke?.id) deleted.add(stroke.id)
+        }
+        if (deleted.size !== this.ink.deleted.length) {
+          this.ink = { ...this.ink, deleted: [...deleted] }
+          this.changed(structuredClone(this.ink))
+        }
+      } else if (this.tool === 'highlighter' || !this.recognize(this.points)) {
         const flat = new Float64Array(this.points.flatMap((point) =>
           [point[0], point[1], point.length === 3 ? point[2] : NaN]))
-        const stroke = this.rules.finishStroke(JSON.stringify({ color: '#222222', tone: 'text', width: 2.5 }),
+        const highlighter = this.tool === 'highlighter'
+        const stroke = this.rules.finishStroke(JSON.stringify(highlighter
+          ? { color: '#f5c400', tool: 'highlighter', width: 18 }
+          : { color: '#222222', tone: 'text', width: 2.5 }),
           flat, 0.25)
         if (stroke) {
           this.ink = { ...this.ink, strokes: [...this.ink.strokes, JSON.parse(stroke)] }
@@ -147,24 +170,31 @@ export class NotebookInkCanvas {
       if (deleted.has(stroke.id)) continue
       try {
         const points = this.rules.placedPoints(JSON.stringify(stroke))
-        this.path(points, stroke.tone === 'text' ? color : stroke.color, stroke.width || 2.5)
+        this.path(points, stroke.tone === 'text' ? color : stroke.color,
+          stroke.width || 2.5, stroke.tool === 'highlighter')
       } catch (error) { this.failed(error); return }
     }
     if (this.points.length) {
       const points = new Float64Array(this.points.flatMap((point) => [point[0], point[1], NaN]))
-      this.path(points, color, 2.5)
+      this.path(points, this.tool === 'highlighter' ? '#f5c400' : color,
+        this.tool === 'eraser' ? 20 : this.tool === 'highlighter' ? 18 : 2.5,
+        this.tool !== 'pen')
     }
   }
-  private path(points: Float64Array, color: string, width: number) {
+  private path(points: Float64Array, color: string, width: number, translucent = false) {
     if (points.length < 3) return
     this.context.beginPath()
     this.context.moveTo(points[0], points[1])
     for (let index = 3; index < points.length; index += 3)
       this.context.lineTo(points[index], points[index + 1])
     this.context.strokeStyle = color
+    const theme = document.documentElement.dataset['theme']
+    const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+    this.context.globalAlpha = translucent ? (dark ? 0.5 : 0.36) : 1
     this.context.lineWidth = width
     this.context.lineCap = 'round'
     this.context.lineJoin = 'round'
     this.context.stroke()
+    this.context.globalAlpha = 1
   }
 }
