@@ -92,6 +92,8 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
               @if (peerEditors.length) {<p role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
             </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
+            @if (page.why?.verified) {<p role="status">Verified transfer · {{page.why.count}} approved {{page.why.count===1?'item':'items'}} · saved by {{page.why.savedBy}}</p>}
+            @if (page.why && !page.why.verified) {<p role="alert">This transfer could not be verified. Check its history before relying on it.</p>}
             @if (page.removed) {<p role="status">Content removed</p>}
             @if (historical) {
               <p role="status">Viewing an earlier revision. Restoring creates a new revision and keeps the full history.</p>

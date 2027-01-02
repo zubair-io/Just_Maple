@@ -1,5 +1,5 @@
-import { checkedRevision } from './transfer-proof'
-import { all, append, db, run } from './store'
+import { checkedRevision, transferProof } from './transfer-proof'
+import { all, append, db, one, run } from './store'
 
 // Store references and the state at the time of the question. The visible result is rebuilt from authorized records
 // so a chat transcript cannot preserve access to a revoked Space.
@@ -24,6 +24,17 @@ export function requestStatus(actor: string, scope: string, text: string) {
 
 function evidence(j: any) {
   const r = j.receipt
+  if (r?.verifier === 'notebook-checklist-v1') {
+    const proof = transferProof(j.doc, r.version, j.target)
+    if (!proof?.verified)
+      return { detail: 'I could not verify the saved Notebook page. Check the destination before relying on it.' }
+    const page = one(`SELECT p.head,s.name destination FROM notebook_pages p
+      JOIN notebooks n ON n.id=p.notebook JOIN spaces s ON s.id=n.space WHERE p.id=? AND n.space=?`,
+    j.doc, j.target)
+    const newer = page?.head > r.version ? ' A newer page revision exists.' : ''
+    return { detail: `${proof.savedBy} saved ${r.count} approved item${r.count === 1 ? '' : 's'} in ${page.destination}. Notebook revision ${r.version} matches the checked copy.${newer}`,
+      link: { scope: j.target, doc: j.doc, version: r.version, kind: 'page' } }
+  }
   const revision = checkedRevision(j)
   if (!revision) {
     return { detail: 'I could not verify the saved revision. Check the destination before relying on it.' }

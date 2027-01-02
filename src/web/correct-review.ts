@@ -33,7 +33,7 @@ import { Component, input, output } from '@angular/core'
             }
           </p>
           <div class="acts">
-            <button class="pill go" [disabled]="!valid()" (click)="submit()">Recheck documents</button>
+            <button class="pill go" [disabled]="!valid()" (click)="submit()">Recheck {{job().reviewScope.resource==='page'?'pages':'documents'}}</button>
             <button class="pill" (click)="editing = null">Cancel</button>
           </div>
         </fieldset>
@@ -89,7 +89,7 @@ export class CorrectReview {
     return this.job().target ? this.spaces().find((s) => s.id === this.job().target)?.name : 'Private'
   }
   title(d: any) {
-    return this.source()?.docs.find((a: any) => a.id === d.id)?.title || 'Unavailable'
+    return d.title || this.source()?.docs.find((a: any) => a.id === d.id)?.title || 'Unavailable'
   }
   titles() {
     return this.job()

@@ -1,4 +1,7 @@
 import { access, all, db, documentHeads, id, one, requireThat, run } from './store'
+import { notebookReviewInputs } from './notebook-input'
+import { notebookHost } from './notebook-plugin'
+import { notebookDestination } from './notebook-target'
 
 export const reviewLifetime = 24 * 60 * 60 * 1000
 
@@ -83,26 +86,37 @@ export function renewReview(actor: string, b: any) {
     409,
   )
   const old = JSON.parse(j.inputs)
-  const docs = documentHeads(j.source)
+  const pages = old.pages ? notebookReviewInputs(actor, j.source, source.epoch)
+    .filter(({ id }) => !old.limited || old.pages.some((saved: any) => saved.id === id))
+    .map(({ id, head }) => ({ id, head })) : undefined
+  if (old.pages && old.limited) requireThat(pages?.length === old.pages.length,
+    'Notebook page set changed. Start a new review.', 409)
+  const page = old.page ? notebookHost.invoke(actor, j.source, source.epoch,
+    'notebooks', 'read', { page: old.page.id }) as any : undefined
+  requireThat(!page?.removed, 'Notebook page content was removed.', 409)
+  const docs = pages || page ? [] : documentHeads(j.source)
     .filter((d) => !old.limited || old.docs.some((a: any) => a.id === d.id))
     .map(({ id, head }) => ({ id, head }))
   requireThat(
-    docs.length && (!old.limited || docs.length === old.docs.length),
-    'No documents left to review.',
+    (pages?.length || page?.head || docs.length) &&
+      (!old.limited || pages || page || docs.length === old.docs.length),
+    'No source pages or Documents left to review.',
     409,
   )
-  const dest = one(
+  const dest = old.targetKind === 'page' ? notebookDestination(j.target) : one(
     "SELECT id,head FROM documents WHERE space=? AND title='Acceptance checklist' ORDER BY rowid LIMIT 1",
     j.target,
   )
-  const inputs = { ...JSON.parse(j.inputs), docs }
+  if (old.targetKind === 'page') notebookHost.authorize(actor, j.target, target.epoch,
+    'notebooks', 'save')
+  const inputs = { ...old, docs, pages, page: page ? { id: page.id, head: page.head } : undefined }
   run('DELETE FROM review_parts WHERE job=?', j.id)
   run(
     `UPDATE jobs SET generation=generation+1,state='queued',updated=?,detail='Fresh review queued',
  attempt=NULL,findings=NULL,usage=NULL,inputs=?,doc=?,base=? WHERE id=?`,
     Date.now(),
     JSON.stringify(inputs),
-    dest?.id || id(),
+    (old.targetKind === 'page' ? dest?.page : dest?.id) || id(),
     dest?.head || 0,
     j.id,
   )
@@ -149,36 +163,44 @@ export function correctReview(actor: string, b: any) {
       409,
     )
   const previous = JSON.parse(j.inputs)
-  const docs = previous.docs.filter((d: any) => Array.isArray(b.docs) && b.docs.includes(d.id))
+  const references = previous.pages || (previous.page ? [previous.page] : previous.docs)
+  const docs = references.filter((d: any) => Array.isArray(b.docs) && b.docs.includes(d.id))
   requireThat(
     !previous.reply &&
       docs.length &&
       docs.length === b.docs.length &&
-      (docs.length !== previous.docs.length || b.target !== j.target),
-    'Choose a different destination or fewer documents.',
+      (docs.length !== references.length || b.target !== j.target),
+    'Choose a different destination or fewer resources.',
     409,
   )
-  const heads = documentHeads(j.source)
+  const heads = previous.pages || previous.page
+    ? notebookReviewInputs(actor, j.source, s.epoch)
+    : documentHeads(j.source)
   requireThat(
     docs.every((d: any) => heads.some((h) => h.id === d.id && h.head === d.head)),
-    'Documents changed. Start a new review.',
+    'Source changed. Start a new review.',
     409,
   )
-  const dest =
-    target &&
+  const dest = target && (previous.targetKind === 'page' ? notebookDestination(target.id) :
     one(
       "SELECT id,head FROM documents WHERE space=? AND title='Acceptance checklist' ORDER BY rowid LIMIT 1",
       target.id,
-    )
+    ))
+  if (target && previous.targetKind === 'page') notebookHost.authorize(actor, target.id,
+    target.epoch, 'notebooks', 'save')
   run('DELETE FROM review_parts WHERE job=?', j.id)
   run(
     `UPDATE jobs SET generation=generation+1,state='queued',updated=?,detail='Corrected review queued',
  attempt=NULL,findings=NULL,usage=NULL,inputs=?,target=?,targetEpoch=?,doc=?,base=? WHERE id=?`,
     Date.now(),
-    JSON.stringify({ ...previous, docs, limited: true }),
+    JSON.stringify({ ...previous,
+      docs: previous.pages || previous.page ? [] : docs,
+      pages: previous.pages ? docs : undefined,
+      page: previous.page ? docs[0] : undefined,
+      limited: true }),
     target?.id ?? null,
     target?.epoch ?? null,
-    dest?.id || id(),
+    (previous.targetKind === 'page' ? dest?.page : dest?.id) || id(),
     dest?.head || 0,
     j.id,
   )

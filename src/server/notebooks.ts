@@ -1,5 +1,6 @@
 import { access, all, db, hash, id, one, requireThat, run, word } from './store'
 import { assertPageImages } from './notebook-assets'
+import { transferProof } from './transfer-proof'
 
 export interface PageTree {
   schema: 1
@@ -200,7 +201,8 @@ export function readPage(actor: string, space: string, page: string, version?: n
     page, version ?? row.head)
   requireThat(revision)
   return { ...row, ...revision, removed: revision.tree === null,
-    tree: revision.tree === null ? { schema: 1, doc: { type: 'doc', content: [] } } : JSON.parse(revision.tree) as PageTree }
+    tree: revision.tree === null ? { schema: 1, doc: { type: 'doc', content: [] } } : JSON.parse(revision.tree) as PageTree,
+    why: revision.tree === null ? null : transferProof(row.id, revision.version, space) }
 }
 
 export function pageVersions(actor: string, space: string, page: string) {
