@@ -50,6 +50,28 @@ bounded retention and cleanup policy. In-flight preparation is fenced at
 receipt after revocation but is not yet interrupted mid-command. The image is
 available on this Mac only; distribution or setup on another Mac remains.
 
+## Bounded file tools (#169)
+
+After a `prepared` receipt, the server can queue one typed `read` or exact
+`replace` operation at a time for that job generation. The operation ID is
+idempotent, the job has a 200-operation budget, and every claim and receipt
+rechecks the current actor, Space, source, device and Code grant. Each tool has
+its own lease and deadline. Stopping the job or advancing its generation
+fences queued and claimed tools. `.git`, `.ssh`, `.env*`, PEM and key files are
+excluded from this model-facing path. The Mac polls these tools through signed
+device routes and checks the lease before starting.
+
+The Mac invokes a fixed Python file helper in the same no-network container.
+It opens every directory component and the file without following symlinks.
+Reads return at most 8 KiB of UTF-8 text. A replacement must find exactly one
+byte-for-byte original segment and leaves a 64 KiB maximum file; it is written
+to a temporary file, synced, then atomically renamed within the worktree.
+No model text becomes a shell command or executable. A local trial read and
+changed a disposable worktree while leaving its source unchanged; traversal,
+symlink and repeated replacement attempts failed. This is a tool foundation,
+not a coding model loop. Build/test commands still require their separate
+reviewed execution profile and permission decision.
+
 ## User journey
 
 1. In a shared Space, a member asks the coordinator to fix an issue. The

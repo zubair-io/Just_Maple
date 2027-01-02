@@ -43,6 +43,43 @@ import Foundation
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         let second = try MacCodeSandbox.prepare(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        let read = try MacCodeSandbox.fileOperation(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            command: "read", path: "README.md", base: base)
+        guard read.contains("The original checkout stays unchanged") else {
+            throw NSError(domain: "CodingSandboxTrial", code: 8)
+        }
+        let replacement = "An isolated edit stays in the worktree."
+        _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            command: "replace", path: "README.md", old: original,
+            replacement: replacement, base: base)
+        let worktree = base.appendingPathComponent("\(job.lowercased())-2/job/README.md")
+        guard try String(contentsOf: worktree, encoding: .utf8) == replacement else {
+            throw NSError(domain: "CodingSandboxTrial", code: 9)
+        }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "replace", path: "README.md", old: original,
+                replacement: replacement, base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 10)
+        } catch MacCodeSandbox.Failure.command { }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "read", path: "../source.git/config", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 11)
+        } catch MacCodeSandbox.Failure.command { }
+        let link = worktree.deletingLastPathComponent().appendingPathComponent("linked.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source
+            .appendingPathComponent("README.md"))
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "read", path: "linked.txt", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 12)
+        } catch MacCodeSandbox.Failure.command { }
         guard first == second,
               try String(contentsOf: source.appendingPathComponent("README.md"),
                          encoding: .utf8) == original,
@@ -77,7 +114,7 @@ import Foundation
                 generation: 2, base: base, imageName: "jm-unavailable-image:local")
             throw NSError(domain: "CodingSandboxTrial", code: 6)
         } catch MacCodeSandbox.Failure.image { }
-        print("Mac sandbox prepared and reused one isolated worktree; source unchanged; wrong origin and image refused")
+        print("Mac sandbox read and changed only its isolated worktree; source unchanged; traversal, symlink, changed origin and image refused")
     }
 }
 #endif

@@ -348,7 +348,10 @@ struct AgentIdentity: Codable {
         guard identity != nil else { return }
         let data = try await request("/device/code-next")
         guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let job = response["request"] as? [String: Any] else { return }
+              let job = response["request"] as? [String: Any] else {
+            try await receiveCodingTool()
+            return
+        }
         guard let id = job["id"] as? String, let lease = job["lease"] as? String,
               let generation = job["generation"] as? Int,
               let root = job["root"] as? String,
@@ -378,6 +381,48 @@ struct AgentIdentity: Codable {
                 "Isolated Mac preparation could not finish"
         }
         _ = try await request("/device/code-receipt",
+                              body: JSONSerialization.data(withJSONObject: receipt))
+    }
+
+    private func receiveCodingTool() async throws {
+        let data = try await request("/device/code-tool-next")
+        guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tool = response["request"] as? [String: Any] else { return }
+        guard let id = tool["id"] as? String, let job = tool["job"] as? String,
+              let generation = tool["generation"] as? Int,
+              let lease = tool["lease"] as? String,
+              let command = tool["command"] as? String,
+              let root = tool["root"] as? String,
+              let repository = tool["repository"] as? String,
+              let input = tool["input"] as? [String: Any],
+              let path = input["path"] as? String,
+              let deadline = tool["deadline"] as? Double else {
+            throw URLError(.badServerResponse)
+        }
+        let claim: [String: Any] = ["id": id, "generation": generation, "lease": lease]
+        let check = try await request("/device/code-tool-check",
+                                      body: JSONSerialization.data(withJSONObject: claim))
+        guard let status = try JSONSerialization.jsonObject(with: check) as? [String: Any],
+              status["active"] as? Bool == true else { return }
+        var receipt = claim
+        do {
+            guard deadline > Date().timeIntervalSince1970 * 1000 else {
+                throw URLError(.timedOut)
+            }
+            let old = input["old"] as? String
+            let replacement = input["replacement"] as? String
+            let detail = try await Task.detached(priority: .utility) {
+                try MacCodeSandbox.fileOperation(root: root, repository: repository,
+                    job: job, generation: generation, command: command, path: path,
+                    old: old, replacement: replacement)
+            }.value
+            receipt["outcome"] = "success"
+            receipt["detail"] = detail
+        } catch {
+            receipt["outcome"] = "blocked"
+            receipt["detail"] = "Isolated file operation could not finish"
+        }
+        _ = try await request("/device/code-tool-receipt",
                               body: JSONSerialization.data(withJSONObject: receipt))
     }
 
