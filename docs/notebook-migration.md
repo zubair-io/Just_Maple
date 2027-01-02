@@ -29,3 +29,8 @@ page revision, checks the current read grant before and after inference, and
 accepts findings only when their quoted text occurs in that revision. Invalid
 quotes retry once and then leave the job blocked. General Space reviews still
 use Documents until the full resource cutover passes the gates above.
+
+On a Mac with Ollama, `bun tests/macos/notebook-review-trial.mjs` exercises that
+page review with the first installed model and a disposable, synthetic Space.
+Set `JM_TEST_MODEL` to choose another installed model. This is a local model
+trial, not evidence for the hosted two-person release gate.
