@@ -127,7 +127,8 @@ export function readPage(actor: string, space: string, page: string, version?: n
   const row = one(`SELECT p.id,p.notebook,p.title,p.head,n.space FROM notebook_pages p
     JOIN notebooks n ON n.id=p.notebook WHERE p.id=? AND n.space=?`, page, space)
   requireThat(row)
-  const revision = one('SELECT version,title,tree,actor,at FROM notebook_revisions WHERE page=? AND version=?',
+  const revision = one(`SELECT r.version,r.title,r.tree,r.actor,p.name author,r.at
+    FROM notebook_revisions r JOIN people p ON p.id=r.actor WHERE r.page=? AND r.version=?`,
     page, version ?? row.head)
   requireThat(revision)
   return { ...row, ...revision, tree: JSON.parse(revision.tree) as PageTree }
@@ -137,13 +138,14 @@ export function pageVersions(actor: string, space: string, page: string) {
   access(actor, space)
   requireThat(one(`SELECT 1 FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
     WHERE p.id=? AND n.space=?`, page, space))
-  return all('SELECT version,title,actor,at FROM notebook_revisions WHERE page=? ORDER BY version DESC', page)
+  return all(`SELECT r.version,r.title,r.actor,p.name author,r.at FROM notebook_revisions r
+    JOIN people p ON p.id=r.actor WHERE r.page=? ORDER BY r.version DESC`, page)
 }
 
 export function searchPages(actor: string, space: string, query: string) {
   access(actor, space)
   const text = word(query, 200).replace(/"/g, '""')
-  return all(`SELECT p.id,p.title,p.head,substr(f.text,1,240) excerpt
+  return all(`SELECT p.id,p.notebook,p.title,p.head,substr(f.text,1,240) excerpt
     FROM notebook_fts f JOIN notebook_pages p ON p.id=f.page AND p.head=f.version
     JOIN notebooks n ON n.id=p.notebook
     WHERE n.space=? AND notebook_fts MATCH ? LIMIT 50`, space, '"' + text + '"')
