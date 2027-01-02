@@ -22,6 +22,8 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
     :host{display:block;max-width:850px;color:var(--ink);font:400 17px/26px Lato,Arial,sans-serif}
     .book-head{font:300 40px/44px Lato,Arial,sans-serif;margin:24px 0 8px}
     .book-meta{color:var(--i2);font-size:15px;margin:0 0 28px}
+    .migration-action{display:grid;justify-items:start;gap:12px;margin:0 0 24px}
+    .migration-action .book-meta{margin:0}
     .preview{display:block;width:100%;min-height:230px;text-align:left;padding:32px 36px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:repeating-linear-gradient(to bottom,transparent 0 25px,color-mix(in srgb,var(--ink) 7.5%,transparent) 25px 26px);background-color:var(--base)}
     .preview strong{display:block;font:300 28px/34px Lato,Arial,sans-serif;margin-bottom:20px}
     .preview small{font:400 17px/26px Lato,Arial,sans-serif;color:var(--i2)}
@@ -76,8 +78,10 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
     @if (problem) {<p role="alert">{{problem}}</p>}
     @if (!book) {
       @if (here.role==='owner' && readyLegacy) {
-        <p class="book-meta">{{readyLegacy}} existing {{readyLegacy===1?'document is':'documents are'}} ready to import as notebook pages. Originals stay readable.</p>
-        <button class="pill" [disabled]="busy || !device" (click)="migrate()">Import documents</button>
+        <div class="migration-action">
+          <p class="book-meta">Documents: {{newLegacy}} to import · {{appendableLegacy}} to update. Originals stay readable.</p>
+          <button class="pill" [disabled]="busy || !device" (click)="migrate()">{{newLegacy ? appendableLegacy ? 'Import and update documents' : 'Import documents' : 'Update imported documents'}}</button>
+        </div>
       }
       @if (here.role==='owner' && blockedLegacy) {
         <p role="status">{{blockedLegacy}} {{blockedLegacy===1?'document needs':'documents need'}} review before import.</p>
@@ -307,7 +311,9 @@ export class Notebooks implements OnChanges, OnDestroy {
 
   get canWrite() { return !this.offline && !this.here?.archived && this.here?.role !== 'viewer' }
   get canEditPage() { return this.canWrite && !this.historical && !this.page?.source_document && !this.page?.removed }
-  get readyLegacy() { return this.legacy.filter((entry) => entry.status === 'ready').length }
+  get newLegacy() { return this.legacy.filter((entry) => entry.status === 'ready').length }
+  get appendableLegacy() { return this.legacy.filter((entry) => entry.status === 'appendable').length }
+  get readyLegacy() { return this.newLegacy + this.appendableLegacy }
   get blockedLegacy() { return this.legacy.filter((entry) =>
     entry.status === 'changed' || entry.status === 'unavailable' || entry.status === 'too-large').length }
   get historical() { return this.page?.version && this.page.version < this.page.head }

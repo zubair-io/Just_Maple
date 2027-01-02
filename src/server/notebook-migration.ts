@@ -29,7 +29,7 @@ type Entry = {
   document: LegacyDocument
   revisions: LegacyRevision[]
   fingerprint: string
-  status: 'ready' | 'imported' | 'changed' | 'unavailable' | 'too-large'
+  status: 'ready' | 'appendable' | 'imported' | 'changed' | 'unavailable' | 'too-large'
 }
 
 const notebookId = (space: string) => 'imported-' + hash(space).slice(0, 32)
@@ -51,6 +51,38 @@ export function legacyText(tree: PageTree) {
   return (content ?? []).map((node) => node.type === 'hardBreak' ? '\n' : node.text ?? '').join('')
 }
 
+function appendable(space: string, document: LegacyDocument, revisions: LegacyRevision[], prior: any) {
+  if (prior.space !== space || prior.source_head > document.head ||
+      revisions.length !== document.head) return false
+  const page = one(`SELECT p.head,p.title,p.source_document,n.space FROM notebook_pages p
+    JOIN notebooks n ON n.id=p.notebook WHERE p.id=?`, prior.page)
+  if (!page || page.space !== space || page.head !== prior.source_head ||
+      page.source_document !== document.id || page.title !== document.title) return false
+  const links = all(`SELECT m.source_version,m.page_version,m.source_hash,r.actor,r.at,r.tree
+    FROM notebook_migration_revisions m JOIN notebook_revisions r
+      ON r.page=m.page AND r.version=m.page_version
+    WHERE m.document=? AND m.page=? ORDER BY m.source_version`, document.id, prior.page)
+  if (links.length !== prior.source_head) return false
+  for (let index = 0; index < revisions.length; index++) {
+    const revision = revisions[index]!
+    if (revision.version !== index + 1) return false
+    if (index >= prior.source_head) {
+      if (revision.body === null || JSON.stringify(legacyTree(revision.body)).length > 2_097_152)
+        return false
+      continue
+    }
+    const link = links[index]!
+    if (link.source_version !== revision.version || link.page_version !== revision.version ||
+        link.actor !== revision.actor || (revision.at !== null && link.at !== revision.at)) return false
+    if (revision.body === null) {
+      if (link.tree !== null || !one(`SELECT 1 FROM erasures
+        WHERE kind='revision' AND ref=? AND version=?`, document.id, revision.version)) return false
+    } else if (link.source_hash !== hash(revision.body) ||
+      link.tree !== JSON.stringify(legacyTree(revision.body))) return false
+  }
+  return true
+}
+
 function entries(space: string): Entry[] {
   return all('SELECT rowid,id,title,head FROM documents WHERE space=? ORDER BY rowid', space)
     .map((document: LegacyDocument) => {
@@ -58,14 +90,16 @@ function entries(space: string): Entry[] {
         LEFT JOIN revision_info i ON i.doc=r.doc AND i.version=r.version
         WHERE r.doc=? ORDER BY r.version`, document.id) as LegacyRevision[]
       const fingerprint = hash(JSON.stringify([document.title, document.head, revisions]))
-      const prior = one('SELECT source_head,source_hash FROM notebook_migrations WHERE document=?', document.id)
+      const prior = one('SELECT * FROM notebook_migrations WHERE document=?', document.id)
       const complete = revisions.length === document.head &&
         revisions.every((revision, index) => revision.version === index + 1 && revision.body !== null)
       const oversized = revisions.some((revision) => revision.body !== null &&
         JSON.stringify(legacyTree(revision.body)).length > 2_097_152)
       return { document, revisions, fingerprint,
         status: prior
-          ? prior.source_head === document.head && prior.source_hash === fingerprint ? 'imported' : 'changed'
+          ? appendable(space, document, revisions, prior)
+            ? prior.source_head === document.head && prior.source_hash === fingerprint ? 'imported' : 'appendable'
+            : 'changed'
           : !complete ? 'unavailable' : oversized ? 'too-large' : 'ready',
       } as Entry
     })
@@ -85,7 +119,9 @@ export function migrateLegacyDocuments(actor: string, space: string) {
     access(actor, space, 'owner')
     const source = entries(space)
     const ready = source.filter((entry) => entry.status === 'ready')
-    if (!ready.length) return { imported: 0, remaining: source.filter((entry) => entry.status !== 'imported').length }
+    const updates = source.filter((entry) => entry.status === 'appendable')
+    if (!ready.length && !updates.length)
+      return { imported: 0, updated: 0, remaining: source.filter((entry) => entry.status !== 'imported').length }
     const notebook = notebookId(space)
     const existing = one('SELECT space FROM notebooks WHERE id=?', notebook)
     requireThat(!existing || existing.space === space, 'Imported notebook ID is in use', 409)
@@ -111,7 +147,27 @@ export function migrateLegacyDocuments(actor: string, space: string) {
       run('INSERT INTO notebook_migrations VALUES(?,?,?,?,?,?)',
         document.id, space, page, document.head, fingerprint, Date.now())
     }
-    return { imported: ready.length,
-      remaining: source.length - ready.length - source.filter((entry) => entry.status === 'imported').length }
+    for (const { document, revisions, fingerprint } of updates) {
+      const prior = one('SELECT * FROM notebook_migrations WHERE document=? AND space=?', document.id, space)
+      requireThat(prior && appendable(space, document, revisions, prior),
+        'Document changed during import', 409)
+      for (const revision of revisions.slice(prior.source_head)) {
+        const tree = legacyTree(revision.body!)
+        run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?,?)',
+          prior.page, revision.version, document.title, JSON.stringify(tree), revision.actor,
+          revision.at ?? Date.now())
+        run('INSERT INTO notebook_fts(page,version,text) VALUES(?,?,?)',
+          prior.page, revision.version, revision.body)
+        run('INSERT INTO notebook_migration_revisions VALUES(?,?,?,?,?)',
+          document.id, revision.version, prior.page, revision.version, hash(revision.body!))
+      }
+      run('UPDATE notebook_pages SET head=? WHERE id=? AND head=?',
+        document.head, prior.page, prior.source_head)
+      run('UPDATE notebook_migrations SET source_head=?,source_hash=?,at=? WHERE document=?',
+        document.head, fingerprint, Date.now(), document.id)
+    }
+    return { imported: ready.length, updated: updates.length,
+      remaining: source.length - ready.length - updates.length -
+        source.filter((entry) => entry.status === 'imported').length }
   }).immediate()
 }

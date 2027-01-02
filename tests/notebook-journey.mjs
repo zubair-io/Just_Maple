@@ -503,15 +503,17 @@ try {
   await second.context().close()
 
   const legacyBody = 'Old draft\n\n- [ ] Literal list'
-  await page.evaluate(async (body) => {
+  const legacyId = await page.evaluate(async (body) => {
     const post = async (path, payload) => (await (await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     })).json())
     const state = await post('/state', {})
     const space = state.sections.find((entry) => entry.name === 'Shared writing')
+    const id = crypto.randomUUID()
     await post('/command', { action: 'save', scope: space.id, epoch: space.epoch,
-      key: crypto.randomUUID(), id: crypto.randomUUID(), base: 0,
+      key: crypto.randomUUID(), id, base: 0,
       title: 'Legacy plan', body })
+    return id
   }, legacyBody)
   await page.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
   await page.getByRole('button', { name: 'Import documents' }).click()
@@ -528,6 +530,28 @@ try {
   await page.getByRole('button', { name: /Legacy plan/ }).waitFor()
   await page.getByRole('button', { name: 'Documents', exact: true }).click()
   await page.getByRole('button', { name: /Legacy plan/ }).waitFor()
+  await page.evaluate(async (id) => {
+    const post = async (path, payload) => (await (await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    })).json())
+    const state = await post('/state', {})
+    const space = state.sections.find((entry) => entry.name === 'Shared writing')
+    await post('/command', { action: 'save', scope: space.id, epoch: space.epoch,
+      key: crypto.randomUUID(), id, base: 1,
+      title: 'Legacy plan', body: 'New legacy revision remains readable' })
+  }, legacyId)
+  await page.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Update imported documents' }).waitFor()
+  if (process.env.JM_NOTEBOOK_RECONCILE_SCREENSHOT) {
+    await page.setViewportSize({ width: 393, height: 852 })
+    await page.screenshot({ path: process.env.JM_NOTEBOOK_RECONCILE_SCREENSHOT })
+    await page.setViewportSize({ width: 1280, height: 800 })
+  }
+  await page.getByRole('button', { name: 'Update imported documents' }).click()
+  await page.getByRole('button', { name: /Imported documents/ }).click()
+  await page.getByRole('button', { name: /Legacy plan/ }).click()
+  await page.getByRole('textbox', { name: 'Notebook page body' })
+    .getByText('New legacy revision remains readable').waitFor()
   console.log('Two members share ink safely; legacy Documents import while originals stay readable.')
 } finally {
   await browser?.close()
