@@ -70,6 +70,13 @@ try {
       mkdirSync(dirname(process.env.JM_SHARE_REVIEW_SCREENSHOT), { recursive: true })
       await page.screenshot({ path: process.env.JM_SHARE_REVIEW_SCREENSHOT })
     }
+    if (name === 'First' && process.env.JM_SHARE_PHONE_SCREENSHOT) {
+      await page.setViewportSize({ width: 393, height: 852 })
+      mkdirSync(dirname(process.env.JM_SHARE_PHONE_SCREENSHOT), { recursive: true })
+      await page.screenshot({ path: process.env.JM_SHARE_PHONE_SCREENSHOT })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      await page.setViewportSize({ width: 1280, height: 800 })
+    }
     await page.getByRole('button', { name: 'Share with ' + name }).click()
     await page.getByText('Connection shared by Zubair').waitFor()
     assert.equal(await page.getByLabel('API key').count(), 0)
