@@ -16,25 +16,26 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     :host{display:block;max-width:850px;color:var(--ink);font:400 17px/26px Lato,Arial,sans-serif}
     .book-head{font:300 40px/44px Lato,Arial,sans-serif;margin:24px 0 8px}
     .book-meta{color:var(--i2);font-size:15px;margin:0 0 28px}
-    .preview{display:block;width:100%;min-height:230px;text-align:left;padding:32px 36px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px);background-color:var(--base)}
+    .preview{display:block;width:100%;min-height:230px;text-align:left;padding:32px 36px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:repeating-linear-gradient(to bottom,transparent 0 25px,color-mix(in srgb,var(--ink) 7.5%,transparent) 25px 26px);background-color:var(--base)}
     .preview strong{display:block;font:300 28px/34px Lato,Arial,sans-serif;margin-bottom:20px}
     .preview small{font:400 17px/26px Lato,Arial,sans-serif;color:var(--i2)}
     .page-shell{position:fixed;inset:0;z-index:110;background:var(--base);color:var(--ink);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:0 16px 108px}
-    .page-paper{position:relative;width:min(100%,800px);min-height:100%;margin:auto}
+    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:104px 0 108px;scrollbar-width:none}
+    .page-paper{position:relative;width:min(800px,100%);min-height:100%;margin:auto;padding:0 24px;border-inline:1px solid color-mix(in srgb,var(--ink) 5%,transparent)}
     .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
-    .page-head{min-height:94px;padding:16px 104px 4px 8px;background:var(--base)}
-    .page-signpost{color:var(--ink);font:300 40px/44px Lato,Arial,sans-serif;overflow-wrap:anywhere}
+    .page-head{min-height:26px;padding:0 0 0;background:transparent}
+    .page-signpost{color:var(--ink);font:300 28px/26px Lato,Arial,sans-serif;overflow-wrap:anywhere}
     .page-signpost button{display:block;width:100%;min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit}
     .page-title{display:block;width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit}
     .page-title:focus-visible,.page-signpost button:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
     .page-state{display:flex;align-items:center;gap:8px;margin-top:2px;color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
     .page-state:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--done)}
     .page-state.unsaved:before{background:var(--changed)}
-    .surface{min-height:calc(100vh - 210px);padding:0 8px;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px)}
-    .surface .ProseMirror{min-height:calc(100vh - 300px);outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
-    .surface .ProseMirror>*+*{margin-top:24px}
+    .surface{min-height:calc(100dvh - 210px);background:repeating-linear-gradient(to bottom,transparent 0 25px,color-mix(in srgb,var(--ink) 7.5%,transparent) 25px 26px)}
+    .surface .ProseMirror{min-height:calc(100dvh - 300px);outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
+    .surface .ProseMirror>*+*{margin-top:26px}
     .surface .ProseMirror p{margin:0}
+    .surface .ProseMirror p+p{margin-top:0}
     .surface .ProseMirror :is(h1,h2,h3){font-weight:700;margin:24px 0 0;letter-spacing:0}
     .surface .ProseMirror h1{font-size:30px;line-height:36px}
     .surface .ProseMirror h2{font-size:24px;line-height:30px}
@@ -58,7 +59,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .collision h3{font:700 13px/16px Lato,Arial,sans-serif;margin-bottom:8px}
     .collision pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;padding:12px;background:var(--side);font:400 15px/21px Lato,Arial,sans-serif}
     @media(max-width:699px){.collision{grid-template-columns:1fr}}
-    @media(max-width:699px){.page-foot{justify-content:flex-start}.toolbar{border-radius:14px}.page-head{padding-right:104px}}
+    @media(max-width:560px){.page-scroll{padding-top:66px}.page-paper{width:calc(100% - 40px);padding:0 16px}.page-foot{justify-content:flex-start}.page-head{padding-right:104px}}
   `],
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
