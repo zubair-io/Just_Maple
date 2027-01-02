@@ -4,10 +4,9 @@ import { Purge } from './purge'
 import { Why } from './why'
 import { describeChoice, spaceMenu, groupDecisions, alertsFor, spaceStops, focusTarget, Decision } from './alerts'
 import { Live, readState } from './live'
-import { Provider } from './provider'
+import { ModelsPanel } from './models-panel'
 import { ModelOnboarding } from './model-onboarding'
 import { audienceFor } from './audience'
-import { Spending } from './spending'
 import { Changes } from './changes'
 import { DatePipe, NgTemplateOutlet } from '@angular/common'
 import { Verdict } from './verdict'
@@ -29,8 +28,7 @@ import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit
     Purge,
     NgTemplateOutlet,
     Why,
-    Spending,
-    Provider,
+    ModelsPanel,
     ModelOnboarding,
     Changes,
     DatePipe,
@@ -118,10 +116,6 @@ class JustMaple extends DocumentEditor {
     this.cd.markForCheck()
   }
   invite = new URLSearchParams(location.hash.slice(1)).get('invite') || ''
-  allowance: number | null = null
-  clearAllowance = () => {
-    this.allowance = null
-  }
   name = ''
   inviteUnavailable = false
   query = ''
@@ -461,7 +455,6 @@ class JustMaple extends DocumentEditor {
     this.note = ''
     this.role = 'viewer'
     this.link = ''
-    this.allowance = null
     this.backup = null
     this.keyName = ''
     this.removingKey = ''

@@ -1,4 +1,5 @@
 import { access, db, one, all, run, requireThat, word } from './store'
+import { binding, providerOwner } from './providers'
 
 // USD micro-units. One immutable rate card per owner decision. Only the
 // bounded input/output + fixed per request profile is supported.
@@ -24,7 +25,10 @@ function money(n: number, max = 1e12) {
   return n
 }
 export function approve(actor: string, scope: string, b: any) {
-  const s = access(actor, scope, 'owner')
+  const s = access(actor, scope)
+  requireThat(actor === scope || providerOwner(scope) === actor ||
+    (!binding(scope).configured && s.role === 'owner' && binding(scope).localAvailable),
+  'Only the connection owner can set model rates', 403)
   const previous = card(scope)
   requireThat(
     s.model && s.model === b.model && (previous?.version ?? 0) === b.version,
@@ -94,8 +98,9 @@ export function hold(
   if (!t) return
   requireThat(
     t.model === model &&
-      (t.owner === scope ||
-        one("SELECT 1 FROM members WHERE space=? AND person=? AND role='owner'", scope, t.owner)),
+      (t.owner === scope || t.owner === providerOwner(scope) ||
+        (!binding(scope).configured && binding(scope).localAvailable &&
+          one("SELECT 1 FROM members WHERE space=? AND person=? AND role='owner'", scope, t.owner))),
     'Owner must confirm the rates for this model.',
     409,
   )
@@ -136,7 +141,10 @@ export function receipt(attempt: string, input: number, output: number) {
   post(row, 'receipt', price(t, input, output))
 }
 export function adjust(actor: string, scope: string, b: any) {
-  access(actor, scope, 'owner')
+  const s = access(actor, scope)
+  requireThat(actor === scope || providerOwner(scope) === actor ||
+    (!binding(scope).configured && s.role === 'owner' && binding(scope).localAvailable),
+  'Only the connection owner can adjust spending', 403)
   const row = one('SELECT * FROM spending WHERE scope=? AND attempt=?', scope, word(b.attempt))
   requireThat(
     row &&

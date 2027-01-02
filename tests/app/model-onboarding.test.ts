@@ -32,7 +32,7 @@ test('selecting a personal model finishes setup without sharing credentials', as
     command(owner, { key: id(), scope: owner, action: 'model', model: 'test-model' })
     expect(snapshot({ id: owner, active: 1 }).person.modelSetupPending).toBe(false)
     expect(one('SELECT model FROM people WHERE id=?', owner).model).toBe('test-model')
-    expect(snapshot({ id: collaborator, active: 1 }).sections.find((s: any) => s.id === space).connection).toBeNull()
+    expect(snapshot({ id: collaborator, active: 1 }).sections.find((s: any) => s.id === space).connection.configured).toBe(false)
   } finally {
     globalThis.fetch = old
   }

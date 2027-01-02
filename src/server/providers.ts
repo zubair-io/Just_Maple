@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { Problem, access, db, dir, event, hash, one, origin, requireThat, run } from './store'
+import { Problem, access, all, db, dir, event, hash, one, origin, requireThat, run } from './store'
 
 const local = 'http://127.0.0.1:11434/v1'
 export const localAvailable = new URL(origin).hostname === 'localhost'
@@ -15,6 +15,20 @@ db.exec(`CREATE TABLE IF NOT EXISTS provider_connections(
 db.exec(
   `CREATE TABLE IF NOT EXISTS provider_receipts(actor TEXT,id TEXT,scope TEXT,digest TEXT,result TEXT,PRIMARY KEY(actor,id))`,
 )
+db.transaction(() => {
+  if (!db.query('PRAGMA table_info(provider_connections)').all().some((column: any) => column.name === 'owner'))
+    db.exec('ALTER TABLE provider_connections ADD COLUMN owner TEXT')
+  db.exec('CREATE TABLE IF NOT EXISTS provider_shares(space TEXT PRIMARY KEY, connection TEXT NOT NULL)')
+  db.exec(`CREATE TRIGGER IF NOT EXISTS revoke_provider_share AFTER DELETE ON members BEGIN
+    DELETE FROM provider_shares WHERE space=old.space AND connection IN
+      (SELECT scope FROM provider_connections WHERE owner=old.person);
+  END`)
+  run('UPDATE provider_connections SET owner=scope WHERE owner IS NULL AND scope IN (SELECT id FROM people)')
+  run(`UPDATE provider_connections SET owner=(SELECT person FROM members WHERE space=scope AND role='owner')
+    WHERE owner IS NULL AND scope IN (SELECT id FROM spaces)`)
+  run(`INSERT OR IGNORE INTO provider_shares SELECT scope,scope FROM provider_connections
+    WHERE scope IN (SELECT id FROM spaces) AND owner IS NOT NULL`)
+}).immediate()
 function key() {
   if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32), { flag: 'wx', mode: 0o600 })
   const bytes = readFileSync(keyFile)
@@ -63,12 +77,28 @@ function open(blob: Uint8Array) {
   cipher.setAuthTag(bytes.subarray(bytes.length - 16))
   return Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString()
 }
+function selected(scope: string) {
+  return one(`SELECT c.* FROM provider_connections c JOIN people p ON p.id=c.owner AND p.active=1
+    WHERE c.scope=? AND c.owner=?`, scope, scope) ||
+    one(`SELECT c.* FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
+      JOIN people p ON p.id=c.owner AND p.active=1
+      JOIN members m ON m.space=g.space AND m.person=c.owner
+      JOIN spaces s ON s.id=g.space AND s.archived=0
+      WHERE g.space=?`, scope)
+}
+export function ownedConnections(actor: string) {
+  return all('SELECT scope id,endpoint,version FROM provider_connections WHERE owner=? ORDER BY rowid', actor)
+}
+export function providerOwner(scope: string) {
+  return selected(scope)?.owner || null
+}
 export function binding(scope: string) {
-  const row = one('SELECT * FROM provider_connections WHERE scope=?', scope)
-  return { endpoint: row?.endpoint || (localAvailable ? local : ''), version: row?.version || 0, configured: !!row, localAvailable }
+  const row = selected(scope)
+  return { endpoint: row?.endpoint || (localAvailable ? local : ''), version: row?.version || 0,
+    configured: !!row, localAvailable, owner: row?.owner || null, id: row?.scope || null }
 }
 export function transport(scope: string) {
-  const row = one('SELECT * FROM provider_connections WHERE scope=?', scope)
+  const row = selected(scope)
   requireThat(row || localAvailable, 'Connect a model provider for this Space', 409)
   return {
     endpoint: row?.endpoint || local,
@@ -159,7 +189,8 @@ function saveReceipt(actor: string, scope: string, input: any, digest: string, r
     JSON.stringify(result),
   )
 }
-export async function connect(actor: string, scope: string, input: any, changed: () => void) {
+export async function connect(actor: string, scope: string, input: any, changed: (scope: string) => void) {
+  requireThat(actor === scope, 'Connect providers to your account first', 403)
   access(actor, scope, 'owner')
   const prior = recorded(actor, scope, input)
   if (prior.result) return prior.result
@@ -178,22 +209,28 @@ export async function connect(actor: string, scope: string, input: any, changed:
       const repeated = recorded(actor, scope, input)
       if (repeated.result) return repeated.result
       run(
-        `INSERT INTO provider_connections VALUES(?,?,?,1) ON CONFLICT(scope) DO UPDATE SET
-      endpoint=excluded.endpoint,credential=excluded.credential,version=provider_connections.version+1`,
+        `INSERT INTO provider_connections(scope,endpoint,credential,version,owner) VALUES(?,?,?,1,?)
+      ON CONFLICT(scope) DO UPDATE SET endpoint=excluded.endpoint,credential=excluded.credential,
+      version=provider_connections.version+1`,
         scope,
         target,
         sealed,
+        actor,
       )
-      if (actor === scope) run('UPDATE people SET model=NULL WHERE id=?', scope)
-      else run('UPDATE spaces SET model=NULL WHERE id=?', scope)
-      changed()
+      run('UPDATE people SET model=NULL WHERE id=?', scope)
+      for (const grant of all('SELECT space FROM provider_shares WHERE connection=?', scope)) {
+        run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
+        changed(grant.space)
+      }
+      changed(scope)
       event(actor, scope, 'provider')
       saveReceipt(actor, scope, input, prior.digest, result)
       return result
     })
     .immediate()
 }
-export function disconnect(actor: string, scope: string, input: any, changed: () => void) {
+export function disconnect(actor: string, scope: string, input: any, changed: (scope: string) => void) {
+  requireThat(actor === scope, 'Only your account can remove its connection', 403)
   access(actor, scope, 'owner')
   const prior = recorded(actor, scope, input)
   if (prior.result) return prior.result
@@ -202,14 +239,64 @@ export function disconnect(actor: string, scope: string, input: any, changed: ()
       access(actor, scope, 'owner')
       const repeated = recorded(actor, scope, input)
       if (repeated.result) return repeated.result
-      run('DELETE FROM provider_connections WHERE scope=?', scope)
-      if (actor === scope) run('UPDATE people SET model=NULL WHERE id=?', scope)
-      else run('UPDATE spaces SET model=NULL WHERE id=?', scope)
-      changed()
+      const grants = all('SELECT space FROM provider_shares WHERE connection=?', scope)
+      run('DELETE FROM provider_shares WHERE connection=?', scope)
+      run('DELETE FROM provider_connections WHERE scope=? AND owner=?', scope, actor)
+      run('UPDATE people SET model=NULL WHERE id=?', scope)
+      for (const grant of grants) {
+        run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
+        changed(grant.space)
+      }
+      changed(scope)
       event(actor, scope, 'provider')
       const result = { endpoint: localAvailable ? local : '' }
       saveReceipt(actor, scope, input, prior.digest, result)
       return result
     })
     .immediate()
+}
+export function share(actor: string, scope: string, input: any, changed: (scope: string) => void) {
+  access(actor, scope)
+  requireThat(actor !== scope, 'Choose a shared Space', 400)
+  const prior = recorded(actor, scope, input)
+  if (prior.result) return prior.result
+  const connection = input.connection
+  requireThat(typeof connection === 'string' &&
+    one('SELECT 1 FROM provider_connections WHERE scope=? AND owner=?', connection, actor),
+    'Choose one of your model connections', 403)
+  return db.transaction(() => {
+    access(actor, scope)
+    const repeated = recorded(actor, scope, input)
+    if (repeated.result) return repeated.result
+    const current = one('SELECT connection FROM provider_shares WHERE space=?', scope)?.connection
+    if (current !== connection) {
+      run('INSERT INTO provider_shares VALUES(?,?) ON CONFLICT(space) DO UPDATE SET connection=excluded.connection', scope, connection)
+      run('UPDATE spaces SET model=NULL WHERE id=?', scope)
+      changed(scope)
+      event(actor, scope, 'provider')
+    }
+    const result = { connection }
+    saveReceipt(actor, scope, input, prior.digest, result)
+    return result
+  }).immediate()
+}
+export function unshare(actor: string, scope: string, input: any, changed: (scope: string) => void) {
+  access(actor, scope)
+  requireThat(actor !== scope, 'Choose a shared Space', 400)
+  const prior = recorded(actor, scope, input)
+  if (prior.result) return prior.result
+  return db.transaction(() => {
+    const space = access(actor, scope)
+    const current = one(`SELECT c.owner FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
+      WHERE g.space=?`, scope)
+    requireThat(current && (current.owner === actor || space.role === 'owner'),
+      'Only the connection owner or Space owner can remove it', 403)
+    run('DELETE FROM provider_shares WHERE space=?', scope)
+    run('UPDATE spaces SET model=NULL WHERE id=?', scope)
+    changed(scope)
+    event(actor, scope, 'provider')
+    const result = { disconnected: true }
+    saveReceipt(actor, scope, input, prior.digest, result)
+    return result
+  }).immediate()
 }
