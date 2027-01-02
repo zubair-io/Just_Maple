@@ -128,8 +128,8 @@ dependencies, PR publication or a signed Apple app journey.
    available while the job runs.
 3. The owner of the repository offer authorizes that Mac to run this job. A
    Space plugin grant alone cannot make another member's computer execute code.
-4. A fixed host Git command makes a disposable bare clone of committed source
-   data, then the sandbox creates a Git worktree in the writable job volume.
+4. A fixed host Git command makes a shallow, one-commit bare clone of the
+   selected source HEAD, then the sandbox creates a Git worktree in the writable job volume.
    The source root is not mounted or edited by the worker.
 5. The coordinator reviews the diff, runs relevant checks, resolves findings,
    and opens a PR using a separate GitHub grant. A successful model response
@@ -178,7 +178,7 @@ Keychain, SSH agent, other Spaces and unrelated repositories.
 
 The default coding profile runs in Apple container with a pinned image, no
 network and no inherited credentials. A fixed host Git command makes a local
-bare clone from committed source data, with hooks and fsmonitor disabled. This
+shallow bare clone of HEAD, with hooks and fsmonitor disabled. This
 also works when the selected folder is a Git worktree. The container creates
 the detached job worktree from that clone. The source folder is never mounted
 into the container; the job volume is the only writable repository path. A
