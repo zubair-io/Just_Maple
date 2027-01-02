@@ -437,10 +437,11 @@ struct AgentIdentity: Codable {
                 }
                 let old = input["old"] as? String
                 let replacement = input["replacement"] as? String
+                let text = input["text"] as? String
                 detail = try await Task.detached(priority: .utility) {
                     try MacCodeSandbox.fileOperation(root: root, repository: repository,
                         job: job, generation: generation, command: command, path: path,
-                        old: old, replacement: replacement)
+                        old: old, replacement: replacement, text: text)
                 }.value
                 receipt["outcome"] = "success"
             }

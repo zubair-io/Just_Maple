@@ -31,6 +31,8 @@ import Foundation
         let original = "The original checkout stays unchanged.\n"
         try original.write(to: source.appendingPathComponent("README.md"),
                            atomically: true, encoding: .utf8)
+        try "plugins/ignored/\n".write(to: source.appendingPathComponent(".gitignore"),
+            atomically: true, encoding: .utf8)
         try FileManager.default.createDirectory(at: source.appendingPathComponent("src"),
             withIntermediateDirectories: true)
         try "export const ready = true\n".write(
@@ -51,10 +53,14 @@ import Foundation
         test('isolated edit has the expected content', () => {
           expect(readFileSync('README.md', 'utf8')).toBe('An isolated edit stays in the worktree.')
         })
+        test('a new plugin manifest is included in the isolated worktree', () => {
+          expect(JSON.parse(readFileSync('plugins/demo/manifest.json', 'utf8')).id).toBe('demo')
+        })
         """
         try fixture.write(to: source.appendingPathComponent("README.test.ts"),
                           atomically: true, encoding: .utf8)
-        _ = try git(source, ["add", "README.md", "README.test.ts", "src", ".env.local"])
+        _ = try git(source, ["add", "README.md", "README.test.ts", "src", ".env.local",
+                              ".gitignore"])
         _ = try git(source, ["commit", "-q", "-m", "Fixture"])
         _ = try git(source, ["remote", "add", "origin",
                              "https://github.com/zubair-io/Maple.git"])
@@ -71,7 +77,7 @@ import Foundation
         let rootItems = (try JSONSerialization.jsonObject(with: Data(rootListing.utf8))
             as? [String: Any])?["entries"] as? [[String: String]] ?? []
         guard Set(rootItems.compactMap { $0["name"] }) ==
-                Set(["README.md", "README.test.ts", "src"]) else {
+                Set([".gitignore", "README.md", "README.test.ts", "src"]) else {
             throw NSError(domain: "CodingSandboxTrial", code: 18)
         }
         let sourceListing = try MacCodeSandbox.listFiles(root: canonical.root,
@@ -124,6 +130,38 @@ import Foundation
         guard try String(contentsOf: worktree, encoding: .utf8) == replacement else {
             throw NSError(domain: "CodingSandboxTrial", code: 9)
         }
+        let manifest = #"{"id":"demo","version":1,"resources":["note"],"commands":[{"name":"read","resource":"note","role":"viewer","mutates":false}]}"#
+        let created = try MacCodeSandbox.fileOperation(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            command: "create", path: "plugins/demo/manifest.json", text: manifest, base: base)
+        let repeated = try MacCodeSandbox.fileOperation(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            command: "create", path: "plugins/demo/manifest.json", text: manifest, base: base)
+        guard created == repeated else { throw NSError(domain: "CodingSandboxTrial", code: 22) }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "create", path: "plugins/demo/manifest.json", text: "changed", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 23)
+        } catch MacCodeSandbox.Failure.command { }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "create", path: "plugins/ignored/key.ts", text: "unsafe", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 27)
+        } catch MacCodeSandbox.Failure.command { }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "create", path: ".env.local", text: "secret", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 24)
+        } catch MacCodeSandbox.Failure.command { }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "create", path: "README.md", text: original, base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 25)
+        } catch MacCodeSandbox.Failure.command { }
         let testRun = try MacCodeSandbox.runTests(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         guard let testProof = try JSONSerialization.jsonObject(with: Data(testRun.utf8))
@@ -139,8 +177,8 @@ import Foundation
                 as? [String: Any],
               proof["check"] as? String == "passed",
               proof["base"] as? String == (try git(source, ["rev-parse", "HEAD"])),
-              proof["files"] as? [String] == ["README.md"],
-              (proof["diff_sha256"] as? String)?.count == 64 else {
+              proof["files"] as? [String] == ["README.md", "plugins/demo/manifest.json"],
+              proof["diff_sha256"] as? String == testProof["diff_sha256"] as? String else {
             throw NSError(domain: "CodingSandboxTrial", code: 14)
         }
         _ = try MacCodeSandbox.fileOperation(root: canonical.root,
@@ -185,6 +223,12 @@ import Foundation
                 command: "read", path: "linked.txt", base: base)
             throw NSError(domain: "CodingSandboxTrial", code: 12)
         } catch MacCodeSandbox.Failure.command { }
+        do {
+            _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                command: "create", path: "linked.txt/new.ts", text: "unsafe", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 26)
+        } catch MacCodeSandbox.Failure.command { }
         guard first == second,
               try String(contentsOf: source.appendingPathComponent("README.md"),
                          encoding: .utf8) == original,
@@ -219,7 +263,7 @@ import Foundation
                 generation: 2, base: base, imageName: "jm-unavailable-image:local")
             throw NSError(domain: "CodingSandboxTrial", code: 6)
         } catch MacCodeSandbox.Failure.image { }
-        print("Mac sandbox listed tracked safe files, ran passing and failing Bun tests, verified bounded diff and base; source unchanged; protected paths, traversal, symlink, changed origin and image refused")
+        print("Mac sandbox created a nested plugin file idempotently, listed safe files, ran Bun tests, verified the same bounded diff and base; source unchanged; protected paths, traversal, symlink, changed origin and image refused")
     }
 }
 #endif
