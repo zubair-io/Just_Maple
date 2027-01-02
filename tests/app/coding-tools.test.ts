@@ -68,6 +68,47 @@ test('one prepared job can read and exactly replace a file with durable tool rec
   expect(edit.state).toBe('queued')
 })
 
+test('file discovery is a bounded typed operation with the normal device lease', () => {
+  const { owner, member, device, space, job } = prepared()
+  for (const path of ['../source.git', '/etc', 'src//private', '.ssh', '.GIT',
+    'src/.env.local', 'src/secret.pem'])
+    expect(() => queueCodeTool(member, job.id, id(), 'list', { path })).toThrow()
+  expect(() => queueCodeTool(member, job.id, id(), 'list', { command: 'ls' }))
+    .toThrow('Choose a directory')
+  const key = id()
+  expect(queueCodeTool(member, job.id, key, 'list', {}))
+    .toEqual({ id: key, state: 'queued' })
+  expect(queueCodeTool(member, job.id, key, 'list', { path: '' }))
+    .toEqual({ id: key, state: 'queued' })
+  const claim = claimCodeTool(owner, device) as any
+  expect(claim).toMatchObject({ command: 'list', input: { path: '' } })
+  expect(activeCodeTool(owner, device, claim)).toEqual({ active: true })
+  const detail = JSON.stringify({ path: '', entries: [
+    { name: 'README.md', kind: 'file' }, { name: 'src', kind: 'directory' } ],
+    truncated: false })
+  expect(codeToolReceipt(owner, device, { id: claim.id, generation: claim.generation,
+    lease: claim.lease, outcome: 'success', detail }))
+    .toEqual({ accepted: true, state: 'completed' })
+  expect(codeToolStatus(member, space, job.id, key)).toMatchObject({
+    command: 'list', state: 'completed', result: { outcome: 'success', detail },
+  })
+})
+
+test('a signed file listing cannot disclose a protected or mismatched path', () => {
+  const { owner, member, device, job } = prepared()
+  for (const proof of [
+    { path: '', entries: [{ name: '.env.local', kind: 'file' }], truncated: false },
+    { path: 'other', entries: [{ name: 'README.md', kind: 'file' }], truncated: false },
+  ]) {
+    queueCodeTool(member, job.id, id(), 'list', {})
+    const claim = claimCodeTool(owner, device) as any
+    expect(codeToolReceipt(owner, device, { id: claim.id,
+      generation: claim.generation, lease: claim.lease,
+      outcome: 'success', detail: JSON.stringify(proof) }))
+      .toEqual({ accepted: true, state: 'blocked' })
+  }
+})
+
 test('a fixed Mac check returns bounded diff evidence for one isolated revision', () => {
   const { owner, member, device, space, job } = prepared()
   expect(() => queueCodeTool(member, job.id, id(), 'verify', { command: 'npm test' }))

@@ -40,7 +40,10 @@ writeFileSync(join(source, 'README.md'), old)
 writeFileSync(join(source, 'README.test.ts'),
   `import { test, expect } from 'bun:test'\nimport { readFileSync } from 'node:fs'\n` +
   `test('isolated edit', () => expect(readFileSync('README.md', 'utf8')).toBe(${JSON.stringify(replacement)}))\n`)
-git('add', 'README.md', 'README.test.ts')
+mkdirSync(join(source, 'src'))
+writeFileSync(join(source, 'src', 'view.ts'), 'export const ready = true\n')
+writeFileSync(join(source, '.env.local'), 'synthetic protected fixture\n')
+git('add', 'README.md', 'README.test.ts', 'src/view.ts', '.env.local')
 git('commit', '-q', '-m', 'Synthetic fixture')
 git('remote', 'add', 'origin', `https://github.com/${repository}.git`)
 const canonical = realpathSync(source)
@@ -166,6 +169,14 @@ try {
     }
     throw Error(command + ' did not return a signed receipt')
   }
+  const listed = await queue('list', {})
+  assert.deepEqual(JSON.parse(listed.result.detail).entries, [
+    { name: 'README.md', kind: 'file' }, { name: 'README.test.ts', kind: 'file' },
+    { name: 'src', kind: 'directory' },
+  ])
+  const nested = await queue('list', { path: 'src' })
+  assert.deepEqual(JSON.parse(nested.result.detail).entries,
+    [{ name: 'view.ts', kind: 'file' }])
   const read = await queue('read', { path: 'README.md' })
   assert.equal(JSON.parse(read.result.detail).text, old)
   await queue('replace', { path: 'README.md', old, replacement })
@@ -214,7 +225,7 @@ try {
   } })).status, 401, 'Revoked Mac key still reaches the pilot')
   console.log(JSON.stringify({ origin: home, job, repository, base,
     diff: diffEvidence.diff_sha256, checks: ['native offer', 'isolated prepare',
-      'read', 'replace', 'bun test', 'diff check', 'source unchanged',
+      'tracked file discovery', 'read', 'replace', 'bun test', 'diff check', 'source unchanged',
       'phone evidence', 'source revocation', 'device revocation'] }))
 } finally {
   writeFileSync(marker, '')

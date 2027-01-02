@@ -12,7 +12,7 @@ p = json.loads(sys.argv[1])
 parts = p['path'].split('/')
 if not parts or any(x in ('', '.', '..') for x in parts):
     raise ValueError('invalid path')
-if any(x in ('.git', '.ssh') for x in parts) or parts[-1].lower().startswith('.env') or parts[-1].lower().endswith(('.pem', '.key')):
+if any(x.lower() in ('.git', '.ssh') or x.lower().startswith('.env') or x.lower().endswith(('.pem', '.key')) for x in parts):
     raise ValueError('protected path')
 directory = os.open('/work/job', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 for part in parts[:-1]:
@@ -57,6 +57,72 @@ os.close(directory)
 encoded = json.dumps(result, ensure_ascii=False)
 if len(encoded.encode('utf-8')) > 18000:
     raise ValueError('receipt too large')
+print(encoded)
+"""#
+    nonisolated private static let listTool = #"""
+import json, os, stat, subprocess, sys, tempfile
+path = json.loads(sys.argv[1])['path']
+if (not isinstance(path, str) or len(path.encode('utf-8')) > 200 or
+        path.startswith('/') or '\\' in path or any(ord(c) < 32 or ord(c) == 127 for c in path)):
+    raise ValueError('invalid directory')
+parts = path.split('/') if path else []
+if any(x in ('', '.', '..') or x.lower() in ('.git', '.ssh') for x in parts) or any(
+        x.lower().startswith('.env') or x.lower().endswith(('.pem', '.key')) for x in parts):
+    raise ValueError('protected directory')
+directory = os.open('/work/job', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+for part in parts:
+    next_directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+    os.close(directory)
+    directory = next_directory
+args = ['/usr/bin/git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
+        '-C', '/work/job', 'ls-files', '--cached', '-z', '--']
+if path:
+    args.append(':(literal)' + path + '/')
+with tempfile.TemporaryFile() as output:
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=output,
+        stderr=subprocess.DEVNULL, timeout=25)
+    if result.returncode:
+        raise ValueError('tracked files unavailable')
+    size = output.tell()
+    output.seek(0)
+    data = output.read(4 * 1024 * 1024)
+truncated = size > len(data)
+if truncated:
+    data = data[:data.rfind(b'\0') + 1]
+prefix = path + '/' if path else ''
+children = set()
+for raw in data.split(b'\0'):
+    if not raw:
+        continue
+    try:
+        name = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        continue
+    if not name.startswith(prefix):
+        continue
+    child = name[len(prefix):].split('/')[0]
+    if not child or len((prefix + child).encode('utf-8')) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in child):
+        continue
+    if child.lower() in ('.git', '.ssh') or child.lower().startswith('.env') or child.lower().endswith(('.pem', '.key')):
+        continue
+    children.add(child)
+entries = []
+for child in sorted(children):
+    try:
+        meta = os.stat(child, dir_fd=directory, follow_symlinks=False)
+    except OSError:
+        continue
+    kind = 'directory' if stat.S_ISDIR(meta.st_mode) else 'file' if stat.S_ISREG(meta.st_mode) else None
+    if kind:
+        entries.append({'name': child, 'kind': kind})
+    if len(entries) >= 50:
+        truncated = len(children) > len(entries) or truncated
+        break
+os.close(directory)
+result = {'path': path, 'entries': entries, 'truncated': truncated}
+encoded = json.dumps(result, ensure_ascii=False)
+if len(encoded.encode('utf-8')) > 8192:
+    raise ValueError('listing too large')
 print(encoded)
 """#
     nonisolated private static let verificationTool = #"""
@@ -266,10 +332,10 @@ print(json.dumps({'base': base, 'runner': 'bun test',
               !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
               path.split(separator: "/", omittingEmptySubsequences: false)
                 .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." &&
-                              $0 != ".git" && $0 != ".ssh" }),
-              !path.split(separator: "/").last!.lowercased().hasPrefix(".env") &&
-              !path.lowercased().hasSuffix(".pem") &&
-              !path.lowercased().hasSuffix(".key"),
+                              $0.lowercased() != ".git" && $0.lowercased() != ".ssh" &&
+                              !$0.lowercased().hasPrefix(".env") &&
+                              !$0.lowercased().hasSuffix(".pem") &&
+                              !$0.lowercased().hasSuffix(".key") }),
               command == "read" || (old?.isEmpty == false &&
                 old!.utf8.count <= 16_384 && (replacement?.utf8.count ?? 16_385) <= 16_384)
         else { throw Failure.command }
@@ -289,6 +355,35 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         let common = try mounts(source: root, work: folder.path)
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                        "-c", fileTool, payload])
+    }
+
+    nonisolated static func listFiles(root: String, repository: String, job: String,
+                                      generation: Int, path: String = "",
+                                      base: URL? = nil) throws -> String {
+        guard path.isEmpty || (!path.hasPrefix("/") && path.utf8.count <= 200 &&
+              !path.contains("\\") &&
+              !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+              path.split(separator: "/", omittingEmptySubsequences: false)
+                .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." &&
+                              $0.lowercased() != ".git" && $0.lowercased() != ".ssh" &&
+                              !$0.lowercased().hasPrefix(".env") &&
+                              !$0.lowercased().hasSuffix(".pem") &&
+                              !$0.lowercased().hasSuffix(".key") }))
+        else { throw Failure.command }
+        let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
+                                                       in: .userDomainMask)[0]
+            .appendingPathComponent("JustMaple/Coding", isDirectory: true)
+        let folder = support.appendingPathComponent("\(job.lowercased())-\(generation)",
+                                                   isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("job").path)
+        else { throw Failure.workspace }
+        _ = try prepare(root: root, repository: repository, job: job,
+                        generation: generation, base: base)
+        let common = try mounts(source: root, work: folder.path)
+        let payload = try JSONSerialization.data(withJSONObject: ["path": path])
+        guard let input = String(data: payload, encoding: .utf8) else { throw Failure.command }
+        return try output(container, ["run"] + common + [image, "/usr/bin/python3",
+                                                          "-c", listTool, input])
     }
 
     nonisolated static func verify(root: String, repository: String, job: String,

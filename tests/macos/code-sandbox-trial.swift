@@ -31,6 +31,15 @@ import Foundation
         let original = "The original checkout stays unchanged.\n"
         try original.write(to: source.appendingPathComponent("README.md"),
                            atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("src"),
+            withIntermediateDirectories: true)
+        try "export const ready = true\n".write(
+            to: source.appendingPathComponent("src/view.ts"), atomically: true, encoding: .utf8)
+        try "synthetic secret fixture\n".write(
+            to: source.appendingPathComponent(".env.local"), atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(
+            atPath: source.appendingPathComponent("src/linked.txt").path,
+            withDestinationPath: "../README.md")
         let fixture = """
         import { test, expect } from 'bun:test'
         import { readFileSync } from 'node:fs'
@@ -40,7 +49,8 @@ import Foundation
         """
         try fixture.write(to: source.appendingPathComponent("README.test.ts"),
                           atomically: true, encoding: .utf8)
-        _ = try git(source, ["add", "README.md", "README.test.ts"])
+        _ = try git(source, ["add", "README.md", "README.test.ts", "src/view.ts",
+                             "src/linked.txt", ".env.local"])
         _ = try git(source, ["commit", "-q", "-m", "Fixture"])
         _ = try git(source, ["remote", "add", "origin",
                              "https://github.com/zubair-io/Maple.git"])
@@ -52,6 +62,28 @@ import Foundation
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         let second = try MacCodeSandbox.prepare(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        let rootListing = try MacCodeSandbox.listFiles(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        let rootItems = (try JSONSerialization.jsonObject(with: Data(rootListing.utf8))
+            as? [String: Any])?["entries"] as? [[String: String]] ?? []
+        guard Set(rootItems.compactMap { $0["name"] }) ==
+                Set(["README.md", "README.test.ts", "src"]) else {
+            throw NSError(domain: "CodingSandboxTrial", code: 18)
+        }
+        let sourceListing = try MacCodeSandbox.listFiles(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            path: "src", base: base)
+        let sourceItems = (try JSONSerialization.jsonObject(with: Data(sourceListing.utf8))
+            as? [String: Any])?["entries"] as? [[String: String]] ?? []
+        guard sourceItems == [["name": "view.ts", "kind": "file"]] else {
+            throw NSError(domain: "CodingSandboxTrial", code: 19)
+        }
+        do {
+            _ = try MacCodeSandbox.listFiles(root: canonical.root,
+                repository: "zubair-io/Maple", job: job, generation: 2,
+                path: "src/../", base: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 20)
+        } catch MacCodeSandbox.Failure.command { }
         let unchanged = try MacCodeSandbox.verify(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         guard unchanged.contains("\"check\": \"failed\"") else {
@@ -167,7 +199,7 @@ import Foundation
                 generation: 2, base: base, imageName: "jm-unavailable-image:local")
             throw NSError(domain: "CodingSandboxTrial", code: 6)
         } catch MacCodeSandbox.Failure.image { }
-        print("Mac sandbox ran a passing and failing Bun test, verified bounded diff and base, blocked whitespace and unchanged worktree; source unchanged; traversal, symlink, changed origin and image refused")
+        print("Mac sandbox listed tracked safe files, ran passing and failing Bun tests, verified bounded diff and base; source unchanged; protected paths, traversal, symlink, changed origin and image refused")
     }
 }
 #endif

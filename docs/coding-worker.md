@@ -52,8 +52,8 @@ available on this Mac only; distribution or setup on another Mac remains.
 
 ## Bounded file tools (#169)
 
-After a `prepared` receipt, the server can queue one typed `read` or exact
-`replace` operation at a time for that job generation. The operation ID is
+After a `prepared` receipt, the server can queue one typed `list`, `read` or
+exact `replace` operation at a time for that job generation. The operation ID is
 idempotent, the job has a 200-operation budget, and every claim and receipt
 rechecks the current actor, Space, source, device and Code grant. Each tool has
 its own lease and deadline. Stopping the job or advancing its generation
@@ -66,6 +66,9 @@ It opens every directory component and the file without following symlinks.
 Reads return at most 8 KiB of UTF-8 text. A replacement must find exactly one
 byte-for-byte original segment and leaves a 64 KiB maximum file; it is written
 to a temporary file, synced, then atomically renamed within the worktree.
+Listing uses fixed Git arguments to show only tracked immediate children of
+the selected directory. It excludes protected names and symlinks, returns at
+most 50 entries, and marks a truncated result. It never reads file contents.
 No model text becomes a shell command or executable. A local trial read and
 changed a disposable worktree while leaving its source unchanged; traversal,
 symlink and repeated replacement attempts failed. This is a tool foundation,
