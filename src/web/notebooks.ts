@@ -161,6 +161,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   @Input({ required: true }) here: any
   @Input({ required: true }) device: string | null = null
   @Input() offline = false
+  @Input() notebookVersion = 0
   @ViewChild('surface') set surface(host: ElementRef<HTMLElement> | undefined) {
     if (!host) { this.editor?.destroy(); this.editor = undefined; return }
     if (this.editor) return
@@ -213,6 +214,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   private key = ''
   private request = 0
   private grant = ''
+  private seenVersion = 0
 
   get canWrite() { return !this.offline && !this.here?.archived && this.here?.role !== 'viewer' }
   get canEditPage() { return this.canWrite && !this.historical && !this.page?.source_document && !this.page?.removed }
@@ -245,28 +247,49 @@ export class Notebooks implements OnChanges, OnDestroy {
   }
   ngOnChanges() {
     const grant = [this.here?.id, this.here?.epoch, this.here?.role, this.here?.archived].join(':')
+    const grantChanged = grant !== this.grant
+    const versionChanged = this.notebookVersion !== this.seenVersion
+    this.seenVersion = this.notebookVersion
     this.editor?.setEditable(this.canEditPage)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
-    if (grant === this.grant) return
+    if (!grantChanged && !versionChanged) return
     this.grant = grant
     const request = ++this.request
-    this.book = null
-    this.page = null
-    this.titleEditing = false
-    this.problem = ''
-    this.confirmDiscard = false
+    if (grantChanged) {
+      this.book = null
+      this.page = null
+      this.titleEditing = false
+      this.problem = ''
+      this.confirmDiscard = false
+    }
     this.cd.markForCheck()
     if (this.here?.id && this.here.role !== undefined)
-      void this.load(request)
+      void this.load(request, !grantChanged)
   }
   ngOnDestroy() { this.editor?.destroy(); this.inkLayer?.dispose() }
-  private async load(request = this.request) {
+  private async load(request = this.request, checkPage = false) {
     try {
       const books = await api('notebooks', { action: 'list', scope: this.here.id, epoch: this.here.epoch })
       const legacy = this.here.role === 'owner'
         ? await api('notebooks', { action: 'inspect-migration', scope: this.here.id, epoch: this.here.epoch })
         : []
-      if (request === this.request) { this.books = books; this.legacy = legacy; this.cd.markForCheck() }
+      if (request !== this.request) return
+      this.books = books
+      this.legacy = legacy
+      if (this.book) this.book = books.find((book: any) => book.id === this.book.id) ?? null
+      const page = this.page
+      const current = checkPage && page?.id && this.book?.pages.find((item: any) => item.id === page.id)
+      if (current && current.head > this.base) {
+        if (this.dirty) {
+          const latest = await api('notebooks', { action: 'read', scope: this.here.id,
+            epoch: this.here.epoch, page: page.id })
+          if (request !== this.request || this.page?.id !== page.id) return
+          this.latest = latest
+          this.latestText = readablePage(latest.tree.doc)
+          this.draftText = this.editor?.getText() ?? ''
+        } else await this.openPage(page)
+      }
+      this.cd.markForCheck()
     } catch (error) { if (request === this.request) this.fail(error) }
   }
   private fail(error: unknown) { this.problem = error instanceof Error ? error.message : 'Notebook request failed'; this.cd.markForCheck() }

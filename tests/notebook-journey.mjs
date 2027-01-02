@@ -175,8 +175,8 @@ try {
   await second.mouse.up()
   await second.getByRole('button', { name: 'Save page' }).click()
   await second.getByRole('status', { name: 'Saved revision 5 of 5' }).waitFor()
-  await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByText('Another member saved revision 5').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Save page' }).isDisabled(), true)
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
   await page.getByRole('region', { name: 'Compare page versions' }).getByText('Alex edit').waitFor()
   await page.getByRole('button', { name: 'Combine both versions for review' }).click()
@@ -186,6 +186,8 @@ try {
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByRole('status', { name: 'Saved revision 6 of 6' }).waitFor()
+  await second.getByRole('status', { name: 'Saved revision 6 of 6' }).waitFor()
+  await second.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
   const merged = await page.evaluate(async () => {
     const post = async (path, body) => (await (await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

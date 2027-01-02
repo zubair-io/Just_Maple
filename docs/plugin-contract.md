@@ -24,8 +24,13 @@ protocol; they must not execute inside this transaction. An external plugin
 process will receive only the authorized context and input, never the host's
 database handle.
 
+A committed mutation also writes a scope-only invalidation event named
+`plugin:<plugin>.<command>` in that transaction. Replaying the same operation
+ID does not emit it again. Clients use the event feed to refresh their own
+authorized Space projection; the feed does not carry page content or IDs.
+
 Notebooks is the first built-in plugin using this boundary. Its list, read,
-search, create, save and restore API calls pass through the host. It receives
+search, create, save, restore and owner-only import API calls pass through the host. It receives
 an initial grant when a Space is created; existing Spaces receive that grant
 once on upgrade. A setup record prevents later restarts from re-enabling a
 grant the owner revoked. The UI for choosing grants and external plugin
