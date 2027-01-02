@@ -411,9 +411,10 @@ struct AgentIdentity: Codable {
             let detail: String
             if command == "list" {
                 let path = input["path"] as? String ?? ""
+                let after = input["after"] as? String ?? ""
                 detail = try await Task.detached(priority: .utility) {
                     try MacCodeSandbox.listFiles(root: root, repository: repository,
-                        job: job, generation: generation, path: path)
+                        job: job, generation: generation, path: path, after: after)
                 }.value
                 receipt["outcome"] = "success"
             } else if command == "verify" || command == "test" {
