@@ -27,6 +27,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/startup.mjs
       - run: node tests/notebook-journey.mjs
+      - run: node tests/notebook-creation-race.mjs
       - run: node tests/notebook-image-journey.mjs
       - run: node tests/agent-device-ui.mjs
       - run: node tests/coding-offer-journey.mjs
