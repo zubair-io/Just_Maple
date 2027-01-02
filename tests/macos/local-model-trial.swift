@@ -8,6 +8,12 @@ import Security
         guard CommandLine.arguments.count == 3,
               let home = URL(string: CommandLine.arguments[1]),
               let endpoint = URL(string: CommandLine.arguments[2]) else { throw URLError(.badURL) }
+        guard MacAgentDevice.localModelURL("http://192.168.0.21:11434/v1") != nil,
+              MacAgentDevice.localModelURL("http://10.0.0.7:11434/v1") != nil,
+              MacAgentDevice.localModelURL("http://8.8.8.8:11434/v1") == nil,
+              MacAgentDevice.localModelURL("http://192.168.0.21:11434/anything") == nil,
+              MacAgentDevice.localModelURL("http://user@127.0.0.1:11434/v1") == nil
+        else { throw URLError(.badURL) }
         let key = P256.Signing.PrivateKey()
         let identity = AgentIdentity(device: UUID().uuidString.lowercased(), key: key.rawRepresentation)
         let service = (Bundle.main.bundleIdentifier ?? "app.justmaple.blackmaple") + ".agent-device"

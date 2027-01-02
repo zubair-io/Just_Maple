@@ -113,9 +113,21 @@ struct AgentIdentity: Codable {
         }
     }
 
-    private static func localModelURL(_ raw: String) -> URL? {
+    private static func localHost(_ host: String) -> Bool {
+        if host == "localhost" || host == "::1" || host == "[::1]" { return true }
+        let pieces = host.split(separator: ".")
+        guard pieces.count == 4 else { return false }
+        let octets = pieces.compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map(String.init).joined(separator: ".") == host else { return false }
+        return octets[0] == 10 || octets[0] == 127 ||
+            (octets[0] == 172 && (16...31).contains(octets[1])) ||
+            (octets[0] == 192 && octets[1] == 168) ||
+            (octets[0] == 169 && octets[1] == 254)
+    }
+
+    static func localModelURL(_ raw: String) -> URL? {
         guard let url = URL(string: raw), url.scheme == "http",
-              ["127.0.0.1", "localhost", "::1"].contains(url.host ?? ""),
+              localHost(url.host ?? ""),
               url.port != nil, url.path == "/v1", url.user == nil,
               url.password == nil, url.query == nil, url.fragment == nil else { return nil }
         return url

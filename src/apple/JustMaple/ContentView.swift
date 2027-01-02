@@ -179,7 +179,7 @@ struct ContentView: View {
             }
             let prompt = NSAlert()
             prompt.messageText = "Use a model on this Mac"
-            prompt.informativeText = "Enter the local OpenAI-compatible URL. The model stays on this Mac; Just Maple sends authorized requests to this app while it is open."
+            prompt.informativeText = "Enter a local OpenAI-compatible URL on this Mac or your private network. Just Maple sends authorized requests to this app while it is open."
             prompt.addButton(withTitle: "Test and use")
             prompt.addButton(withTitle: "Cancel")
             let field = NSTextField(string: agent.configuredModel)
