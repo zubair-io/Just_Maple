@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import './home'
-const { access, id, run, one } = await import('../../src/server/store')
+const { access, append, id, run, one } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
 const { execute } = await import('../../src/server/inference')
 const { createNotebook, savePage } = await import('../../src/server/notebooks')
@@ -27,6 +27,8 @@ const ask = (person: string, scope: string, args: any = {}) =>
   act(person, scope, 'ask', { text: 'Review this Notebook page.', page, ...args }).job
 
 test('a named Notebook page is the only resource sent to the model', async () => {
+  append(owner, space, 'Confidential previous conversation')
+  run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), space, owner, null, 'Confidential decision')
   const job = ask(member, space)
   const old = globalThis.fetch
   let payload: any
@@ -40,6 +42,8 @@ test('a named Notebook page is the only resource sent to the model', async () =>
   expect(context.documents).toEqual([{ title: 'Release plan', body: 'Ship a two person pilot', head: 1 }])
   expect(JSON.stringify(context)).not.toContain('Confidential sibling')
   expect(JSON.stringify(context)).not.toContain('Confidential legacy document')
+  expect(JSON.stringify(context)).not.toContain('Confidential previous conversation')
+  expect(JSON.stringify(context)).not.toContain('Confidential decision')
   expect(one('SELECT state FROM jobs WHERE id=?', job).state).toBe('ready')
   const sources = JSON.parse(one('SELECT usage FROM jobs WHERE id=?', job).usage).sources
   expect(sources.some((source: any) => source.kind === 'page' && source.id === page.id)).toBe(true)
