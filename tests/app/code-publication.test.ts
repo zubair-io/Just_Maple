@@ -150,6 +150,14 @@ test('a separate read-only reviewer sees the complete checked patch, not coding 
   expect(codePublicationReceipt(owner, device, publication))
     .toEqual({ accepted: true, state: 'published' })
   expect(one("SELECT actual FROM calls WHERE job=? AND kind='code-review'", job.id).actual).toBe(70)
+  const legacy = JSON.parse(one('SELECT approval FROM code_publications WHERE job=?',
+    job.id).approval)
+  delete legacy.issue
+  run('UPDATE code_publications SET approval=? WHERE job=?', JSON.stringify(legacy), job.id)
+  expect(approveCodePublication(owner, job.id, reviewed.digest, 'main', 'Fix title'))
+    .toMatchObject({ state: 'published', title: 'Fix title' })
+  expect(approveCodePublication(owner, job.id, reviewed.digest, 'main', 'Fix title').issue)
+    .toBeUndefined()
 })
 
 test('an incomplete patch blocks review before disclosing anything to a model', async () => {
