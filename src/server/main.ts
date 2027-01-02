@@ -16,7 +16,7 @@ import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, draftKey } from './auth'
 import { authenticateAgentDevice, updateAgentAvailability } from './agent-devices'
-import { activeDeviceWork, completeDeviceWork, takeDeviceWork } from './device-work'
+import { activeDeviceWork, appendDeviceChunk, completeDeviceWork, takeDeviceWork } from './device-work'
 import { command } from './api'
 import { controllers } from './work'
 import { connect, connectDevice, disconnect, models, share as shareProvider, unshare as unshareProvider } from './providers'
@@ -78,7 +78,8 @@ async function handle(req: Request, audit: AuditContext) {
     audit.actor = proof.person
     return json({ at: Date.now() })
   }
-  if (path === '/device/next' || path === '/device/receipt' || path === '/device/check') {
+  if (path === '/device/next' || path === '/device/receipt' ||
+      path === '/device/check' || path === '/device/chunk') {
     const proof = await authenticateAgentDevice(req, path)
     audit.actor = proof.person
     if (path === '/device/next') {
@@ -90,6 +91,8 @@ async function handle(req: Request, audit: AuditContext) {
     catch { requireThat(false, 'Invalid device receipt', 400) }
     if (path === '/device/check')
       return json(activeDeviceWork(proof.device, proof.person, receipt))
+    if (path === '/device/chunk')
+      return json(appendDeviceChunk(proof.device, proof.person, receipt))
     return json(completeDeviceWork(proof.device, proof.person, receipt))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)

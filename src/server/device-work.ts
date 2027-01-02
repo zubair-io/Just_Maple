@@ -1,4 +1,4 @@
-import { access, db, hash, id, one, Problem, requireThat, run } from './store'
+import { access, db, event, hash, id, one, Problem, requireThat, run } from './store'
 import './agent-devices'
 import './scheduler'
 
@@ -25,6 +25,18 @@ CREATE TABLE IF NOT EXISTS device_work(
   attempt TEXT UNIQUE, state TEXT NOT NULL, lease TEXT, created INTEGER NOT NULL,
   deadline INTEGER NOT NULL, result TEXT, receipt_digest TEXT, error TEXT);
 CREATE INDEX IF NOT EXISTS device_work_next ON device_work(device,state,created);
+CREATE TABLE IF NOT EXISTS device_chunks(
+  work TEXT NOT NULL,sequence INTEGER NOT NULL,text TEXT NOT NULL,
+  PRIMARY KEY(work,sequence));
+CREATE TRIGGER IF NOT EXISTS clear_device_chunks AFTER UPDATE OF state ON device_work
+  WHEN new.state IN ('completed','failed') BEGIN
+  DELETE FROM device_chunks WHERE work=new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS fence_device_work_on_job AFTER UPDATE OF state ON jobs
+  WHEN old.state='running' AND new.state<>'running' BEGIN
+  UPDATE device_work SET state='failed',error='Model work changed'
+    WHERE attempt=old.attempt AND state IN ('queued','claimed');
+END;
 `)
 
 function deviceIsReady(owner: string, device: string) {
@@ -138,6 +150,38 @@ export function activeDeviceWork(device: string, owner: string, input: any) {
   return { active: true }
 }
 
+export function appendDeviceChunk(device: string, owner: string, input: any) {
+  requireThat(typeof input?.id === 'string' && typeof input?.lease === 'string' &&
+    Number.isSafeInteger(input?.sequence) && input.sequence >= 0 && input.sequence < 4096 &&
+    typeof input?.text === 'string' && input.text.length > 0 &&
+    Buffer.byteLength(input.text) <= 2048, 'Invalid model chunk', 400)
+  return db.transaction(() => {
+    const row = one('SELECT * FROM device_work WHERE id=? AND device=? AND owner=? AND lease=?',
+      input.id, device, owner, input.lease)
+    requireThat(row && row.purpose === 'chat' && row.state === 'claimed' &&
+      row.deadline > Date.now(), 'Device request changed', 409)
+    authorized(asWork(row))
+    const prior = one('SELECT text FROM device_chunks WHERE work=? AND sequence=?', row.id, input.sequence)
+    if (prior) {
+      requireThat(prior.text === input.text, 'Model chunk changed', 409)
+      return { accepted: true }
+    }
+    const count = one('SELECT COUNT(*) n,COALESCE(SUM(LENGTH(CAST(text AS BLOB))),0) size FROM device_chunks WHERE work=?',
+      row.id)
+    requireThat(input.sequence === count.n && count.size + Buffer.byteLength(input.text) <= 65536,
+      'Model stream exceeds its limit or order', 409)
+    run('INSERT INTO device_chunks VALUES(?,?,?)', row.id, input.sequence, input.text)
+    event(row.actor, row.scope, 'progress')
+    return { accepted: true }
+  }).immediate()
+}
+
+export function streamedAnswer(attempt: string) {
+  return one(`SELECT GROUP_CONCAT(text,'') text FROM
+    (SELECT text FROM device_chunks WHERE work=(SELECT id FROM device_work WHERE attempt=?)
+      ORDER BY sequence)`, attempt)?.text || ''
+}
+
 export function completeDeviceWork(device: string, owner: string, input: any) {
   requireThat(typeof input?.id === 'string' && typeof input?.lease === 'string' &&
     (typeof input?.error === 'string' ||
@@ -159,6 +203,12 @@ export function completeDeviceWork(device: string, owner: string, input: any) {
     requireThat(row.state === 'claimed' && row.deadline > Date.now(),
       'Device request expired', 409)
     authorized(asWork(row))
+    if (row.purpose === 'chat' && !input.error) {
+      const answer = input.result?.choices?.[0]?.message?.content
+      requireThat(typeof answer === 'string' && answer &&
+        streamedAnswer(row.attempt) === answer,
+      'Model stream does not match its receipt', 409)
+    }
     run("UPDATE device_work SET state=?,result=?,receipt_digest=?,error=? WHERE id=? AND state='claimed'",
       input.error ? 'failed' : 'completed', result, digest, input.error || null, row.id)
     return { accepted: true }

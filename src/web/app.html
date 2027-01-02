@@ -107,6 +107,7 @@
                   <div tabindex="-1" [id]="'job-'+j.id" class="result" aria-live="polite">
                     <small class="sub">Just Maple · {{j.state==='verified'?'checklist save verified':j.state==='cancelled'?(j.queue?'stopping':'stopped'):j.state}}</small>
                     @if(j.queue){<p>{{j.queue}}</p>}@else if(j.detail!==m.answer && j.detail!=='Stopped' && j.detail!=='Queued'){<p>{{j.detail}}</p>}
+                    @if(j.stream){<p aria-live="off"><small>Draft answer · generating</small><br>{{j.stream}}</p>}
                     @if(j.actor===me.id&&(j.state==='running'||j.state==='queued'||j.state==='conflict')){
                       <button class="pill" [attr.aria-label]="'Stop '+j.prompt.slice(0,80)" [disabled]="offline" (click)="act('stop',{id:j.id,generation:j.generation})">Stop</button>
                     }

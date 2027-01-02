@@ -216,8 +216,8 @@ export function stop(actor: string, b: any) {
     now(),
     j.id,
   )
-  // The local transport has no cancellation receipt. Fence the generation
-  // immediately and let the bounded call settle before releasing its slot.
+  // Fence the generation immediately. Claimed device work then fails its
+  // signed status check, while the bounded call settles before releasing its slot.
   event(actor, j.scope, 'cancelled')
 }
 export function verifyFindings(data: any, docs: any[]) {
