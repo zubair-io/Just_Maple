@@ -24,6 +24,7 @@ import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
 import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
+import { codingHost, revokeCodeSource } from './coding-plugin'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -94,6 +95,16 @@ async function handle(req: Request, audit: AuditContext) {
     if (path === '/device/chunk')
       return json(appendDeviceChunk(proof.device, proof.person, receipt))
     return json(completeDeviceWork(proof.device, proof.person, receipt))
+  }
+  if (path === '/device/code-source') {
+    const proof = await authenticateAgentDevice(req, path)
+    audit.actor = proof.person
+    let offer: any
+    try { offer = JSON.parse(Buffer.from(proof.body).toString()) }
+    catch { requireThat(false, 'Invalid repository offer', 400) }
+    return json(codingHost.invoke(proof.person, word(offer.space), offer.epoch,
+      'coding', 'offer', { device: proof.device, root: offer.root,
+        repository: offer.repository }, word(offer.key)))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
   if ((path === '/events' || path === '/attention' || why) && req.method === 'GET') {
@@ -199,6 +210,18 @@ async function handle(req: Request, audit: AuditContext) {
     if (command.mutates) requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
       me.session, word(b.device)), 'Session changed', 409)
     return json(notebookHost.invoke(me.id, scope, b.epoch, 'notebooks', command.name, b, b.key))
+  }
+  if (path === '/coding/grant') {
+    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+      me.session, word(b.device)), 'Session changed', 409)
+    requireThat(typeof b.enabled === 'boolean', 'Choose coding access', 400)
+    return json(codingHost.setGrant(me.id, word(b.scope), b.epoch, 'coding',
+      b.enabled ? ['list', 'offer'] : []))
+  }
+  if (path === '/coding/sources') {
+    if (b.action === 'revoke') return json(revokeCodeSource(me.id, word(b.source)))
+    requireThat(b.action === 'list', 'Unknown coding action', 400)
+    return json(codingHost.invoke(me.id, word(b.scope), b.epoch, 'coding', 'list', {}))
   }
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))
