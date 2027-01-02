@@ -13,10 +13,10 @@ CREATE TABLE IF NOT EXISTS notebooks(
 CREATE INDEX IF NOT EXISTS notebooks_in_space ON notebooks(space);
 CREATE TABLE IF NOT EXISTS notebook_pages(
   id TEXT PRIMARY KEY, notebook TEXT NOT NULL, parent TEXT, position INTEGER NOT NULL,
-  title TEXT NOT NULL, head INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL, head INTEGER NOT NULL DEFAULT 0, source_document TEXT,
   FOREIGN KEY(notebook) REFERENCES notebooks(id));
 CREATE TABLE IF NOT EXISTS notebook_revisions(
-  page TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, tree TEXT NOT NULL, actor TEXT NOT NULL,
+  page TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, tree TEXT, actor TEXT NOT NULL,
   at INTEGER NOT NULL, PRIMARY KEY(page,version),
   FOREIGN KEY(page) REFERENCES notebook_pages(id));
 CREATE VIRTUAL TABLE IF NOT EXISTS notebook_fts USING fts5(page UNINDEXED, version UNINDEXED, text);
@@ -24,6 +24,18 @@ CREATE TABLE IF NOT EXISTS notebook_operations(
   id TEXT PRIMARY KEY, actor TEXT NOT NULL, space TEXT NOT NULL, kind TEXT NOT NULL,
   digest TEXT NOT NULL, result TEXT NOT NULL);
 `)
+if (!one("SELECT 1 FROM pragma_table_info('notebook_pages') WHERE name='source_document'"))
+  db.exec('ALTER TABLE notebook_pages ADD COLUMN source_document TEXT')
+if (one("SELECT \"notnull\" FROM pragma_table_info('notebook_revisions') WHERE name='tree'")?.notnull)
+  db.transaction(() => {
+    db.exec(`CREATE TABLE notebook_revisions_next(
+      page TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, tree TEXT, actor TEXT NOT NULL,
+      at INTEGER NOT NULL, PRIMARY KEY(page,version),
+      FOREIGN KEY(page) REFERENCES notebook_pages(id))`)
+    db.exec('INSERT INTO notebook_revisions_next SELECT * FROM notebook_revisions')
+    db.exec('DROP TABLE notebook_revisions')
+    db.exec('ALTER TABLE notebook_revisions_next RENAME TO notebook_revisions')
+  }).immediate()
 
 function checkGrant(actor: string, space: string, epoch: number, level: 'viewer' | 'editor') {
   requireThat(actor !== space, 'Select a shared Space', 400)
@@ -133,12 +145,13 @@ export function savePage(actor: string, space: string, epoch: number, notebook: 
   return once(actor, space, 'save', operation, { epoch, notebook, page, base, name, tree }, () => {
     requireThat(one('SELECT 1 FROM notebooks WHERE id=? AND space=?', notebook, space))
     const current = page ? one('SELECT * FROM notebook_pages WHERE id=? AND notebook=?', page, notebook) : null
+    requireThat(!current?.source_document, 'Imported document is read-only during migration.', 409)
     requireThat((current?.head ?? 0) === base && (!page || current),
       'Page changed. Compare the current revision before saving.', 409)
     const key = current?.id ?? id()
     if (!current) {
       const next = one('SELECT COALESCE(MAX(position),0)+1 next FROM notebook_pages WHERE notebook=?', notebook).next
-      run('INSERT INTO notebook_pages VALUES(?,?,NULL,?,?,0)', key, notebook, next, name)
+      run('INSERT INTO notebook_pages VALUES(?,?,NULL,?,?,0,NULL)', key, notebook, next, name)
     }
     run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?,?)', key, base + 1, name, JSON.stringify(tree), actor, Date.now())
     run('INSERT INTO notebook_fts(page,version,text) VALUES(?,?,?)', key, base + 1, pageText(tree))
@@ -159,14 +172,15 @@ export function listNotebooks(actor: string, space: string) {
 
 export function readPage(actor: string, space: string, page: string, version?: number) {
   access(actor, space)
-  const row = one(`SELECT p.id,p.notebook,p.title,p.head,n.space FROM notebook_pages p
+  const row = one(`SELECT p.id,p.notebook,p.title,p.head,p.source_document,n.space FROM notebook_pages p
     JOIN notebooks n ON n.id=p.notebook WHERE p.id=? AND n.space=?`, page, space)
   requireThat(row)
   const revision = one(`SELECT r.version,r.title,r.tree,r.actor,p.name author,r.at
     FROM notebook_revisions r JOIN people p ON p.id=r.actor WHERE r.page=? AND r.version=?`,
     page, version ?? row.head)
   requireThat(revision)
-  return { ...row, ...revision, tree: JSON.parse(revision.tree) as PageTree }
+  return { ...row, ...revision, removed: revision.tree === null,
+    tree: revision.tree === null ? { schema: 1, doc: { type: 'doc', content: [] } } : JSON.parse(revision.tree) as PageTree }
 }
 
 export function pageVersions(actor: string, space: string, page: string) {
@@ -195,8 +209,10 @@ export function restorePage(actor: string, space: string, epoch: number, page: s
     const current = one(`SELECT p.head FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
       WHERE p.id=? AND n.space=?`, page, space)
     requireThat(current && current.head === base, 'Page changed. Compare before restoring.', 409)
+    requireThat(!one('SELECT 1 FROM notebook_pages WHERE id=? AND source_document IS NOT NULL', page),
+      'Imported document is read-only during migration.', 409)
     const selected = one('SELECT title,tree FROM notebook_revisions WHERE page=? AND version=?', page, from)
-    requireThat(selected, 'Revision unavailable')
+    requireThat(selected?.tree, 'Revision unavailable')
     const next = base + 1
     run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?,?)', page, next, selected.title,
       selected.tree, actor, Date.now())

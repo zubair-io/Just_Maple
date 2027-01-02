@@ -1,6 +1,7 @@
 import { all, db, one, requireThat, run, word } from './store'
 import { PluginHost, type PluginManifest } from './plugins'
 import { createNotebook, listNotebooks, pageVersions, readPage, restorePage, savePage, searchPages } from './notebooks'
+import { inspectLegacyDocuments, migrateLegacyDocuments } from './notebook-migration'
 
 const manifest: PluginManifest = {
   id: 'notebooks', version: 1, resources: ['notebook', 'page'], commands: [
@@ -11,6 +12,8 @@ const manifest: PluginManifest = {
     { name: 'create', resource: 'notebook', role: 'editor', mutates: true },
     { name: 'save', resource: 'page', role: 'editor', mutates: true },
     { name: 'restore', resource: 'page', role: 'editor', mutates: true },
+    { name: 'inspect-migration', resource: 'notebook', role: 'owner', mutates: false },
+    { name: 'migrate', resource: 'notebook', role: 'owner', mutates: true },
   ],
 }
 
@@ -26,6 +29,8 @@ export const notebookHost = new PluginHost([{ manifest, handlers: {
       input.base, input.title, input.tree, operation!),
   restore: ({ actor, space, epoch, operation }, input: any) =>
     restorePage(actor, space, epoch, word(input.page), input.from, input.base, operation!),
+  'inspect-migration': ({ actor, space }) => inspectLegacyDocuments(actor, space),
+  migrate: ({ actor, space }) => migrateLegacyDocuments(actor, space),
 } }])
 
 db.exec('CREATE TABLE IF NOT EXISTS notebook_plugin_setup(space TEXT PRIMARY KEY, at INTEGER NOT NULL)')

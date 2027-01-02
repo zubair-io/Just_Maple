@@ -52,6 +52,13 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
     @if (!book) {
+      @if (here.role==='owner' && readyLegacy) {
+        <p class="book-meta">{{readyLegacy}} existing {{readyLegacy===1?'document is':'documents are'}} ready to import as notebook pages. Originals stay readable.</p>
+        <button class="pill" [disabled]="busy || !device" (click)="migrate()">Import documents</button>
+      }
+      @if (here.role==='owner' && blockedLegacy) {
+        <p role="status">{{blockedLegacy}} {{blockedLegacy===1?'document needs':'documents need'}} review before import.</p>
+      }
       <label>Search pages<input class="field" [(ngModel)]="query" (keydown.enter)="search()" /></label>
       <button class="pill" [disabled]="!query.trim()" (click)="search()">Search</button>
       @for (result of results; track result.id) {
@@ -90,11 +97,13 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
         }
         <div class="page-scroll">
           <div class="page-paper">
-            <input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" [readOnly]="!canWrite || historical" />
+            <input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" [readOnly]="!canEditPage" />
             <p class="page-meta">{{book?.title}} @if(page.id){ · Revision {{page.version}} of {{page.head}} · {{page.author}} }</p>
+            @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
+            @if (page.removed) {<p role="status">Content removed from the original document</p>}
             @if (historical) {
               <p role="status">Viewing an earlier revision. Restoring creates a new revision and keeps the full history.</p>
-              @if (canWrite) {<button class="pill" [disabled]="busy" (click)="restore()">Restore revision {{page.version}}</button>}
+              @if (canWrite && !page.source_document && !page.removed) {<button class="pill" [disabled]="busy" (click)="restore()">Restore revision {{page.version}}</button>}
             }
             @if (latest) {
               <p role="status">Another member saved revision {{latest.version}}. Your draft is still here.</p>
@@ -113,12 +122,12 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
         </div>
         <div class="page-foot">
           <div class="toolbar" role="toolbar" aria-label="Writing tools">
-            <button aria-label="Heading" [attr.aria-pressed]="editor?.isActive('heading')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleHeading({level:2}).run()">Text⌄</button>
-            <button aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
-            <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
-            <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
-            <button aria-label="Draw ink" [attr.aria-pressed]="inkMode" [disabled]="!canWrite || historical" (click)="toggleInk()">✎</button>
-            @if (!historical) {<button class="save-page" aria-label="Save page" [disabled]="!canWrite || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
+            <button aria-label="Heading" [attr.aria-pressed]="editor?.isActive('heading')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleHeading({level:2}).run()">Text⌄</button>
+            <button aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
+            <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
+            <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
+            <button aria-label="Draw ink" [attr.aria-pressed]="inkMode" [disabled]="!canEditPage" (click)="toggleInk()">✎</button>
+            @if (!historical && !page.source_document) {<button class="save-page" aria-label="Save page" [disabled]="!canEditPage || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
           </div>
         </div>
       </section>
@@ -136,7 +145,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       element: host.nativeElement,
       extensions: [StarterKit],
       content: this.page?.tree?.doc ?? empty(),
-      editable: this.canWrite && !this.historical,
+      editable: this.canEditPage,
       onUpdate: () => this.cd.markForCheck(),
       editorProps: { attributes: { role: 'textbox', 'aria-label': 'Notebook page body' } },
     })
@@ -151,7 +160,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       (ink) => { this.inkData = ink; this.cd.markForCheck() },
       (error) => this.fail(error)) : undefined
     this.inkLayer?.setInk(this.inkData)
-    this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
+    this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
   }
   private readonly cd = inject(ChangeDetectorRef)
   editor?: Editor
@@ -159,6 +168,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   inkData: PageInk = blankInk()
   inkMode = false
   books: any[] = []
+  legacy: { document: string; title: string; status: string }[] = []
   book: any = null
   page: any = null
   latest: any = null
@@ -179,6 +189,10 @@ export class Notebooks implements OnChanges, OnDestroy {
   private grant = ''
 
   get canWrite() { return !this.offline && !this.here?.archived && this.here?.role !== 'viewer' }
+  get canEditPage() { return this.canWrite && !this.historical && !this.page?.source_document && !this.page?.removed }
+  get readyLegacy() { return this.legacy.filter((entry) => entry.status === 'ready').length }
+  get blockedLegacy() { return this.legacy.filter((entry) =>
+    entry.status === 'changed' || entry.status === 'unavailable' || entry.status === 'too-large').length }
   get historical() { return this.page?.version && this.page.version < this.page.head }
   get dirty() { return !!this.page && this.signature() !== this.saved }
   private signature() { return JSON.stringify({ title: this.title, doc: this.editor?.getJSON() ?? empty(), ink: this.inkData }) }
@@ -199,8 +213,8 @@ export class Notebooks implements OnChanges, OnDestroy {
   }
   ngOnChanges() {
     const grant = [this.here?.id, this.here?.epoch, this.here?.role, this.here?.archived].join(':')
-    this.editor?.setEditable(this.canWrite && !this.historical)
-    this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
+    this.editor?.setEditable(this.canEditPage)
+    this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
     if (grant === this.grant) return
     this.grant = grant
     const request = ++this.request
@@ -216,10 +230,24 @@ export class Notebooks implements OnChanges, OnDestroy {
   private async load(request = this.request) {
     try {
       const books = await api('notebooks', { action: 'list', scope: this.here.id, epoch: this.here.epoch })
-      if (request === this.request) { this.books = books; this.cd.markForCheck() }
+      const legacy = this.here.role === 'owner'
+        ? await api('notebooks', { action: 'inspect-migration', scope: this.here.id, epoch: this.here.epoch })
+        : []
+      if (request === this.request) { this.books = books; this.legacy = legacy; this.cd.markForCheck() }
     } catch (error) { if (request === this.request) this.fail(error) }
   }
   private fail(error: unknown) { this.problem = error instanceof Error ? error.message : 'Notebook request failed'; this.cd.markForCheck() }
+  async migrate() {
+    if (this.here.role !== 'owner' || !this.device || !this.readyLegacy || this.busy) return
+    this.busy = true
+    try {
+      await api('notebooks', { action: 'migrate', scope: this.here.id, epoch: this.here.epoch,
+        device: this.device, key: this.key ||= crypto.randomUUID() })
+      this.key = ''
+      await this.load()
+    } catch (error) { this.fail(error) }
+    finally { this.busy = false; this.cd.markForCheck() }
+  }
   async createBook() {
     if (!this.canWrite || !this.device || this.busy) return
     this.busy = true
@@ -240,7 +268,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.confirmDiscard = false; this.cd.markForCheck() }
   newPage() { this.page = {}; this.base = 0; this.title = ''; this.latest = null;
     this.inkData = blankInk(); this.inkLayer?.setInk(this.inkData)
-    this.inkLayer?.setEnabled(this.inkMode && this.canWrite)
+    this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
   async openPage(page: any, version?: number) {
     try {
@@ -256,8 +284,8 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.editor?.commands.setContent(result.tree.doc)
       if (this.editor) this.markSaved()
       this.confirmDiscard = false
-      this.editor?.setEditable(this.canWrite && !this.historical)
-      this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
+      this.editor?.setEditable(this.canEditPage)
+      this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
       this.versions = await api('notebooks', { action: 'versions', scope: this.here.id,
         epoch: this.here.epoch, page: page.id })
     } catch (error) { this.fail(error) }
@@ -274,7 +302,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     await this.openPage(result)
   }
   async save() {
-    if (!this.canWrite || !this.device || !this.book || !this.page || !this.editor || this.busy || this.latest) return
+    if (!this.canEditPage || !this.device || !this.book || !this.page || !this.editor || this.busy || this.latest) return
     this.busy = true
     try {
       const result = await api('notebooks', { action: 'save', scope: this.here.id, epoch: this.here.epoch,
@@ -312,7 +340,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.page = this.latest
     this.inkLayer?.setInk(this.inkData); this.latest = null; this.key = ''; this.markSaved() }
   async toggleInk() {
-    if (!this.canWrite || this.historical) return
+    if (!this.canEditPage) return
     try {
       await inkRules()
       this.inkMode = !this.inkMode
@@ -321,7 +349,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     } catch (error) { this.fail(error) }
   }
   async restore() {
-    if (!this.canWrite || !this.device || !this.historical || this.busy) return
+    if (!this.canWrite || !this.device || !this.historical || this.page.source_document || this.busy) return
     this.busy = true
     try {
       const result = await api('notebooks', { action: 'restore', scope: this.here.id, epoch: this.here.epoch,

@@ -190,7 +190,30 @@ try {
   await second.getByRole('button', { name: /Shared writing/ }).waitFor({ state: 'detached' })
   assert.equal(await second.getByRole('textbox', { name: 'Notebook page body' }).count(), 0)
   await second.context().close()
-  console.log('Two passkey members share a notebook, detect a collision and lose access on removal.')
+
+  const legacyBody = 'Old draft\n\n- [ ] Literal list'
+  await page.evaluate(async (body) => {
+    const post = async (path, payload) => (await (await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    })).json())
+    const state = await post('/state', {})
+    const space = state.sections.find((entry) => entry.name === 'Shared writing')
+    await post('/command', { action: 'save', scope: space.id, epoch: space.epoch,
+      key: crypto.randomUUID(), id: crypto.randomUUID(), base: 0,
+      title: 'Legacy plan', body })
+  }, legacyBody)
+  await page.getByRole('button', { name: 'Notebooks', exact: true }).click()
+  await page.getByRole('button', { name: 'Import documents' }).click()
+  await page.getByRole('button', { name: /Imported documents/ }).click()
+  await page.getByRole('button', { name: /Legacy plan/ }).click()
+  await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Literal list').waitFor()
+  assert.equal(await page.getByLabel('Page title').getAttribute('readonly'), '')
+  assert.equal(await page.getByRole('button', { name: 'Draw ink' }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: 'Save page' }).count(), 0)
+  await page.getByRole('button', { name: 'Close page' }).click()
+  await page.getByRole('button', { name: 'Documents', exact: true }).click()
+  await page.getByRole('button', { name: /Legacy plan/ }).waitFor()
+  console.log('Two members share ink safely; legacy Documents import while originals stay readable.')
 } finally {
   await browser?.close()
   app.kill('SIGTERM')

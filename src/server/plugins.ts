@@ -3,7 +3,7 @@ import { access, db, event, hash, one, requireThat, run, word } from './store'
 export type PluginCommand = {
   name: string
   resource: string
-  role: 'viewer' | 'editor'
+  role: 'viewer' | 'editor' | 'owner'
   mutates: boolean
 }
 
@@ -50,9 +50,9 @@ function validate(definition: PluginDefinition) {
   for (const command of manifest.commands) {
     requireThat(identifier.test(command.name) && !names.has(command.name) &&
       resources.has(command.resource) &&
-      (command.role === 'viewer' || command.role === 'editor') &&
+      (command.role === 'viewer' || command.role === 'editor' || command.role === 'owner') &&
       typeof command.mutates === 'boolean' &&
-      (!command.mutates || command.role === 'editor') &&
+      (!command.mutates || command.role !== 'viewer') &&
       typeof handlers[command.name] === 'function', 'Invalid plugin command', 400)
     names.add(command.name)
   }
