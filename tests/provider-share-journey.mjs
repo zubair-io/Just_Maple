@@ -65,6 +65,12 @@ try {
     await page.getByRole('button', { name: 'Create space', exact: true }).click()
     await page.getByRole('button', { name: 'Connect a model' }).click()
     await page.getByRole('button', { name: endpoint }).click()
+    await page.getByRole('region', { name: 'Review provider sharing' }).getByText('Your account pays for these calls.').waitFor()
+    if (name === 'First' && process.env.JM_SHARE_REVIEW_SCREENSHOT) {
+      mkdirSync(dirname(process.env.JM_SHARE_REVIEW_SCREENSHOT), { recursive: true })
+      await page.screenshot({ path: process.env.JM_SHARE_REVIEW_SCREENSHOT })
+    }
+    await page.getByRole('button', { name: 'Share with ' + name }).click()
     await page.getByText('Connection shared by Zubair').waitFor()
     assert.equal(await page.getByLabel('API key').count(), 0)
     await page.getByLabel('Daily token limit').fill('100000')

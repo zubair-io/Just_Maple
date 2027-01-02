@@ -42,11 +42,24 @@ import { Spending } from './spending'
       <p class="sub">You pay for calls made with your connection. Other members can use it until you stop sharing or leave.</p>
       @for (connection of me().connections || []; track connection.id) {
         <button class="row" [disabled]="busy || here().connection?.id===connection.id"
-          (click)="share(connection.id)"><tr-icon name="chip"/><span>{{connection.endpoint}}</span>
+          (click)="pending=connection.id"><tr-icon name="chip"/><span>{{connection.endpoint}}</span>
           @if (here().connection?.id===connection.id) {<tr-icon name="done"/>}
         </button>
       } @empty {
         <button class="pill" (click)="openPersonal.emit()">Connect a provider in Your Space</button>
+      }
+      @if (pendingConnection(); as connection) {
+        <section class="allowance" aria-label="Review provider sharing">
+          <h3>Share with {{here().name}}?</h3>
+          <p>Provider: {{connection.endpoint}}</p>
+          <p class="sub">Shared chat and selected Space documents may be sent to this provider for authorized work. Your private chat and other Spaces stay separate.</p>
+          <p class="sub">Your account pays for these calls. Model calls stay paused until you set this Space’s daily token limit and choose a model. Charges depend on your provider’s rates.</p>
+          @if (here().connection?.configured) {
+            <p class="sub">This replaces the connection currently used by this Space.</p>
+          }
+          <button class="pill" [disabled]="busy" (click)="share(connection.id)">Share with {{here().name}}</button>
+          <button class="pill" [disabled]="busy" (click)="pending=''">Cancel</button>
+        </section>
       }
     }
     @if (error) {<p role="alert">{{error}}</p>}
@@ -96,10 +109,12 @@ export class ModelsPanel {
   allowance: number | null = null
   adding = false
   newConnection = ''
+  pending = ''
   busy = false
   error = ''
   uuid() { return crypto.randomUUID() }
   secondary() { return (this.me().connections || []).filter((connection: any) => connection.id !== this.me().id) }
+  pendingConnection() { return (this.me().connections || []).find((connection: any) => connection.id === this.pending) }
   secondaryChanged() {
     this.adding = false
     this.updated.emit(this.models())
@@ -125,6 +140,7 @@ export class ModelsPanel {
     this.error = ''
     try {
       await api(path, { key: crypto.randomUUID(), scope: this.here().id, ...args })
+      this.pending = ''
       let models: string[] = []
       if (path === 'provider/share' || this.here().connection?.localAvailable) {
         try { models = await api('catalog', { scope: this.here().id }) }
