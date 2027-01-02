@@ -196,7 +196,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       extensions: [StarterKit, Underline, PaperRhythm, InkMark],
       content: this.page?.tree?.doc ?? empty(),
       editable: this.canEditPage,
-      onUpdate: () => { this.syncPresence(); this.cd.markForCheck() },
+      onUpdate: () => { this.inkLayer?.invalidateEraseUndo(); this.syncPresence(); this.cd.markForCheck() },
       onSelectionUpdate: () => this.cd.markForCheck(),
       editorProps: { attributes: { role: 'textbox', 'aria-label': 'Notebook page body' } },
     })
@@ -211,6 +211,11 @@ export class Notebooks implements OnChanges, OnDestroy {
     host?.nativeElement.addEventListener('keydown', this.shellKey, true)
   }
   private shellKey = (event: KeyboardEvent) => {
+    if (event.key.toLowerCase() === 'z' && (event.metaKey || event.ctrlKey) && !event.altKey &&
+      this.canEditPage && this.inkLayer?.restoreErase(event.shiftKey,
+        () => this.editor?.commands.undo() ?? false, () => this.editor?.commands.redo() ?? false)) {
+      event.preventDefault(); event.stopImmediatePropagation(); return
+    }
     if (event.key !== 'Escape' || this.showStyles) return
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -225,7 +230,9 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.inkLayer = host ? new NotebookInkCanvas(host.nativeElement,
       (ink) => { this.inkData = ink; this.syncPresence(); this.cd.markForCheck() },
       (error) => this.fail(error),
-      (points) => this.textInk?.recognize(points) ?? false) : undefined
+      (points) => this.textInk?.recognize(points) ?? false,
+      (points) => this.textInk?.highlight(points) ?? false,
+      (points) => this.textInk?.erase(points) ?? false) : undefined
     this.inkLayer?.setInk(this.inkData)
     this.inkLayer?.setTool(this.canEditPage ? this.inkTool : null)
   }

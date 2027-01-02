@@ -24,14 +24,18 @@ changed after import, verify attachments and old ink when present, and pass
 backup recovery and a two-person Mac/phone journey on notebook pages. The
 current migration copies text histories; it does not claim those later checks.
 
-The multiplayer editor now offers Japanese Maple's Transit pen, highlighter
-and eraser controls. A highlighter is saved as a translucent canvas stroke;
-eraser hits use the shared Rust ink rules and save tombstones, so a second
-member's merge cannot restore erased ink. The two-member browser journey
-checks save, merge, phone visibility and historical read-only mode in both
-themes. The highlighter's path is still fixed to canvas coordinates. Japanese
-Maple also anchors marks to words as text wraps, so that behavior, recording,
-attachments and the hosted device journey remain before the cutover.
+The multiplayer editor uses Japanese Maple's Transit pen, highlighter and
+eraser controls. A highlighter stroke crossing words creates a text ink mark;
+the translucent mark follows those words as lines reflow and survives a saved
+revision and reload. Erasing a text mark is undoable, redoable and saved.
+Strokes away from text stay on the canvas. Canvas eraser hits use the shared
+Rust ink rules and save tombstones, so a second member's merge cannot restore
+erased ink. The most recent eraser stroke undoes and redoes text and canvas
+changes together; another edit clears that transient shortcut history. The
+browser journey checks text reflow, text mark persistence, eraser undo and
+redo, save, merge, phone visibility and historical read-only
+mode. This does not yet provide Japanese Maple's recording, attachments, or a
+hosted two-person Mac and phone journey. Those remain cutover gates.
 
 A member can ask or review one saved Notebook page from chat. A review pins the
 page revision, checks the current read grant before and after inference, and
