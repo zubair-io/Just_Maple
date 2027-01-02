@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { api } from './delivery'
+import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk } from './notebook-ink'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 
@@ -18,7 +19,8 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .preview small{font:400 17px/26px Lato,Arial,sans-serif;color:var(--i2)}
     .page-shell{position:fixed;inset:0;z-index:110;background:var(--base);color:var(--ink);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
     .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:58px 16px 108px}
-    .page-paper{width:min(100%,800px);min-height:100%;margin:auto;padding:24px 0;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px)}
+    .page-paper{position:relative;width:min(100%,800px);min-height:100%;margin:auto;padding:24px 0;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px)}
+    .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
     .page-title{display:block;width:100%;padding:0 8px 12px;border:0;background:transparent;color:var(--ink);font:300 28px/34px Lato,Arial,sans-serif}
     .page-title:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
     .page-meta{padding:0 8px;color:var(--i2);font-size:15px;line-height:21px}
@@ -106,6 +108,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
               <button class="pill" (click)="closePage(true)">Discard draft</button>
             }
             <div #surface class="surface"></div>
+            <canvas #inkCanvas class="ink-canvas" aria-label="Notebook ink canvas"></canvas>
           </div>
         </div>
         <div class="page-foot">
@@ -114,6 +117,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
             <button aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
             <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
             <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
+            <button aria-label="Draw ink" [attr.aria-pressed]="inkMode" [disabled]="!canWrite || historical" (click)="toggleInk()">✎</button>
             @if (!historical) {<button class="save-page" aria-label="Save page" [disabled]="!canWrite || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
           </div>
         </div>
@@ -141,8 +145,19 @@ export class Notebooks implements OnChanges, OnDestroy {
   }
   @ViewChild('pageShell') pageShell?: ElementRef<HTMLElement>
   @ViewChild('titleInput') titleInput?: ElementRef<HTMLInputElement>
+  @ViewChild('inkCanvas') set inkCanvas(host: ElementRef<HTMLCanvasElement> | undefined) {
+    this.inkLayer?.dispose()
+    this.inkLayer = host ? new NotebookInkCanvas(host.nativeElement,
+      (ink) => { this.inkData = ink; this.cd.markForCheck() },
+      (error) => this.fail(error)) : undefined
+    this.inkLayer?.setInk(this.inkData)
+    this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
+  }
   private readonly cd = inject(ChangeDetectorRef)
   editor?: Editor
+  private inkLayer?: NotebookInkCanvas
+  inkData: PageInk = blankInk()
+  inkMode = false
   books: any[] = []
   book: any = null
   page: any = null
@@ -166,7 +181,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   get canWrite() { return !this.offline && !this.here?.archived && this.here?.role !== 'viewer' }
   get historical() { return this.page?.version && this.page.version < this.page.head }
   get dirty() { return !!this.page && this.signature() !== this.saved }
-  private signature() { return JSON.stringify({ title: this.title, doc: this.editor?.getJSON() ?? empty() }) }
+  private signature() { return JSON.stringify({ title: this.title, doc: this.editor?.getJSON() ?? empty(), ink: this.inkData }) }
   private markSaved() { this.saved = this.signature() }
   @HostListener('document:keydown', ['$event']) onKeydown(event: KeyboardEvent) {
     if (!this.page) return
@@ -185,6 +200,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   ngOnChanges() {
     const grant = [this.here?.id, this.here?.epoch, this.here?.role, this.here?.archived].join(':')
     this.editor?.setEditable(this.canWrite && !this.historical)
+    this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
     if (grant === this.grant) return
     this.grant = grant
     const request = ++this.request
@@ -196,7 +212,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     if (this.here?.id && this.here.role !== undefined)
       void this.load(request)
   }
-  ngOnDestroy() { this.editor?.destroy() }
+  ngOnDestroy() { this.editor?.destroy(); this.inkLayer?.dispose() }
   private async load(request = this.request) {
     try {
       const books = await api('notebooks', { action: 'list', scope: this.here.id })
@@ -223,6 +239,8 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
     this.confirmDiscard = false; this.cd.markForCheck() }
   newPage() { this.page = {}; this.base = 0; this.title = ''; this.latest = null;
+    this.inkData = blankInk(); this.inkLayer?.setInk(this.inkData)
+    this.inkLayer?.setEnabled(this.inkMode && this.canWrite)
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
   async openPage(page: any, version?: number) {
     try {
@@ -232,10 +250,13 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.title = result.title
       this.base = result.head
       this.latest = null
+      this.inkData = pageInk(result.tree.ink)
+      this.inkLayer?.setInk(this.inkData)
       this.editor?.commands.setContent(result.tree.doc)
       if (this.editor) this.markSaved()
       this.confirmDiscard = false
       this.editor?.setEditable(this.canWrite && !this.historical)
+      this.inkLayer?.setEnabled(this.inkMode && this.canWrite && !this.historical)
       this.versions = await api('notebooks', { action: 'versions', scope: this.here.id, page: page.id })
     } catch (error) { this.fail(error) }
     finally { this.cd.markForCheck() }
@@ -255,7 +276,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     try {
       const result = await api('notebooks', { action: 'save', scope: this.here.id, epoch: this.here.epoch,
         notebook: this.book.id, page: this.page.id ?? null, base: this.base,
-        title: this.title, tree: { schema: 1, doc: this.editor.getJSON() },
+        title: this.title, tree: { schema: 1, doc: this.editor.getJSON(), ink: this.inkData },
         device: this.device, key: this.key ||= crypto.randomUUID() })
       this.key = ''
       await this.load()
@@ -271,9 +292,30 @@ export class Notebooks implements OnChanges, OnDestroy {
       }
     } finally { this.busy = false; this.cd.markForCheck() }
   }
-  useLatestBase() { this.base = this.latest.version; this.latest = null; this.key = '' }
+  async useLatestBase() {
+    try {
+      const baseline = pageInk(this.page.tree.ink)
+      this.inkData = await mergedInk(baseline, this.inkData, pageInk(this.latest.tree.ink))
+      this.inkLayer?.setInk(this.inkData)
+      this.base = this.latest.version
+      this.page = this.latest
+      this.latest = null; this.key = ''
+    } catch (error) { this.fail(error) }
+    this.cd.markForCheck()
+  }
   useLatestContent() { this.base = this.latest.version; this.title = this.latest.title;
-    this.editor?.commands.setContent(this.latest.tree.doc); this.latest = null; this.key = ''; this.markSaved() }
+    this.editor?.commands.setContent(this.latest.tree.doc); this.inkData = pageInk(this.latest.tree.ink)
+    this.page = this.latest
+    this.inkLayer?.setInk(this.inkData); this.latest = null; this.key = ''; this.markSaved() }
+  async toggleInk() {
+    if (!this.canWrite || this.historical) return
+    try {
+      await inkRules()
+      this.inkMode = !this.inkMode
+      this.inkLayer?.setEnabled(this.inkMode)
+      this.cd.markForCheck()
+    } catch (error) { this.fail(error) }
+  }
   async restore() {
     if (!this.canWrite || !this.device || !this.historical || this.busy) return
     this.busy = true

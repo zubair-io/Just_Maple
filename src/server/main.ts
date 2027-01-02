@@ -86,11 +86,11 @@ async function handle(req: Request, audit: AuditContext) {
   }
   if (req.method === 'GET') {
     const file = path === '/' ? 'index.html' : path.slice(1)
-    requireThat(/^[a-zA-Z0-9_.-]+\.(js|html|css|woff2)$/.test(file))
+    requireThat(/^[a-zA-Z0-9_.-]+\.(js|html|css|woff2|wasm)$/.test(file))
     return new Response(Bun.file('dist/public/' + file), {
       headers: {
         'Content-Security-Policy':
-          "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
         'Referrer-Policy': 'no-referrer',
         'Cache-Control': 'no-store',
       },

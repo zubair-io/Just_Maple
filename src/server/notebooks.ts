@@ -3,6 +3,7 @@ import { access, all, db, hash, id, one, requireThat, run, word } from './store'
 export interface PageTree {
   schema: 1
   doc: { type: 'doc'; content: unknown[] }
+  ink?: { origin: 'editor'; strokes: unknown[]; deleted?: string[] }
 }
 
 db.exec(`
@@ -78,7 +79,39 @@ function parseTree(input: unknown): PageTree {
     }
   }
   for (const node of tree.doc.content) visit(node, 1)
+  if (tree.ink !== undefined) checkInk(tree.ink)
   return tree
+}
+
+function checkInk(ink: PageTree['ink']) {
+  requireThat(ink && typeof ink === 'object' && ink.origin === 'editor' &&
+    Array.isArray(ink.strokes) && ink.strokes.length <= 10_000,
+  'Invalid page ink', 400)
+  const ids = new Set<string>()
+  for (const stroke of ink.strokes) {
+    requireThat(stroke && typeof stroke === 'object' && !Array.isArray(stroke), 'Invalid ink stroke', 400)
+    const value = stroke as Record<string, any>
+    requireThat(typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 64 &&
+      !ids.has(value.id) && typeof value.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(value.color) &&
+      typeof value.width === 'number' && Number.isFinite(value.width) && value.width > 0 && value.width <= 100 &&
+      Array.isArray(value.points) && value.points.length > 0 && value.points.length <= 10_000,
+    'Invalid ink stroke', 400)
+    ids.add(value.id)
+    requireThat(value.points.every((point: unknown) => Array.isArray(point) &&
+      (point.length === 2 || point.length === 3) && point.every((n: unknown) =>
+        typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1_000_000) &&
+      (point.length === 2 || (point[2] >= 0 && point[2] <= 1))),
+    'Invalid ink points', 400)
+    if (value.box !== undefined)
+      requireThat(value.box && ['x', 'y', 'w', 'h'].every((key) =>
+        typeof value.box[key] === 'number' && Number.isFinite(value.box[key]) &&
+        Math.abs(value.box[key]) <= 1_000_000) && value.box.w >= 0 && value.box.h >= 0,
+      'Invalid ink box', 400)
+  }
+  requireThat(ink.deleted === undefined || (Array.isArray(ink.deleted) &&
+    ink.deleted.length <= 10_000 && ink.deleted.every((key) =>
+      typeof key === 'string' && key.length > 0 && key.length <= 64)),
+  'Invalid ink tombstones', 400)
 }
 
 export function createNotebook(actor: string, space: string, epoch: number, title: string, operation: string) {

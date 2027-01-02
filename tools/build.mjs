@@ -32,3 +32,5 @@ await build({
 })
 copyFileSync('src/web/index.html', outdir + '/index.html')
 copyFileSync('src/web/alerts.js', outdir + '/alerts.js')
+copyFileSync('plugins/notebooks/ink/wasm/pkg/jm_ink_wasm.js', outdir + '/ink.js')
+copyFileSync('plugins/notebooks/ink/wasm/pkg/jm_ink_wasm_bg.wasm', outdir + '/jm_ink_wasm_bg.wasm')
