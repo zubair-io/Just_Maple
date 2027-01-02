@@ -3,7 +3,7 @@ import Foundation
 import Darwin
 
 enum MacCodeSource {
-    private static func gitValue(_ folder: String, _ arguments: [String]) -> String? {
+    nonisolated private static func gitValue(_ folder: String, _ arguments: [String]) -> String? {
         let command = Process()
         command.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         command.arguments = ["-C", folder] + arguments
@@ -30,7 +30,7 @@ enum MacCodeSource {
         } catch { return nil }
     }
 
-    static func githubRepository(_ remote: String) -> String? {
+    nonisolated static func githubRepository(_ remote: String) -> String? {
         let prefixes = ["https://github.com/", "git@github.com:", "ssh://git@github.com/"]
         guard let prefix = prefixes.first(where: remote.hasPrefix) else { return nil }
         var name = String(remote.dropFirst(prefix.count))
@@ -45,7 +45,7 @@ enum MacCodeSource {
         return name
     }
 
-    static func inspect(_ chosen: URL) -> (root: String, repository: String)? {
+    nonisolated static func inspect(_ chosen: URL) -> (root: String, repository: String)? {
         guard let pointer = realpath(chosen.path, nil) else { return nil }
         let root = String(cString: pointer)
         free(pointer)
@@ -55,7 +55,7 @@ enum MacCodeSource {
         return (root, repository)
     }
 
-    static func head(_ root: String) -> String? {
+    nonisolated static func head(_ root: String) -> String? {
         guard let value = gitValue(root, ["rev-parse", "--verify", "HEAD"]),
               value.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil
         else { return nil }

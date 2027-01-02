@@ -3,9 +3,9 @@ import Foundation
 import Darwin
 
 enum MacCodeSandbox {
-    private static let image = "paperaero:local"
-    private static let imageID = "837d2b554929e8085975524c1cb4db80093888ba3ee7f9a0ae465daf72b7a7c6"
-    private static let container = "/opt/homebrew/bin/container"
+    nonisolated private static let image = "paperaero:local"
+    nonisolated private static let imageID = "837d2b554929e8085975524c1cb4db80093888ba3ee7f9a0ae465daf72b7a7c6"
+    nonisolated private static let container = "/opt/homebrew/bin/container"
 
     enum Failure: LocalizedError {
         case source, image, workspace, command
@@ -21,7 +21,7 @@ enum MacCodeSandbox {
 
     // Only fixed, typed arguments reach Process. The repository, job and model
     // never supply an executable, shell script, mount target or container image.
-    private static func output(_ executable: String, _ arguments: [String],
+    nonisolated private static func output(_ executable: String, _ arguments: [String],
                                timeout: TimeInterval = 60) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -60,7 +60,7 @@ enum MacCodeSandbox {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func mounts(source: String, work: String) throws -> [String] {
+    nonisolated private static func mounts(source: String, work: String) throws -> [String] {
         guard !source.contains(","), !work.contains(","),
               !source.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
               !work.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
@@ -75,7 +75,7 @@ enum MacCodeSandbox {
                 "--mount", "type=bind,source=\(work),target=/work"]
     }
 
-    static func prepare(root: String, repository: String, job: String,
+    nonisolated static func prepare(root: String, repository: String, job: String,
                         generation: Int, base: URL? = nil,
                         containerPath: String = container,
                         imageName: String = image,
