@@ -5,6 +5,7 @@ import { listChanges, changeQuestion } from './changes'
 import { requestStatus } from './status'
 import { refs } from './space-choice'
 import { parseRequest } from './requests'
+import { notebookInput } from './notebook-input'
 import { recordApproval, prepareCheck } from './checklist'
 import { reference, excerpt } from './memory'
 import {
@@ -62,7 +63,7 @@ export function ask(actor: string, b: any) {
   if (!personal && b.epoch !== undefined)
     requireThat(here.epoch === b.epoch, 'Space changed. Check the audience before resending.', 409)
   checkReader(actor, b)
-  if (personal && !b.reply) {
+  if (personal && !b.reply && !b.page) {
     const proposal = requestNarrowing(actor, text, b.reader)
     if (proposal) return proposal
   }
@@ -78,16 +79,18 @@ export function ask(actor: string, b: any) {
     (plan.review || plan.transfer || plan.count || plan.question || plan.guarded)
   )
     return clarify()
-  if (personal && !b.reply && !b.reader && /^remember(?: that)?\s+/i.test(text) && !text.includes('\n')) {
+  if (personal && !b.page && !b.reply && !b.reader && /^remember(?: that)?\s+/i.test(text) && !text.includes('\n')) {
     const value = word(text.replace(/^remember(?: that)?\s+/i, ''), 2000)
     const message = append(actor, scope, text, null, 'Saved to your private memory.')
     run('INSERT INTO notes VALUES(?,?,?,?,?,1)', id(), scope, actor, message, value)
     return { message }
   }
-  if (!b.reply && /^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
+  if (!b.page && !b.reply && /^(where are we|status|what needs (me|my attention))[?.! ]*$/i.test(text)) {
     return requestStatus(actor, scope, text)
   }
-  const review = !b.reply && !!plan.review
+  requireThat(!b.page || (!b.reply && !plan.transfer && !plan.count && !plan.remember),
+    'Ask about one saved Notebook page at a time.', 400)
+  const review = !b.reply && !!plan.review && !b.page
   const count = !b.reply && !!plan.count
   const route = review || count ? [plan.count, plan.review].join(' ') : plan.visible
   const matches = personal && !b.reply ? refs(actor, route, 'source', b.bindings?.source, b.reader) : []
@@ -105,7 +108,7 @@ export function ask(actor: string, b: any) {
     : scope
   const requested = access(actor, requestedSource)
   requireThat(!requested.archived)
-  if (personal && !b.reply && requestedSource !== actor && changeQuestion(text, requested.name))
+  if (personal && !b.page && !b.reply && requestedSource !== actor && changeQuestion(text, requested.name))
     return listChanges(actor, requested, text)
   const read = count
     ? readNow(
@@ -134,7 +137,8 @@ export function ask(actor: string, b: any) {
   const target = destinations[0]?.id
   const dest = target ? access(actor, target, 'editor') : null
   if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
-  const docs = documentHeads(source)
+  const page = b.page ? notebookInput(actor, source, s.epoch, b.page) : null
+  const docs = page ? [] : documentHeads(source)
   if (review) requireThat(source !== actor && docs.length, 'Choose a Space with documents to review.', 409)
   const key = id(),
     stamp = now()
@@ -174,7 +178,8 @@ export function ask(actor: string, b: any) {
     dest?.epoch ?? null,
     checklist?.head || 0,
     checklist?.id || id(),
-    JSON.stringify({ docs: inputs, reply: follow?.id, clauses: plan.clauses, quoted }),
+    JSON.stringify({ docs: inputs, page: page ? { id: page.id, head: page.head } : undefined,
+      limited: !!page, reply: follow?.id, clauses: plan.clauses, quoted }),
   )
   const message = append(
     actor,
@@ -244,6 +249,7 @@ export const controllers = new Map<string, AbortController>()
 export function loadInputs(j: any) {
   const data = JSON.parse(j.inputs)
   if (data.reply) return []
+  if (data.page) return [notebookInput(j.actor, j.source, j.epoch, data.page)]
   const heads = documentHeads(j.source).filter(
     (d) => !data.limited || data.docs.some((a: any) => a.id === d.id),
   )

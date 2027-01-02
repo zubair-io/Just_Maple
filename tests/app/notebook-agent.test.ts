@@ -1,0 +1,108 @@
+import { expect, test } from 'bun:test'
+import './home'
+const { access, id, run, one } = await import('../../src/server/store')
+const { command } = await import('../../src/server/api')
+const { execute } = await import('../../src/server/inference')
+const { createNotebook, savePage } = await import('../../src/server/notebooks')
+const { notebookHost } = await import('../../src/server/notebook-plugin')
+
+const owner = id(), member = id(), outsider = id()
+for (const person of [owner, member, outsider])
+  run('INSERT INTO people VALUES(?,?,1,?)', person, person, 'personal')
+const act = (person: string, scope: string, action: string, args: any = {}) =>
+  command(person, { key: id(), scope, action, ...args }) as any
+const space = act(owner, owner, 'create', { name: 'Shared writing' }).id
+act(owner, space, 'model', { model: 'script' })
+run("INSERT INTO members VALUES(?,?,'editor')", space, member)
+const epoch = access(owner, space).epoch
+const book = createNotebook(owner, space, epoch, 'Plans', id())
+const tree = (text: string) => ({ schema: 1 as const, doc: { type: 'doc' as const, content: [
+  { type: 'paragraph', content: [{ type: 'text', text }] },
+] } })
+const saved = savePage(owner, space, epoch, book.id, null, 0, 'Release plan', tree('Ship a two person pilot'), id())
+savePage(owner, space, epoch, book.id, null, 0, 'Unrelated', tree('Confidential sibling'), id())
+act(owner, space, 'save', { base: 0, title: 'Legacy secret', body: 'Confidential legacy document' })
+const page = { id: saved.id, head: saved.version }
+const ask = (person: string, scope: string, args: any = {}) =>
+  act(person, scope, 'ask', { text: 'Review this Notebook page.', page, ...args }).job
+
+test('a named Notebook page is the only resource sent to the model', async () => {
+  const job = ask(member, space)
+  const old = globalThis.fetch
+  let payload: any
+  globalThis.fetch = (async (_url: any, init: any) => {
+    payload = JSON.parse(init.body)
+    return Response.json({ choices: [{ message: { content: 'The pilot needs a release check.' } }],
+      usage: { prompt_tokens: 25, completion_tokens: 10 } })
+  }) as any
+  try { await execute(job, 1) } finally { globalThis.fetch = old }
+  const context = JSON.parse(payload.messages[1].content)
+  expect(context.documents).toEqual([{ title: 'Release plan', body: 'Ship a two person pilot', head: 1 }])
+  expect(JSON.stringify(context)).not.toContain('Confidential sibling')
+  expect(JSON.stringify(context)).not.toContain('Confidential legacy document')
+  expect(one('SELECT state FROM jobs WHERE id=?', job).state).toBe('ready')
+  const sources = JSON.parse(one('SELECT usage FROM jobs WHERE id=?', job).usage).sources
+  expect(sources.some((source: any) => source.kind === 'page' && source.id === page.id)).toBe(true)
+})
+
+test('a changed page or revoked member cannot send a stale page to the model', async () => {
+  const changed = ask(member, space)
+  savePage(owner, space, epoch, book.id, saved.id, 1, 'Release plan', tree('Updated pilot'), id())
+  const old = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => { calls++; throw Error('Unexpected model call') }) as any
+  try {
+    await execute(changed, 1)
+    expect(one('SELECT state FROM jobs WHERE id=?', changed).state).toBe('blocked')
+    expect(() => ask(member, space)).toThrow('Notebook page changed')
+    const fresh = ask(member, space, { page: { id: saved.id, head: 2 } })
+    run('DELETE FROM members WHERE space=? AND person=?', space, member)
+    await execute(fresh, 1)
+    expect(one('SELECT state FROM jobs WHERE id=?', fresh).state).toBe('blocked')
+    expect(calls).toBe(0)
+    expect(() => ask(outsider, space, { page: { id: saved.id, head: 2 } })).toThrow()
+  } finally { globalThis.fetch = old }
+})
+
+test('a page changed during inference cannot publish the model result', async () => {
+  const current = savePage(owner, space, epoch, book.id, null, 0,
+    'Later page', tree('Initial text'), id())
+  const job = ask(owner, space, { page: { id: current.id, head: current.version } })
+  const old = globalThis.fetch
+  globalThis.fetch = (async () => {
+    savePage(owner, space, epoch, book.id, current.id, 1, 'Later page', tree('Revised text'), id())
+    return Response.json({ choices: [{ message: { content: 'Ready to ship.' } }],
+      usage: { prompt_tokens: 12, completion_tokens: 5 } })
+  }) as any
+  try { await execute(job, 1) } finally { globalThis.fetch = old }
+  const result = one('SELECT state,detail,usage FROM jobs WHERE id=?', job)
+  expect(result.state).toBe('blocked')
+  expect(result.detail).toContain('Notebook page changed')
+  expect(result.usage).toBeNull()
+})
+
+test('a selected page stays the request context instead of invoking Space shortcuts', () => {
+  const current = { id: saved.id, head: one('SELECT head FROM notebook_pages WHERE id=?', saved.id).head }
+  const job = ask(owner, space, { page: current, text: 'Where are we?' })
+  expect(one('SELECT kind FROM jobs WHERE id=?', job).kind).toBe('answer')
+  expect(() => ask(owner, owner, { page: current, text: 'Remember this forever' }))
+    .toThrow('Ask about one saved Notebook page')
+})
+
+test('a page in another Space and a revoked Notebook grant cannot be used', async () => {
+  const otherSpace = act(owner, owner, 'create', { name: 'Other writing' }).id
+  const otherEpoch = access(owner, otherSpace).epoch
+  const otherBook = createNotebook(owner, otherSpace, otherEpoch, 'Private book', id())
+  const otherPage = savePage(owner, otherSpace, otherEpoch, otherBook.id, null, 0,
+    'Private page', tree('Not shared with this Space'), id())
+  expect(() => ask(owner, space, { page: { id: otherPage.id, head: 1 } })).toThrow()
+  const current = { id: saved.id, head: one('SELECT head FROM notebook_pages WHERE id=?', saved.id).head }
+  const job = ask(owner, space, { page: current })
+  notebookHost.setGrant(owner, space, epoch, 'notebooks', ['list'])
+  const old = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => { calls++; throw Error('Unexpected model call') }) as any
+  try { await execute(job, 1) } finally { globalThis.fetch = old }
+  expect(calls).toBe(0)
+  expect(one('SELECT state FROM jobs WHERE id=?', job).state).toBe('blocked')
+})

@@ -44,7 +44,7 @@ try {
   await page.getByRole('button', { name: 'New space', exact: true }).click()
   await page.getByLabel('Space name').fill('Shared writing')
   await page.getByRole('button', { name: 'Create space', exact: true }).click()
-  await page.getByRole('button', { name: 'Notebooks', exact: true }).click()
+  await page.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
   await page.getByLabel('New notebook').fill('Plans')
   await page.getByRole('button', { name: 'Create notebook' }).click()
   try { await page.getByRole('button', { name: 'New page' }).click() }
@@ -105,7 +105,7 @@ try {
   }
   await page.reload()
   await page.getByRole('button', { name: /Shared writing/ }).first().click()
-  await page.getByRole('button', { name: 'Notebooks', exact: true }).click()
+  await page.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
   await page.getByRole('button', { name: /Plans/ }).click()
   await page.getByRole('button', { name: /First page/ }).click()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
@@ -245,13 +245,13 @@ try {
   await second.getByRole('button', { name: 'Continue without a model' }).click()
   await second.setViewportSize({ width: 1280, height: 800 })
   await second.getByRole('button', { name: /Shared writing/ }).first().click()
-  await second.getByRole('button', { name: 'Notebooks', exact: true }).click()
+  await second.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
   await second.getByRole('button', { name: /Plans/ }).click()
   await second.getByRole('button', { name: /First page/ }).click()
   await second.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
   await second.setViewportSize({ width: 393, height: 852 })
 
-  await page.getByRole('button', { name: 'Notebooks', exact: true }).click()
+  await page.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
   await page.getByRole('button', { name: /Plans/ }).click()
   await page.getByRole('button', { name: /First page/ }).click()
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('Writer draft')
@@ -297,7 +297,28 @@ try {
   assert.ok(words.includes('Alex edit') && words.includes('Writer draft'),
     'Both members’ text remains in the saved revision')
   assert.equal(merged.doc.content[0].content[0].text, 'Alex edit')
-  await page.getByRole('button', { name: 'Close page' }).click()
+  await page.getByRole('button', { name: 'Ask about saved page text' }).click()
+  await page.getByRole('button', { name: /Page: First page/ }).waitFor()
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.waitForFunction(() => {
+    const area = document.querySelector('tr-composer textarea')
+    return area && area.clientHeight >= area.scrollHeight - 1
+  })
+  assert.equal(await page.evaluate(() => {
+    const [first, second] = [...document.querySelectorAll('.hear-actions button')]
+      .map((button) => button.getBoundingClientRect())
+    return first && second && (first.right <= second.left || first.bottom <= second.top)
+  }), true, 'Composer actions do not overlap on a phone')
+  if (process.env.JM_NOTEBOOK_CHAT_SCREENSHOT)
+    await page.screenshot({ path: process.env.JM_NOTEBOOK_CHAT_SCREENSHOT })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const sentPage = page.waitForRequest((request) =>
+    request.url().endsWith('/command') && request.postDataJSON()?.action === 'ask')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const pageRequest = (await sentPage).postDataJSON()
+  assert.equal(pageRequest.page.head, 6)
+  assert.equal(typeof pageRequest.page.id, 'string')
+  await page.getByText('Review the text on this Notebook page.').last().waitFor()
   await page.getByRole('button', { name: 'People', exact: true }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await second.reload()
@@ -316,7 +337,7 @@ try {
       key: crypto.randomUUID(), id: crypto.randomUUID(), base: 0,
       title: 'Legacy plan', body })
   }, legacyBody)
-  await page.getByRole('button', { name: 'Notebooks', exact: true }).click()
+  await page.getByRole('button', { name: 'Notebooks', exact: true }).first().click()
   await page.getByRole('button', { name: 'Import documents' }).click()
   await page.getByRole('button', { name: /Imported documents/ }).click()
   await page.getByRole('button', { name: /Legacy plan/ }).click()

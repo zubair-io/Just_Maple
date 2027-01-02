@@ -64,7 +64,7 @@
                 <div class="acts">
                 @if(!here.model){<button class="pill go" (click)="go('models')">Connect a model</button>}
                 @if(personal){@for(s of spaces.slice(1);track s.id){<button class="pill" (click)="privately(s.id)">Ask {{s.name}} privately</button>}}
-                @else{<button class="pill" (click)="go('docs')">Documents</button><button class="pill" (click)="go('people')">People</button>}
+                @else{<button class="pill" (click)="go('notebooks')">Notebooks</button><button class="pill" (click)="go('people')">People</button>}
                 </div>
               }
               @for(m of here.messages;track m.id){
@@ -436,7 +436,7 @@
             @for(d of here.docs;track d.id){<button class="row" (click)="edit(d.id)"><tr-icon name="page"/><span>{{d.title}}<small>Revision {{d.head}} @if(!doc && d.editors?.length){ · {{editingLabel(d.editors)}}}</small></span></button>}
           }
           @case('notebooks'){
-            <jm-notebooks [here]="here" [device]="deviceHandle" [offline]="offline" [notebookVersion]="here.notebookVersion" [editing]="here.editing" />
+            <jm-notebooks [here]="here" [device]="deviceHandle" [offline]="offline" [notebookVersion]="here.notebookVersion" [editing]="here.editing" (askPage)="askNotebookPage($event)" />
           }
           @case('work'){
             <h3 tabindex="-1" id="work-list">{{alerts.length?'Needs you':'Nothing needs you'}}</h3>
@@ -463,6 +463,7 @@
           @for(audienceKey of [draftKey];track audienceKey){
           <tr-composer [audience]="audience" [privateMode]="personal||here.role==='viewer'" [disabled]="offline||here.archived"
             [draft]="drafts[draftKey]||''" (draftChange)="editDraft(draftKey,$event)" [hint]="personal?'Ask, or type @ for a space':'Message '+here.name" (send)="send($event)">
+            @if(pageReference){<button type="button" (click)="pageReference=null">Page: {{pageReference.title}} ×</button>}
             @if(!personal&&here.role!=='viewer'){<button type="button" (click)="privately()">Ask privately</button>}
             @if(reply){<button type="button" (click)="reply=null">Cancel</button>}
           </tr-composer>

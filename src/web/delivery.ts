@@ -59,6 +59,7 @@ export function enqueue(
   reply: string | undefined,
   text: string,
   draftKey: string,
+  page?: { id: string; head: number },
 ) {
   const request = {
     key: id,
@@ -69,6 +70,7 @@ export function enqueue(
     reader,
     reply,
     text,
+    page: page ? { id: page.id, head: page.head } : undefined,
     draftKey,
     epoch: here.epoch,
     readerEpoch: reader ? state.sections.find((s: any) => s.id === reader)?.epoch : undefined,

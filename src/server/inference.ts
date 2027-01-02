@@ -44,13 +44,14 @@ export async function execute(key: string, generation: number) {
       title: d.title,
       body: d.body,
       head: d.head,
+      kind: d.kind || 'document',
     }))
     const plan = review ? planReview(j, originals) : null
     const documents = plan ? [plan.input] : originals
-    const { reply: ref, quoted } = JSON.parse(j.inputs)
+    const { reply: ref, quoted, page: pageRequest } = JSON.parse(j.inputs)
     const earlier = ref && reference(j.actor, j.scope, ref)
     const history =
-      ref || review || j.scope !== j.source
+      ref || review || pageRequest || j.scope !== j.source
         ? []
         : all(
             `SELECT m.id,m.job,m.text,COALESCE(CASE WHEN w.state='ready' THEN w.detail END,m.answer) answer
@@ -62,16 +63,16 @@ export async function execute(key: string, generation: number) {
             key,
           ).reverse()
     const notes =
-      ref || review ? [] : all('SELECT id,version,body FROM notes WHERE scope=? AND body IS NOT NULL', j.source)
+      ref || review || pageRequest ? [] : all('SELECT id,version,body FROM notes WHERE scope=? AND body IS NOT NULL', j.source)
     const retrieved =
-      ref || review
+      ref || review || pageRequest
         ? []
         : search(j.actor, j.source, j.prompt, key)
             .filter((r) => r.kind === 'message' && !history.some((m) => m.id === r.id))
             .slice(0, 5)
     const sources = [
       ...originals.map((d) => ({
-        kind: 'document',
+        kind: d.kind,
         id: d.id,
         version: d.head,
       })),

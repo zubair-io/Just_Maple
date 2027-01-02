@@ -57,6 +57,7 @@ class JustMaple extends DocumentEditor {
   openAttention = location.hash === '#attention'
   expanding = false
   page = 'home'
+  pageReference: { id: string; head: number; title: string; space: string } | null = null
   active = ''
   native = new URLSearchParams(location.hash.slice(1)).get('native')
   backup: any = null
@@ -448,6 +449,7 @@ class JustMaple extends DocumentEditor {
   }
   go(page: string, scope = this.here?.id, keep = false) {
     this.expanding = false
+    this.pageReference = null
     if (!keep) this.trail = []
     this.closeDocument()
     this.active = page === 'home' ? this.me.id : scope
@@ -501,6 +503,14 @@ class JustMaple extends DocumentEditor {
     })
   }
   create() { this.act('create', { name: this.name, icon: this.icon }, (r) => this.go('chat', r.id)) }
+  askNotebookPage(page: { id: string; head: number; title: string }) {
+    const source = this.here.id
+    const scope = this.here.role === 'viewer' ? this.me.id : source
+    this.go('chat', scope)
+    if (scope !== source) this.reply = { id: source, name: this.label(source) }
+    this.pageReference = { ...page, space: source }
+    if (!this.drafts[this.draftKey]) this.editDraft(this.draftKey, 'Review the text on this Notebook page.')
+  }
   send(text: string) {
     if (this.offline || this.here.archived) return
     const key = this.draftKey
@@ -509,7 +519,7 @@ class JustMaple extends DocumentEditor {
     const id = crypto.randomUUID()
     const queueKey = this.pendingPrefix + id
     try {
-      enqueue(queueKey, id, this.state, this.here, scope, reader, this.reply?.job, text, key)
+      enqueue(queueKey, id, this.state, this.here, scope, reader, this.reply?.job, text, key, this.pageReference && this.pageReference.space === (reader || scope) ? this.pageReference : undefined)
     } catch {
       this.problem = 'Cannot queue this message. Check available browser storage.'
       return
@@ -517,6 +527,7 @@ class JustMaple extends DocumentEditor {
     this.editDraft(key, '')
     if (this.page === 'home' || this.here.role === 'viewer') this.go('chat', scope)
     this.reply = null
+    this.pageReference = null
     void this.deliver(queueKey).then(() =>
       setTimeout(() => document.querySelector('.thread')?.lastElementChild?.scrollIntoView(), 60),
     )
