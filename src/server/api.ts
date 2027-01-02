@@ -31,6 +31,7 @@ import {
 } from './store'
 import { ask, checkReader, applyPatch, decline, share, stop, controllers } from './work'
 import { reconcile } from './inference'
+import { installNotebookForSpace } from './notebook-plugin'
 
 const publicPeople = (space: string) =>
   all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
@@ -217,6 +218,7 @@ function change(actor: string, b: any) {
     const key = id()
     run('INSERT INTO spaces VALUES(?,?,?,1,NULL,0)', key, word(b.name, 60), word(b.icon || 'book', 15))
     run("INSERT INTO members VALUES(?,?,'owner')", key, actor)
+    installNotebookForSpace(key, actor)
     return { id: key }
   }
   if (b.action === 'judge') return judge(actor, b)

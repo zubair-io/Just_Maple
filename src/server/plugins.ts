@@ -14,7 +14,7 @@ export type PluginManifest = {
   commands: readonly PluginCommand[]
 }
 
-export type PluginContext = { actor: string; space: string; epoch: number }
+export type PluginContext = { actor: string; space: string; epoch: number; operation?: string }
 export type PluginHandler = (context: PluginContext, input: unknown) => unknown
 export type PluginDefinition = {
   manifest: PluginManifest
@@ -130,7 +130,7 @@ export class PluginHost {
       space, plugin, definition.manifest.version, commandName),
       'Plugin command is not allowed in this Space', 403)
 
-      const context = { actor, space, epoch }
+      const context = { actor, space, epoch, operation }
       if (!command.mutates) return definition.handlers[commandName](context, input)
       const key = word(operation, 100)
       const payload = JSON.stringify(input)

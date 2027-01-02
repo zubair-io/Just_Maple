@@ -3,6 +3,7 @@ import './home'
 const { id, run, one } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
 const { createNotebook, listNotebooks, readPage, savePage, pageText, pageVersions, searchPages, restorePage } = await import('../../src/server/notebooks')
+const { bootstrapNotebooks, notebookHost } = await import('../../src/server/notebook-plugin')
 
 function setup() {
   const owner = id(), editor = id(), viewer = id()
@@ -82,4 +83,31 @@ test('ink IDs and tombstones survive revisions and restore without entering text
   expect(() => savePage(owner, space, 1, book.id, page.id, 3, 'Ink',
     { ...tree, ink: { ...tree.ink, strokes: [tree.ink.strokes[0], tree.ink.strokes[0]] } }, id()))
     .toThrow('Invalid ink stroke')
+})
+
+test('Notebook commands use the host grant; startup does not undo an owner revocation', () => {
+  const { owner, editor, viewer, space } = setup()
+  const book = notebookHost.invoke(editor, space, 1, 'notebooks', 'create', { title: 'Shared' }, id()) as any
+  const page = notebookHost.invoke(editor, space, 1, 'notebooks', 'save', {
+    notebook: book.id, page: null, base: 0, title: 'Page', tree: body('Shared text'),
+  }, id()) as any
+  expect((notebookHost.invoke(viewer, space, 1, 'notebooks', 'read', { page: page.id }) as any).title)
+    .toBe('Page')
+  notebookHost.setGrant(owner, space, 1, 'notebooks', ['list'])
+  bootstrapNotebooks()
+  expect(() => notebookHost.invoke(viewer, space, 2, 'notebooks', 'read', { page: page.id }))
+    .toThrow('not allowed')
+  expect(notebookHost.invoke(viewer, space, 2, 'notebooks', 'list', {})).toHaveLength(1)
+})
+
+test('existing Spaces receive the first-party Notebook grant once', () => {
+  const owner = id(), space = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', owner, 'Existing owner')
+  run("INSERT INTO spaces VALUES(?,?,'book',1,NULL,0)", space, 'Existing Space')
+  run("INSERT INTO members VALUES(?,?,'owner')", space, owner)
+  bootstrapNotebooks()
+  expect(notebookHost.invoke(owner, space, 1, 'notebooks', 'list', {})).toEqual([])
+  expect(one('SELECT COUNT(*) n FROM plugin_grant_changes WHERE space=?', space).n).toBe(1)
+  bootstrapNotebooks()
+  expect(one('SELECT COUNT(*) n FROM plugin_grant_changes WHERE space=?', space).n).toBe(1)
 })

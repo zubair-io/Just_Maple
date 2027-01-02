@@ -40,7 +40,7 @@ test('a Space owner grants declared commands and duplicate writes return one res
   expect(() => plugin.setGrant(editor, space, 1, 'sample.notes', ['read'])).toThrow()
   expect(() => plugin.setGrant(owner, space, 1, 'sample.notes', ['unknown'])).toThrow('Unknown')
   expect(plugin.setGrant(owner, space, 1, 'sample.notes', ['read', 'write']).epoch).toBe(2)
-  expect(one('SELECT actor,commands FROM plugin_grant_changes WHERE space=?', space))
+  expect(one("SELECT actor,commands FROM plugin_grant_changes WHERE space=? AND plugin='sample.notes'", space))
     .toEqual(expect.objectContaining({ actor: owner, commands: '["read","write"]' }))
   expect(plugin.invoke(viewer, space, 2, 'sample.notes', 'read', {})).toBe(0)
   expect(() => plugin.invoke(viewer, space, 2, 'sample.notes', 'write', { text: 'No' }, id()))
