@@ -213,6 +213,16 @@ export function claimCodeJob(owner: string, device: string) {
   }).immediate()
 }
 
+export function activeCodeJob(owner: string, device: string, input: any) {
+  const row = one('SELECT * FROM code_jobs WHERE id=? AND owner=? AND device=?',
+    word(input?.id), owner, device)
+  if (!row || row.state !== 'claimed' || row.generation !== input.generation ||
+      row.lease !== input.lease || row.deadline <= Date.now()) return { active: false }
+  try { currentJob(row) }
+  catch { return { active: false } }
+  return { active: true }
+}
+
 export function codeJobReceipt(owner: string, device: string, input: any) {
   return db.transaction(() => {
     const row = one('SELECT * FROM code_jobs WHERE id=? AND owner=? AND device=?',

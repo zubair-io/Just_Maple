@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test'
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import './home'
 
-const { id, one, run } = await import('../../src/server/store')
+const { id, one, origin, run } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
-const { claimCodeJob, codeJobAction, codeJobReceipt, codeJobs, codingHost,
+const { activeCodeJob, claimCodeJob, codeJobAction, codeJobReceipt, codeJobs, codingHost,
   revokeCodeSource } = await import('../../src/server/coding-plugin')
+const { authenticateAgentDevice, deviceMessage } = await import('../../src/server/agent-devices')
 
 function fixture() {
   const owner = id(), member = id(), outsider = id(), device = id()
@@ -13,13 +15,15 @@ function fixture() {
   const space = command(owner, { action: 'create', scope: owner,
     key: id(), name: 'Coding' }).id
   run("INSERT INTO members VALUES(?,?,'editor')", space, member)
+  const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   run('INSERT INTO agent_devices(id,person,credential,label,public_key,created) VALUES(?,?,?,?,?,?)',
-    device, owner, id(), 'Owner Mac', new TextEncoder().encode(device), Date.now())
+    device, owner, id(), 'Owner Mac',
+    keys.publicKey.export({ format: 'der', type: 'spki' }), Date.now())
   codingHost.setGrant(owner, space, 1, 'coding', ['list', 'offer', 'request'])
   const source = codingHost.invoke(owner, space, 2, 'coding', 'offer', {
     device, root: '/Users/owner/Maple', repository: 'zubair-io/Maple',
   }, id()) as any
-  return { owner, member, outsider, device, space, source }
+  return { owner, member, outsider, device, space, source, keys }
 }
 
 test('a member requests a coding job, but only the source owner may queue it', () => {
@@ -36,6 +40,8 @@ test('a member requests a coding job, but only the source owner may queue it', (
 
   expect(codeJobAction(owner, job.id, 'authorize')).toEqual({ state: 'queued' })
   const claim = claimCodeJob(owner, device) as any
+  expect(activeCodeJob(owner, device, claim)).toEqual({ active: true })
+  expect(activeCodeJob(owner, id(), claim)).toEqual({ active: false })
   expect(claim).toMatchObject({ id: job.id, source: source.id,
     root: '/Users/owner/Maple', repository: 'zubair-io/Maple', brief: input.brief })
   expect(claimCodeJob(owner, device)).toBeNull()
@@ -60,6 +66,7 @@ test('stopping and source revocation fence a claimed device receipt', () => {
   codeJobAction(owner, first.id, 'authorize')
   const claimed = claimCodeJob(owner, device) as any
   codeJobAction(member, first.id, 'stop')
+  expect(activeCodeJob(owner, device, claimed)).toEqual({ active: false })
   expect(() => codeJobReceipt(owner, device, { id: claimed.id,
     generation: claimed.generation, lease: claimed.lease,
     outcome: 'prepared', detail: 'Done' })).toThrow('lease changed')
@@ -120,4 +127,35 @@ test('a grant revoked after a claim prevents its result from being accepted', ()
     generation: claim.generation, lease: claim.lease,
     outcome: 'prepared', detail: 'Unverified' })).toThrow()
   expect(codeJobs(owner, space).find((item: any) => item.id === job.id).state).toBe('stopped')
+})
+
+test('a signed Mac proof binds a coding claim and receipt to its device', async () => {
+  const { owner, member, device, space, source, keys } = fixture()
+  const job = codingHost.invoke(member, space, 2, 'coding', 'request',
+    { source: source.id, brief: 'Prepare an isolated worktree' }, id()) as any
+  codeJobAction(owner, job.id, 'authorize')
+  function proof(path: string, payload: unknown) {
+    const body = payload === null ? new Uint8Array() :
+      new TextEncoder().encode(JSON.stringify(payload))
+    const time = String(Date.now())
+    const nonce = randomBytes(32).toString('base64url')
+    const signature = sign('sha256', Buffer.from(deviceMessage('POST', path, time, nonce, body)),
+      keys.privateKey).toString('base64url')
+    return new Request(origin + path, { method: 'POST', body: body.length ? body : undefined,
+      headers: { 'X-JM-Device': device, 'X-JM-Time': time,
+        'X-JM-Nonce': nonce, 'X-JM-Signature': signature } })
+  }
+  const claimProof = await authenticateAgentDevice(proof('/device/code-next', null),
+    '/device/code-next')
+  const claim = claimCodeJob(claimProof.person, claimProof.device) as any
+  expect(claim.id).toBe(job.id)
+  const check = { id: claim.id, generation: claim.generation, lease: claim.lease }
+  const checkProof = await authenticateAgentDevice(proof('/device/code-check', check),
+    '/device/code-check')
+  expect(activeCodeJob(checkProof.person, checkProof.device, check)).toEqual({ active: true })
+  const receipt = { ...check, outcome: 'prepared', detail: 'Sandbox source HEAD checked' }
+  const receiptProof = await authenticateAgentDevice(proof('/device/code-receipt', receipt),
+    '/device/code-receipt')
+  expect(codeJobReceipt(receiptProof.person, receiptProof.device, receipt))
+    .toEqual({ accepted: true, state: 'verifying' })
 })
