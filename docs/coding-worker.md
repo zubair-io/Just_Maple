@@ -68,7 +68,8 @@ byte-for-byte original segment and leaves a 64 KiB maximum file; it is written
 to a temporary file, synced, then atomically renamed within the worktree.
 Listing uses fixed Git arguments to show only tracked immediate children of
 the selected directory. It excludes protected names and symlinks, returns at
-most 50 entries, and marks a truncated result. It never reads file contents.
+most 50 entries per page, and accepts the last returned name as a cursor when
+truncated. It never reads file contents.
 No model text becomes a shell command or executable. A local trial read and
 changed a disposable worktree while leaving its source unchanged; traversal,
 symlink and repeated replacement attempts failed. This is a tool foundation,

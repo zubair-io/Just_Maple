@@ -283,10 +283,12 @@ function toolInput(command: string, input: any) {
   }
   if (command === 'list') {
     requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
-      Object.keys(input).every((key) => key === 'path') &&
-      (input.path === undefined || input.path === '' || safeCodingPath(input.path)),
+      Object.keys(input).every((key) => key === 'path' || key === 'after') &&
+      (input.path === undefined || input.path === '' || safeCodingPath(input.path)) &&
+      (input.after === undefined || input.after === '' ||
+        (safeCodingPath(input.after) && !input.after.includes('/'))),
     'Choose a directory within the worktree', 400)
-    return JSON.stringify({ path: input.path || '' })
+    return JSON.stringify({ path: input.path || '', after: input.after || '' })
   }
   const path = input?.path
   requireThat(safeCodingPath(path),
@@ -336,16 +338,20 @@ function checkedTests(detail: string, prepared: string | null) {
 
 function checkedListing(detail: string, input: string) {
   try {
-    const requested = JSON.parse(input).path
+    const requested = JSON.parse(input)
     const proof = JSON.parse(detail)
-    requireThat(proof.path === requested && Array.isArray(proof.entries) &&
+    requireThat(proof.path === requested.path && proof.after === requested.after &&
+      Array.isArray(proof.entries) &&
       proof.entries.length <= 50 && typeof proof.truncated === 'boolean' &&
       proof.entries.every((entry: any) => entry &&
         typeof entry.name === 'string' && entry.name.length > 0 &&
         !entry.name.includes('/') &&
-        safeCodingPath([requested, entry.name].filter(Boolean).join('/')) &&
+        entry.name > proof.after &&
+        safeCodingPath([requested.path, entry.name].filter(Boolean).join('/')) &&
         (entry.kind === 'file' || entry.kind === 'directory')) &&
       new Set(proof.entries.map((entry: any) => entry.name)).size === proof.entries.length &&
+      proof.entries.every((entry: any, index: number) =>
+        index === 0 || proof.entries[index - 1].name < entry.name) &&
       Buffer.byteLength(detail) <= 8192,
     'Invalid file listing', 400)
     return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })

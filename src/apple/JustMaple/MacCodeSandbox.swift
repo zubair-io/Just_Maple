@@ -61,10 +61,16 @@ print(encoded)
 """#
     nonisolated private static let listTool = #"""
 import json, os, stat, subprocess, sys, tempfile
-path = json.loads(sys.argv[1])['path']
+request = json.loads(sys.argv[1])
+path, after = request['path'], request['after']
 if (not isinstance(path, str) or len(path.encode('utf-8')) > 200 or
         path.startswith('/') or '\\' in path or any(ord(c) < 32 or ord(c) == 127 for c in path)):
     raise ValueError('invalid directory')
+if (not isinstance(after, str) or len(after.encode('utf-8')) > 200 or '/' in after or '\\' in after or
+        any(ord(c) < 32 or ord(c) == 127 for c in after) or
+        after.lower() in ('.git', '.ssh') or after.lower().startswith('.env') or
+        after.lower().endswith(('.pem', '.key'))):
+    raise ValueError('invalid cursor')
 parts = path.split('/') if path else []
 if any(x in ('', '.', '..') or x.lower() in ('.git', '.ssh') for x in parts) or any(
         x.lower().startswith('.env') or x.lower().endswith(('.pem', '.key')) for x in parts):
@@ -107,7 +113,7 @@ for raw in data.split(b'\0'):
         continue
     children.add(child)
 entries = []
-for child in sorted(children):
+for child in sorted(name for name in children if name > after):
     try:
         meta = os.stat(child, dir_fd=directory, follow_symlinks=False)
     except OSError:
@@ -115,11 +121,11 @@ for child in sorted(children):
     kind = 'directory' if stat.S_ISDIR(meta.st_mode) else 'file' if stat.S_ISREG(meta.st_mode) else None
     if kind:
         entries.append({'name': child, 'kind': kind})
-    if len(entries) >= 50:
-        truncated = len(children) > len(entries) or truncated
+    if len(entries) > 50:
+        truncated = True
         break
 os.close(directory)
-result = {'path': path, 'entries': entries, 'truncated': truncated}
+result = {'path': path, 'after': after, 'entries': entries[:50], 'truncated': truncated}
 encoded = json.dumps(result, ensure_ascii=False)
 if len(encoded.encode('utf-8')) > 8192:
     raise ValueError('listing too large')
@@ -359,6 +365,7 @@ print(json.dumps({'base': base, 'runner': 'bun test',
 
     nonisolated static func listFiles(root: String, repository: String, job: String,
                                       generation: Int, path: String = "",
+                                      after: String = "",
                                       base: URL? = nil) throws -> String {
         guard path.isEmpty || (!path.hasPrefix("/") && path.utf8.count <= 200 &&
               !path.contains("\\") &&
@@ -368,7 +375,14 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                               $0.lowercased() != ".git" && $0.lowercased() != ".ssh" &&
                               !$0.lowercased().hasPrefix(".env") &&
                               !$0.lowercased().hasSuffix(".pem") &&
-                              !$0.lowercased().hasSuffix(".key") }))
+                              !$0.lowercased().hasSuffix(".key") })),
+              after.isEmpty || (!after.contains("/") && !after.contains("\\") &&
+                after.utf8.count <= 200 &&
+                !after.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+                after.lowercased() != ".git" && after.lowercased() != ".ssh" &&
+                !after.lowercased().hasPrefix(".env") &&
+                !after.lowercased().hasSuffix(".pem") &&
+                !after.lowercased().hasSuffix(".key"))
         else { throw Failure.command }
         let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
                                                        in: .userDomainMask)[0]
@@ -380,7 +394,7 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         _ = try prepare(root: root, repository: repository, job: job,
                         generation: generation, base: base)
         let common = try mounts(source: root, work: folder.path)
-        let payload = try JSONSerialization.data(withJSONObject: ["path": path])
+        let payload = try JSONSerialization.data(withJSONObject: ["path": path, "after": after])
         guard let input = String(data: payload, encoding: .utf8) else { throw Failure.command }
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                           "-c", listTool, input])

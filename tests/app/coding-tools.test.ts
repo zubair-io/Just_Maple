@@ -81,9 +81,9 @@ test('file discovery is a bounded typed operation with the normal device lease',
   expect(queueCodeTool(member, job.id, key, 'list', { path: '' }))
     .toEqual({ id: key, state: 'queued' })
   const claim = claimCodeTool(owner, device) as any
-  expect(claim).toMatchObject({ command: 'list', input: { path: '' } })
+  expect(claim).toMatchObject({ command: 'list', input: { path: '', after: '' } })
   expect(activeCodeTool(owner, device, claim)).toEqual({ active: true })
-  const detail = JSON.stringify({ path: '', entries: [
+  const detail = JSON.stringify({ path: '', after: '', entries: [
     { name: 'README.md', kind: 'file' }, { name: 'src', kind: 'directory' } ],
     truncated: false })
   expect(codeToolReceipt(owner, device, { id: claim.id, generation: claim.generation,
@@ -92,13 +92,21 @@ test('file discovery is a bounded typed operation with the normal device lease',
   expect(codeToolStatus(member, space, job.id, key)).toMatchObject({
     command: 'list', state: 'completed', result: { outcome: 'success', detail },
   })
+  const page = queueCodeTool(member, job.id, id(), 'list', { after: 'README.md' })
+  const next = claimCodeTool(owner, device) as any
+  expect(next).toMatchObject({ id: page.id, input: { path: '', after: 'README.md' } })
+  const second = JSON.stringify({ path: '', after: 'README.md', entries: [
+    { name: 'src', kind: 'directory' } ], truncated: false })
+  expect(codeToolReceipt(owner, device, { id: next.id, generation: next.generation,
+    lease: next.lease, outcome: 'success', detail: second }))
+    .toEqual({ accepted: true, state: 'completed' })
 })
 
 test('a signed file listing cannot disclose a protected or mismatched path', () => {
   const { owner, member, device, job } = prepared()
   for (const proof of [
-    { path: '', entries: [{ name: '.env.local', kind: 'file' }], truncated: false },
-    { path: 'other', entries: [{ name: 'README.md', kind: 'file' }], truncated: false },
+    { path: '', after: '', entries: [{ name: '.env.local', kind: 'file' }], truncated: false },
+    { path: 'other', after: '', entries: [{ name: 'README.md', kind: 'file' }], truncated: false },
   ]) {
     queueCodeTool(member, job.id, id(), 'list', {})
     const claim = claimCodeTool(owner, device) as any

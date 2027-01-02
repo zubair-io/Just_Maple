@@ -35,6 +35,11 @@ import Foundation
             withIntermediateDirectories: true)
         try "export const ready = true\n".write(
             to: source.appendingPathComponent("src/view.ts"), atomically: true, encoding: .utf8)
+        for index in 0..<52 {
+            try "export const item = \(index)\n".write(
+                to: source.appendingPathComponent(String(format: "src/file-%02d.ts", index)),
+                atomically: true, encoding: .utf8)
+        }
         try "synthetic secret fixture\n".write(
             to: source.appendingPathComponent(".env.local"), atomically: true, encoding: .utf8)
         try FileManager.default.createSymbolicLink(
@@ -49,8 +54,7 @@ import Foundation
         """
         try fixture.write(to: source.appendingPathComponent("README.test.ts"),
                           atomically: true, encoding: .utf8)
-        _ = try git(source, ["add", "README.md", "README.test.ts", "src/view.ts",
-                             "src/linked.txt", ".env.local"])
+        _ = try git(source, ["add", "README.md", "README.test.ts", "src", ".env.local"])
         _ = try git(source, ["commit", "-q", "-m", "Fixture"])
         _ = try git(source, ["remote", "add", "origin",
                              "https://github.com/zubair-io/Maple.git"])
@@ -75,8 +79,24 @@ import Foundation
             path: "src", base: base)
         let sourceItems = (try JSONSerialization.jsonObject(with: Data(sourceListing.utf8))
             as? [String: Any])?["entries"] as? [[String: String]] ?? []
-        guard sourceItems == [["name": "view.ts", "kind": "file"]] else {
+        let firstPage = try JSONSerialization.jsonObject(with: Data(sourceListing.utf8))
+            as? [String: Any]
+        guard sourceItems.count == 50,
+              sourceItems.first?["name"] == "file-00.ts",
+              sourceItems.last?["name"] == "file-49.ts",
+              firstPage?["truncated"] as? Bool == true else {
             throw NSError(domain: "CodingSandboxTrial", code: 19)
+        }
+        let nextListing = try MacCodeSandbox.listFiles(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            path: "src", after: "file-49.ts", base: base)
+        let nextPage = try JSONSerialization.jsonObject(with: Data(nextListing.utf8))
+            as? [String: Any]
+        let nextItems = nextPage?["entries"] as? [[String: String]] ?? []
+        guard nextItems.compactMap({ $0["name"] }) ==
+                ["file-50.ts", "file-51.ts", "view.ts"],
+              nextPage?["truncated"] as? Bool == false else {
+            throw NSError(domain: "CodingSandboxTrial", code: 21)
         }
         do {
             _ = try MacCodeSandbox.listFiles(root: canonical.root,
