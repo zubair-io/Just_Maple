@@ -78,6 +78,65 @@ test('reviewing one Notebook page verifies exact quotes against its pinned revis
   expect(context.notes).toEqual([])
 })
 
+test('an explicit Space Notebook review uses saved pages instead of legacy Documents', async () => {
+  const writing = act(owner, owner, 'create', { name: 'Notebook review source' }).id
+  act(owner, writing, 'model', { model: 'script' })
+  const writingEpoch = access(owner, writing).epoch
+  const notes = createNotebook(owner, writing, writingEpoch, 'Requirements', id())
+  const savedPage = savePage(owner, writing, writingEpoch, notes.id, null, 0,
+    'Pilot', tree('Invite a second writer to the shared page'), id())
+  act(owner, writing, 'save', { base: 0, title: 'Old document', body: 'Legacy private draft' })
+  const job = act(owner, writing, 'ask', { text: 'Review Notebook pages in this Space.' }).job
+  const inputs = JSON.parse(one('SELECT inputs FROM jobs WHERE id=?', job).inputs)
+  expect(inputs.pages).toEqual([{ id: savedPage.id, head: 1 }])
+  expect(inputs.docs).toEqual([])
+  const old = globalThis.fetch
+  let payload: any
+  globalThis.fetch = (async (_url: any, init: any) => {
+    payload = JSON.parse(init.body)
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ findings: [{
+      quote: 'second writer', item: 'Verify a removed writer cannot open the page',
+    }] }) } }], usage: { prompt_tokens: 20, completion_tokens: 10 } })
+  }) as any
+  try { await execute(job, 1) } finally { globalThis.fetch = old }
+  const context = JSON.parse(payload.messages[1].content)
+  expect(context.documents).toEqual([{ title: 'Pilot',
+    body: 'Invite a second writer to the shared page', head: 1 }])
+  expect(JSON.stringify(context)).not.toContain('Legacy private draft')
+  expect(one('SELECT state FROM jobs WHERE id=?', job).state).toBe('ready')
+})
+
+test('a queued Space review stops before inference after a Notebook edit or grant revocation', async () => {
+  const writing = act(owner, owner, 'create', { name: 'Changing notebook review' }).id
+  act(owner, writing, 'model', { model: 'script' })
+  const writingEpoch = access(owner, writing).epoch
+  const notes = createNotebook(owner, writing, writingEpoch, 'Requirements', id())
+  const page = savePage(owner, writing, writingEpoch, notes.id, null, 0,
+    'Pilot', tree('First shared requirement'), id())
+  const changed = act(owner, writing, 'ask', { text: 'Review Notebook pages.' }).job
+  savePage(owner, writing, writingEpoch, notes.id, page.id, 1,
+    'Pilot', tree('Revised shared requirement'), id())
+  const old = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => { calls++; throw Error('Unexpected model call') }) as any
+  try {
+    await execute(changed, 1)
+    expect(one('SELECT state FROM jobs WHERE id=?', changed).state).toBe('blocked')
+    const revoked = act(owner, writing, 'ask', { text: 'Review Notebook pages.' }).job
+    notebookHost.setGrant(owner, writing, writingEpoch, 'notebooks', ['list'])
+    await execute(revoked, 1)
+    expect(one('SELECT state FROM jobs WHERE id=?', revoked).state).toBe('blocked')
+    expect(calls).toBe(0)
+  } finally { globalThis.fetch = old }
+})
+
+test('an explicit Notebook review does not silently read legacy Documents when pages are absent', () => {
+  const writing = act(owner, owner, 'create', { name: 'Legacy only review' }).id
+  act(owner, writing, 'save', { base: 0, title: 'Old document', body: 'Do not read as a Notebook' })
+  expect(() => act(owner, writing, 'ask', { text: 'Review Notebook pages.' }))
+    .toThrow('No saved Notebook pages')
+})
+
 test('a Notebook review cannot publish a finding with a fabricated page quote', async () => {
   const created = savePage(owner, space, epoch, book.id, null, 0, 'Review source',
     tree('The owner must invite a second member'), id())
