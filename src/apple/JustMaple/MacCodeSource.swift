@@ -36,7 +36,8 @@ enum MacCodeSource {
               parts[0].range(of: #"^[a-zA-Z0-9][a-zA-Z0-9-]*$"#,
                              options: .regularExpression) != nil,
               parts[1].range(of: #"^[a-zA-Z0-9_.-]+$"#,
-                             options: .regularExpression) != nil else { return nil }
+                             options: .regularExpression) != nil,
+              parts[1] != ".", parts[1] != ".." else { return nil }
         return name
     }
 
