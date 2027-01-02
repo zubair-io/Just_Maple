@@ -145,6 +145,9 @@ def replay(db, kind, row):
         check(op == "insert", "Unexpected erasure mutation")
         check(sql("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='erase_content'").fetchone(),
               "Snapshot predates safe erasure replay. Reconcile offline before opening.")
+        if row["kind"] == "notebook_revision":
+            check(sql("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='erase_notebook_revision'").fetchone(),
+                  "Snapshot predates safe Notebook erasure replay. Reconcile offline before opening.")
         sql("INSERT OR IGNORE INTO erasures VALUES(:kind,:ref,:version,:operation)", row)
     elif table == "judgments":
         # Missing critiques or withdrawals must never resurrect stale acceptance.

@@ -13,6 +13,9 @@ import { api } from './delivery'
           {{ p.impact.revisions }} revision{{ p.impact.revisions === 1 ? '' : 's' }} and
           {{ p.impact.decisions }} decision{{ p.impact.decisions === 1 ? '' : 's' }}. Dependent answers
           disappear and affected work stops.
+          @if (p.impact.media) {
+            {{ p.impact.media }} unreferenced image{{ p.impact.media === 1 ? '' : 's' }} will also be removed.
+          }
         </p>
         <p>
           @if (p.impact.copies) {
@@ -59,7 +62,7 @@ export class Purge implements OnChanges {
   @Input() epoch = 0
   @Input() ref = ''
   @Input() version = 1
-  @Output() removed = new EventEmitter<void>()
+  @Output() removed = new EventEmitter<{ epoch: number }>()
   preview = signal<any>(null)
   error = signal('')
   busy = signal(false)
@@ -98,12 +101,14 @@ export class Purge implements OnChanges {
     const path =
       this.kind === 'message'
         ? 'messages/' + this.ref + '/purge'
+        : this.kind === 'notebook_revision'
+        ? 'notebooks/pages/' + this.ref + '/revisions/' + this.version + '/purge'
         : 'documents/' + this.ref + '/revisions/' + this.version + '/purge'
     try {
       const response = await startAuthentication({ optionsJSON: p.options })
       if (turn !== this.turn) return
-      await api(path, { key: p.key, response, includeCopies: this.copies() })
-      this.removed.emit()
+      const result = await api(path, { key: p.key, response, includeCopies: this.copies() })
+      this.removed.emit(result)
     } catch {
       if (turn === this.turn) this.error.set('Removal unconfirmed. Refresh before trying again.')
     } finally {

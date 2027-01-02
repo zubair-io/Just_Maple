@@ -165,6 +165,8 @@ export function savePage(actor: string, space: string, epoch: number, notebook: 
     requireThat(!current?.source_document, 'Imported document is read-only during migration.', 409)
     requireThat((current?.head ?? 0) === base && (!page || current),
       'Page changed. Compare the current revision before saving.', 409)
+    if (current) requireThat(one('SELECT tree FROM notebook_revisions WHERE page=? AND version=?',
+      current.id, current.head)?.tree, 'Page content removed. Review its history before continuing.', 409)
     const key = current?.id ?? id()
     assertPageImages(key, tree.doc)
     if (!current) {
@@ -205,7 +207,7 @@ export function pageVersions(actor: string, space: string, page: string) {
   access(actor, space)
   requireThat(one(`SELECT 1 FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
     WHERE p.id=? AND n.space=?`, page, space))
-  return all(`SELECT r.version,r.title,r.actor,p.name author,r.at FROM notebook_revisions r
+  return all(`SELECT r.version,r.title,r.actor,p.name author,r.at,r.tree IS NULL removed FROM notebook_revisions r
     JOIN people p ON p.id=r.actor WHERE r.page=? ORDER BY r.version DESC`, page)
 }
 
