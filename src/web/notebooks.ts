@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild, inject } from '@angular/core'
+import { ChangeDetectorRef, Component, ElementRef, HostListener, Input, OnChanges, OnDestroy, ViewChild, inject } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -10,20 +10,42 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
   selector: 'jm-notebooks',
   imports: [FormsModule],
   styles: [`
-    :host{display:flex;flex-direction:column;max-width:850px}
-    .actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-    .surface{order:1;min-height:280px;padding:22px;background:var(--float);border:1px solid var(--i3);border-radius:6px}
-    .save-page{order:2;align-self:flex-start;margin:12px 0}
-    .history{display:block;align-self:flex-start;margin:8px 0}
-    .page-title{display:block}
-    .surface:focus-within{outline:2px solid var(--mark)}
-    .surface :is(h1,h2,h3,p,ul,ol){margin:0 0 12px}
-    .surface ul,.surface ol{padding-left:24px}
-    .surface .ProseMirror{min-height:230px;outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
-    .toolbar{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-    .toolbar button{min-height:44px;min-width:44px}
-    .toolbar button[aria-pressed=true]{color:var(--active);box-shadow:inset 0 -2px var(--mark)}
+    :host{display:block;max-width:850px;color:var(--ink);font:400 17px/26px Lato,Arial,sans-serif}
+    .book-head{font:300 40px/44px Lato,Arial,sans-serif;margin:24px 0 8px}
+    .book-meta{color:var(--i2);font-size:15px;margin:0 0 28px}
+    .preview{display:block;width:100%;min-height:230px;text-align:left;padding:32px 36px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px);background-color:var(--base)}
+    .preview strong{display:block;font:300 28px/34px Lato,Arial,sans-serif;margin-bottom:20px}
+    .preview small{font:400 17px/26px Lato,Arial,sans-serif;color:var(--i2)}
+    .page-shell{position:fixed;inset:0;z-index:110;background:var(--base);color:var(--ink);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:58px 16px 108px}
+    .page-paper{width:min(100%,800px);min-height:100%;margin:auto;padding:24px 0;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px)}
+    .page-title{display:block;width:100%;padding:0 8px 12px;border:0;background:transparent;color:var(--ink);font:300 28px/34px Lato,Arial,sans-serif}
+    .page-title:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
+    .page-meta{padding:0 8px;color:var(--i2);font-size:15px;line-height:21px}
+    .surface{min-height:calc(100vh - 250px);padding:24px 8px 0}
+    .surface .ProseMirror{min-height:calc(100vh - 300px);outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
+    .surface .ProseMirror>*+*{margin-top:24px}
+    .surface .ProseMirror p{margin:0}
+    .surface .ProseMirror :is(h1,h2,h3){font-weight:700;margin:24px 0 0;letter-spacing:0}
+    .surface .ProseMirror h1{font-size:30px;line-height:36px}
+    .surface .ProseMirror h2{font-size:24px;line-height:30px}
+    .surface .ProseMirror h3{font-size:20px;line-height:26px}
+    .surface .ProseMirror :is(ul,ol){padding-left:1.5em}
+    .surface .ProseMirror ul{list-style:disc}.surface .ProseMirror ol{list-style:decimal}
+    .surface .ProseMirror li{display:list-item}
+    .page-close,.page-more{position:fixed;top:calc(12px + env(safe-area-inset-top));z-index:112;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--side);color:var(--ink);font-size:20px}
+    .page-close{right:calc(16px + env(safe-area-inset-right))}
+    .page-more{right:calc(68px + env(safe-area-inset-right));font-size:15px}
+    .page-foot{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom);z-index:112;display:flex;justify-content:center;align-items:center;gap:12px;padding:8px 16px;background:var(--base);border-top:1px solid var(--line)}
+    .toolbar{display:flex;align-items:center;gap:2px;max-width:100%;height:52px;padding:0 4px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--base)}
+    .toolbar button{flex:none;min-width:44px;height:44px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--i2);font:400 15px/20px Lato,Arial,sans-serif}
+    .toolbar button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -2px var(--active)}
+    .toolbar button:focus-visible,.page-close:focus-visible,.page-more:focus-visible{outline:2px solid var(--active)}
+    .toolbar .save-page{color:var(--ink);border-left:1px solid var(--line);border-radius:0}
+    .history-panel{position:fixed;right:16px;top:68px;z-index:113;width:min(360px,calc(100vw - 32px));max-height:65vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--float)}
+    .history-panel .row{width:100%}
     .revisions{white-space:pre-wrap;background:var(--side);padding:16px;max-height:200px;overflow:auto}
+    @media(max-width:699px){.page-foot{justify-content:flex-start}.toolbar{border-radius:14px}.page-scroll{padding-top:62px}}
   `],
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
@@ -40,53 +62,85 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
         <label>New notebook<input class="field" [(ngModel)]="newBookTitle" placeholder="Name" /></label>
         <button class="pill go" [disabled]="busy || !newBookTitle.trim()" (click)="createBook()">Create notebook</button>
       }
-    } @else {
+    } @else if (!page) {
       <button class="pill" (click)="closeBook()">All notebooks</button>
-      <h3>{{book.title}}</h3>
-      @for (item of book.pages; track item.id) {
+      <h2 class="book-head">{{book.title}}</h2>
+      <p class="book-meta">{{book.pages.length}} {{book.pages.length===1?'page':'pages'}}</p>
+      @if (book.pages[0]; as first) {
+        <button class="preview" (click)="openPage(first)"><strong>{{first.title}}</strong><small>{{first.excerpt}}</small></button>
+      }
+      @for (item of book.pages.slice(1); track item.id) {
         <button class="row" (click)="openPage(item)"><span>{{item.title}}<small>Revision {{item.head}}</small></span></button>
       }
-      @if (canWrite && !page) {<button class="pill go" (click)="newPage()">New page</button>}
-      @if (page) {
-        <div class="actions"><button class="pill" (click)="closePage()">Close page</button>
-          @if (page.id) {<span class="sub">Revision {{page.version}} of {{page.head}} · {{page.author||'New page'}}</span>}
-        </div>
-        @if (versions.length>1) {
-          <button class="pill history" [attr.aria-expanded]="showVersions" (click)="showVersions=!showVersions">Revision history</button>
-          @if (showVersions) {
+      @if (canWrite) {<button class="pill" (click)="newPage()">New page</button>}
+    }
+    @if (page) {
+      <section #pageShell class="page-shell" role="dialog" aria-modal="true" aria-label="Notebook page">
+        <button class="page-close" aria-label="Close page" (click)="closePage()">×</button>
+        @if (versions.length>1) {<button class="page-more" aria-label="Revision history" [attr.aria-expanded]="showVersions" (click)="showVersions=!showVersions">···</button>}
+        @if (showVersions) {
+          <div class="history-panel" aria-label="Revision history">
+            <h3>Revision history</h3>
             @for (revision of versions; track revision.version) {
               <button class="row" (click)="openPage(page,revision.version)"><span>Revision {{revision.version}} · {{revision.title}}<small>{{revision.author}}</small></span></button>
             }
-          }
+          </div>
         }
-        @if (historical) {
-          <p role="status">Viewing an earlier revision. Restoring creates a new revision and keeps the full history.</p>
-          @if (canWrite) {<button class="pill go" [disabled]="busy" (click)="restore()">Restore revision {{page.version}}</button>}
-        }
-        <label class="page-title">Page title<input class="field" [(ngModel)]="title" [readOnly]="!canWrite || historical" /></label>
-        <div class="toolbar" aria-label="Writing tools">
-          <button class="pill" aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
-          <button class="pill" aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
-          <button class="pill" aria-label="Heading" [attr.aria-pressed]="editor?.isActive('heading')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleHeading({level:2}).run()">H</button>
-          <button class="pill" aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBulletList().run()">•</button>
+        <div class="page-scroll">
+          <div class="page-paper">
+            <input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" [readOnly]="!canWrite || historical" />
+            <p class="page-meta">{{book?.title}} @if(page.id){ · Revision {{page.version}} of {{page.head}} · {{page.author}} }</p>
+            @if (historical) {
+              <p role="status">Viewing an earlier revision. Restoring creates a new revision and keeps the full history.</p>
+              @if (canWrite) {<button class="pill" [disabled]="busy" (click)="restore()">Restore revision {{page.version}}</button>}
+            }
+            @if (latest) {
+              <p role="status">Another member saved revision {{latest.version}}. Your draft is still here.</p>
+              <div class="revisions">Latest text: {{latestText}}</div>
+              <button class="pill" (click)="useLatestBase()">Keep my draft and compare against revision {{latest.version}}</button>
+              <button class="pill" (click)="useLatestContent()">Replace my draft with latest</button>
+            }
+            @if (confirmDiscard) {
+              <p role="alert">This page has unsaved changes.</p>
+              <button class="pill" (click)="confirmDiscard=false">Keep editing</button>
+              <button class="pill" (click)="closePage(true)">Discard draft</button>
+            }
+            <div #surface class="surface"></div>
+          </div>
         </div>
-        @if (latest) {
-          <p role="status">Another member saved revision {{latest.version}}. Your draft is still here.</p>
-          <div class="revisions">Latest text: {{latestText}}</div>
-          <button class="pill" (click)="useLatestBase()">Keep my draft and compare against revision {{latest.version}}</button>
-          <button class="pill" (click)="useLatestContent()">Replace my draft with latest</button>
-        }
-        @if (!historical) {<button class="pill go save-page" [disabled]="!canWrite || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save page'}}</button>}
-      }
+        <div class="page-foot">
+          <div class="toolbar" role="toolbar" aria-label="Writing tools">
+            <button aria-label="Heading" [attr.aria-pressed]="editor?.isActive('heading')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleHeading({level:2}).run()">Text⌄</button>
+            <button aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
+            <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
+            <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canWrite || historical" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
+            @if (!historical) {<button class="save-page" aria-label="Save page" [disabled]="!canWrite || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
+          </div>
+        </div>
+      </section>
     }
-    <div #surface class="surface" [hidden]="!page" aria-label="Notebook page"></div>
   `,
 })
-export class Notebooks implements AfterViewInit, OnChanges, OnDestroy {
+export class Notebooks implements OnChanges, OnDestroy {
   @Input({ required: true }) here: any
   @Input({ required: true }) device: string | null = null
   @Input() offline = false
-  @ViewChild('surface', { static: true }) surface!: ElementRef<HTMLElement>
+  @ViewChild('surface') set surface(host: ElementRef<HTMLElement> | undefined) {
+    if (!host) { this.editor?.destroy(); this.editor = undefined; return }
+    if (this.editor) return
+    this.editor = new Editor({
+      element: host.nativeElement,
+      extensions: [StarterKit],
+      content: this.page?.tree?.doc ?? empty(),
+      editable: this.canWrite && !this.historical,
+      onUpdate: () => this.cd.markForCheck(),
+      editorProps: { attributes: { role: 'textbox', 'aria-label': 'Notebook page body' } },
+    })
+    this.markSaved()
+    queueMicrotask(() => this.titleInput?.nativeElement.focus())
+  }
+  @ViewChild('pageShell') pageShell?: ElementRef<HTMLElement>
+  @ViewChild('titleInput') titleInput?: ElementRef<HTMLInputElement>
   private readonly cd = inject(ChangeDetectorRef)
   editor?: Editor
   books: any[] = []
@@ -103,20 +157,30 @@ export class Notebooks implements AfterViewInit, OnChanges, OnDestroy {
   showVersions = false
   problem = ''
   busy = false
+  confirmDiscard = false
+  private saved = ''
   private key = ''
   private request = 0
   private grant = ''
 
   get canWrite() { return !this.offline && !this.here?.archived && this.here?.role !== 'viewer' }
   get historical() { return this.page?.version && this.page.version < this.page.head }
-  ngAfterViewInit() {
-    this.editor = new Editor({
-      element: this.surface.nativeElement,
-      extensions: [StarterKit],
-      content: empty(),
-      editable: this.canWrite,
-      editorProps: { attributes: { role: 'textbox', 'aria-label': 'Notebook page body' } },
-    })
+  get dirty() { return !!this.page && this.signature() !== this.saved }
+  private signature() { return JSON.stringify({ title: this.title, doc: this.editor?.getJSON() ?? empty() }) }
+  private markSaved() { this.saved = this.signature() }
+  @HostListener('document:keydown', ['$event']) onKeydown(event: KeyboardEvent) {
+    if (!this.page) return
+    if (event.key === 'Escape') { event.preventDefault(); this.closePage(); return }
+    if (event.key !== 'Tab' || !this.pageShell) return
+    const items = Array.from(this.pageShell.nativeElement.querySelectorAll<HTMLElement>(
+      'button:not(:disabled),input:not(:disabled),[contenteditable="true"]'))
+    if (!items.length) return
+    const first = items[0], last = items[items.length - 1]
+    if (event.shiftKey && (document.activeElement === first || !this.pageShell.nativeElement.contains(document.activeElement))) {
+      event.preventDefault(); last.focus()
+    } else if (!event.shiftKey && (document.activeElement === last || !this.pageShell.nativeElement.contains(document.activeElement))) {
+      event.preventDefault(); first.focus()
+    }
   }
   ngOnChanges() {
     const grant = [this.here?.id, this.here?.epoch, this.here?.role, this.here?.archived].join(':')
@@ -127,7 +191,8 @@ export class Notebooks implements AfterViewInit, OnChanges, OnDestroy {
     this.book = null
     this.page = null
     this.problem = ''
-    this.editor?.commands.setContent(empty())
+    this.confirmDiscard = false
+    this.cd.markForCheck()
     if (this.here?.id && this.here.role !== undefined)
       void this.load(request)
   }
@@ -154,9 +219,11 @@ export class Notebooks implements AfterViewInit, OnChanges, OnDestroy {
   }
   openBook(book: any) { if (!book) return; this.book = book; this.closePage() }
   closeBook() { this.book = null; this.closePage() }
-  closePage() { this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
-    this.editor?.commands.setContent(empty()); this.editor?.setEditable(this.canWrite) }
-  newPage() { this.page = {}; this.base = 0; this.title = ''; this.latest = null; this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
+  closePage(force = false) { if (this.dirty && !force) { this.confirmDiscard = true; this.cd.markForCheck(); return }
+    this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
+    this.confirmDiscard = false; this.cd.markForCheck() }
+  newPage() { this.page = {}; this.base = 0; this.title = ''; this.latest = null;
+    this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
   async openPage(page: any, version?: number) {
     try {
       const result = await api('notebooks', { action: 'read', scope: this.here.id, page: page.id, version })
@@ -166,6 +233,8 @@ export class Notebooks implements AfterViewInit, OnChanges, OnDestroy {
       this.base = result.head
       this.latest = null
       this.editor?.commands.setContent(result.tree.doc)
+      if (this.editor) this.markSaved()
+      this.confirmDiscard = false
       this.editor?.setEditable(this.canWrite && !this.historical)
       this.versions = await api('notebooks', { action: 'versions', scope: this.here.id, page: page.id })
     } catch (error) { this.fail(error) }
@@ -204,7 +273,7 @@ export class Notebooks implements AfterViewInit, OnChanges, OnDestroy {
   }
   useLatestBase() { this.base = this.latest.version; this.latest = null; this.key = '' }
   useLatestContent() { this.base = this.latest.version; this.title = this.latest.title;
-    this.editor?.commands.setContent(this.latest.tree.doc); this.latest = null; this.key = '' }
+    this.editor?.commands.setContent(this.latest.tree.doc); this.latest = null; this.key = ''; this.markSaved() }
   async restore() {
     if (!this.canWrite || !this.device || !this.historical || this.busy) return
     this.busy = true
