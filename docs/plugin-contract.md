@@ -1,0 +1,29 @@
+# Built-in plugin command boundary
+
+The first version of `PluginHost` is a server-side boundary for trusted,
+first-party plugins. It does not load third-party code or provide device
+transport. Those follow in #148.
+
+A manifest names a plugin, an integer contract version, resource kinds and
+commands. Each command declares its resource kind, the minimum Space role and
+whether it changes data. The host rejects duplicate or undeclared commands and
+keeps a frozen copy of each manifest. Handlers do not grant themselves access.
+
+Before a handler runs, the host checks current membership, role, Space epoch,
+the owner's grant for that exact command and the manifest version. A changed
+manifest requires a new grant. Only a Space owner can change grants; each
+change advances the Space epoch and records who changed it. Revoked grants and
+removed memberships are checked again even when a worker retries an operation
+ID.
+
+Mutating built-in handlers run inside the same SQLite transaction as their
+idempotency receipt. They must finish synchronously and return JSON. This
+contract is suitable for database-only actions. Network calls, local model
+inference, Git operations and device commands need a durable dispatch/receipt
+protocol; they must not execute inside this transaction. An external plugin
+process will receive only the authorized context and input, never the host's
+database handle.
+
+The next integration is to register Notebooks as a built-in plugin and route
+its page commands through this host. The UI for choosing grants and external
+plugin installation are separate work. No unregistered plugin is executable.
