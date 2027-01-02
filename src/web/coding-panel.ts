@@ -4,9 +4,11 @@ import { api } from './delivery'
 
 type Source = { id: string; repository: string; owner: string; device: string }
 type Job = { id: string; repository: string; actor: string; owner: string;
-  state: string; verification: string }
+  state: string; verification: string; tests: string }
 type Evidence = { generation: number; verification: { state: string;
-  evidence?: { base: string; files: string[]; diff_sha256: string; excerpt: string } } }
+  evidence?: { base: string; files: string[]; diff_sha256: string; excerpt: string } };
+  tests: { state: string; evidence?: { runner: string; exit: number;
+    diff_sha256: string; output: string } } }
 
 @Component({
   selector: 'jm-coding',
@@ -45,7 +47,8 @@ type Evidence = { generation: number; verification: { state: string;
             <h3>Code requests</h3>
             @for(job of jobs;track job.id){
               <div class="row"><tr-icon name="code"/><span>{{job.repository}}<small>{{jobStatus(job)}}</small></span>
-                @if(job.verification==='completed' && (job.actor===person || job.owner===person)){
+                @if((job.verification!=='pending' || job.tests!=='pending') &&
+                    (job.actor===person || job.owner===person)){
                   <button class="pill" [disabled]="busy" (click)="showEvidence(job.id)">Review checks</button>
                 }
               </div>
@@ -56,6 +59,16 @@ type Evidence = { generation: number; verification: { state: string;
                   <p [attr.aria-label]="'Diff SHA-256 '+proof.diff_sha256">Diff fingerprint {{proof.diff_sha256.slice(0,12)}}…</p>
                   <pre>{{proof.excerpt}}</pre>
                 </section>
+              }
+              @if(evidence[job.id]?.tests; as testRun){
+                @if(testRun.evidence; as proof){
+                  <section aria-label="Coding test evidence">
+                    <p>{{proof.runner}} passed · exit {{proof.exit}} · diff {{proof.diff_sha256.slice(0,12)}}…</p>
+                    <pre>{{proof.output}}</pre>
+                  </section>
+                } @else if(testRun.state==='stale' || testRun.state==='blocked'){
+                  <p role="status">{{testRun.state==='stale'?'Test result belongs to another diff':'The test did not pass'}}</p>
+                }
               }
             }
           }
@@ -105,8 +118,13 @@ export class CodingPanel implements OnChanges {
   }
 
   jobStatus(job: Job) {
+    if (job.tests === 'stale') return 'Test result belongs to another diff'
+    if (job.tests === 'blocked') return 'Bun test did not pass'
     if (job.verification === 'blocked') return 'Check blocked · changes need another pass'
-    if (job.verification === 'completed') return 'Git diff check passed · review needed'
+    if (job.verification === 'completed' && job.tests === 'completed')
+      return 'Git diff and Bun tests passed · review needed'
+    if (job.verification === 'completed') return 'Git diff check passed · tests pending'
+    if (job.tests === 'completed') return 'Bun tests passed · diff check pending'
     return ({ waiting_permission: 'Needs Mac owner', queued: 'Waiting for Mac',
       claimed: 'Preparing on Mac', waiting_device: 'Mac unavailable',
       verifying: 'Changes are not verified', stopped: 'Stopped' } as Record<string, string>)[job.state]
