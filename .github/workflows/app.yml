@@ -65,7 +65,7 @@ jobs:
           xcrun swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-macos14.0" src/apple/JustMaple/*.swift
           xcrun swiftc src/apple/JustMaple/MacCodeSource.swift tests/MacCodeSourceTrial.swift -o "$RUNNER_TEMP/code-source-trial"
           "$RUNNER_TEMP/code-source-trial"
-          xcrun swiftc src/apple/JustMaple/MacCodeSource.swift src/apple/JustMaple/MacCodeSandbox.swift src/apple/JustMaple/MacCodePublisher.swift tests/macos/code-sandbox-trial.swift -o "$RUNNER_TEMP/code-sandbox-trial"
+          xcrun swiftc src/apple/JustMaple/MacCodeSource.swift src/apple/JustMaple/MacCodeDependencies.swift src/apple/JustMaple/MacCodeSandbox.swift src/apple/JustMaple/MacCodePublisher.swift tests/macos/code-sandbox-trial.swift -o "$RUNNER_TEMP/code-sandbox-trial"
           xcrun swiftc -D DEBUG src/apple/JustMaple/NativeExchange.swift src/apple/JustMaple/MacReviewAlerts.swift tests/NativeTrial.swift -o "$RUNNER_TEMP/native-trial"
           xcrun swiftc src/apple/JustMaple/NativeExchange.swift tests/AppleHome.swift -o "$RUNNER_TEMP/validate-home"
           "$RUNNER_TEMP/validate-home"

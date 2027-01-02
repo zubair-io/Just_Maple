@@ -378,7 +378,8 @@ struct AgentIdentity: Codable {
             receipt["detail"] = detail
         } catch {
             receipt["outcome"] = "blocked"
-            receipt["detail"] = (error as? MacCodeSandbox.Failure)?.errorDescription ??
+            receipt["detail"] = (error as? MacCodeDependencies.Failure)?.errorDescription ??
+                (error as? MacCodeSandbox.Failure)?.errorDescription ??
                 "Isolated Mac preparation could not finish"
         }
         _ = try await request("/device/code-receipt",

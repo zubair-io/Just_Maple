@@ -197,7 +197,8 @@ if base.returncode:
 head = base.stdout.decode('ascii').strip()
 if len(head) != 40 or any(c not in '0123456789abcdef' for c in head):
     raise ValueError('invalid base revision')
-status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
+status = git('status', '--porcelain=v1', '-z', '--untracked-files=all',
+    '--', '.', ':(exclude)node_modules')
 if status.returncode or len(status.stdout) > 16384:
     raise ValueError('worktree status unavailable')
 entries = [entry for entry in status.stdout.split(b'\0') if entry]
@@ -236,31 +237,50 @@ print(json.dumps({'base': head, 'check': 'passed', 'files': files,
     'excerpt': diff.stdout[:8192].decode('utf-8', 'replace')}, ensure_ascii=False))
 """#
     nonisolated private static let testTool = #"""
-import hashlib, json, subprocess, tempfile
+import hashlib, json, re, subprocess, tempfile
 
 def git(*args):
     return subprocess.run(['/usr/bin/git', '-c', 'core.fsmonitor=false',
-        '-c', 'core.hooksPath=/dev/null', '-C', '/work/job', *args],
+        '-c', 'core.hooksPath=/dev/null', '-c', 'safe.directory=/work/job',
+        '-C', '/work/job', *args],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15, check=True).stdout
 
 base = git('rev-parse', '--verify', 'HEAD').decode('ascii').strip()
+try:
+    package = json.loads(git('show', 'HEAD:package.json'))
+    script = package.get('scripts', {}).get('test')
+except subprocess.CalledProcessError:
+    script = None
+words = script.split() if isinstance(script, str) else ['bun', 'test']
+if (words[:2] != ['bun', 'test'] or any(
+        not re.fullmatch(r'[A-Za-z0-9_./-]+', part) or part.startswith(('/', '-'))
+        or '..' in part for part in words[2:])):
+    raise ValueError('unsupported test script in the committed package')
+runner = ' '.join(words)
 before = git('diff', '--no-ext-diff', '--binary', 'HEAD')
-status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
+status = git('status', '--porcelain=v1', '-z', '--untracked-files=all',
+    '--', '.', ':(exclude)node_modules')
 if not before or len(before) > 1048576 or len(status) > 16384:
     raise ValueError('worktree exceeds test budget')
 with tempfile.TemporaryFile() as output:
     try:
-        result = subprocess.run(['/usr/local/bin/bun', 'test'], cwd='/work/job',
+        result = subprocess.run(['/usr/local/bin/bun', 'test', *words[2:]], cwd='/work/job',
             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             timeout=55, check=False)
         exit_code = result.returncode
     except subprocess.TimeoutExpired:
         exit_code = 124
-    output.seek(0)
-    excerpt = output.read(8192).decode('utf-8', 'replace')
+    if exit_code == 0:
+        output.seek(0)
+        excerpt = output.read(8192).decode('utf-8', 'replace')
+    else:
+        output.seek(0, 2)
+        output.seek(max(0, output.tell() - 8192))
+        excerpt = output.read(8192).decode('utf-8', 'replace')
 after = git('diff', '--no-ext-diff', '--binary', 'HEAD')
-unchanged = before == after and status == git('status', '--porcelain=v1', '-z', '--untracked-files=all')
-print(json.dumps({'base': base, 'runner': 'bun test',
+unchanged = before == after and status == git('status', '--porcelain=v1', '-z',
+    '--untracked-files=all', '--', '.', ':(exclude)node_modules')
+print(json.dumps({'base': base, 'runner': runner,
     'check': 'passed' if exit_code == 0 and unchanged else 'failed',
     'exit': exit_code, 'diff_sha256': hashlib.sha256(before).hexdigest(),
     'output': excerpt}, ensure_ascii=False))
@@ -273,7 +293,7 @@ print(json.dumps({'base': base, 'runner': 'bun test',
             case .source: "Repository root or GitHub origin changed"
             case .image: "Reviewed Mac sandbox image is unavailable"
             case .workspace: "Isolated coding workspace is unavailable"
-            case .command: "Isolated Git preparation failed"
+            case .command: "Isolated Mac command failed; check the container runtime"
             }
         }
     }
@@ -286,7 +306,9 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin:/opt/homebrew/bin",
-                               "HOME": "/tmp", "GIT_TERMINAL_PROMPT": "0"]
+                               "HOME": "/tmp", "GIT_TERMINAL_PROMPT": "0",
+                               "GIT_CONFIG_NOSYSTEM": "1",
+                               "GIT_CONFIG_GLOBAL": "/dev/null"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -319,11 +341,13 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    nonisolated private static func mounts(source: String, work: String,
-                                           includeSource: Bool = false) throws -> [String] {
-        guard !source.contains(","), !work.contains(","),
-              !source.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
-              !work.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    nonisolated private static func mounts(work: String,
+                                           dependencies: URL? = nil) throws -> [String] {
+        guard !work.contains(","),
+              !work.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              dependencies?.path.contains(",") != true,
+              dependencies?.path.unicodeScalars.contains(where:
+                CharacterSet.controlCharacters.contains) != true
         else { throw Failure.source }
         let fixed = ["--rm", "--progress", "none", "--network", "none", "--no-dns", "--read-only",
                 "--tmpfs", "/tmp", "--cpus", "2", "--memory", "2G",
@@ -332,9 +356,9 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                 "--env", "GIT_CONFIG_GLOBAL=/dev/null",
                 "--env", "GIT_TERMINAL_PROMPT=0",
                 "--mount", "type=bind,source=\(work),target=/work"]
-        return includeSource
-            ? fixed + ["--mount", "type=bind,source=\(source),target=/source,readonly"]
-            : fixed
+        return dependencies.map { fixed + ["--mount",
+            "type=bind,source=\($0.path),target=/work/job/node_modules,readonly"] }
+            ?? fixed
     }
 
     nonisolated static func prepare(root: String, repository: String, job: String,
@@ -368,16 +392,24 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                 throw Failure.workspace
             }
         } catch { throw Failure.workspace }
-        let common = try mounts(source: root, work: folder.path, includeSource: true)
+        let common = try mounts(work: folder.path)
         func git(_ arguments: [String]) throws -> String {
             try output(containerPath, ["run"] + common + [imageName, "/usr/bin/git",
                 "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"] + arguments)
         }
         let bare = folder.appendingPathComponent("source.git")
         if !FileManager.default.fileExists(atPath: bare.path) {
-            _ = try git(["-c", "safe.directory=/source", "clone", "--bare",
-                         "--no-hardlinks", "/source", "/work/source.git"])
+            _ = try output("/usr/bin/git", ["-c", "core.fsmonitor=false",
+                "-c", "core.hooksPath=/dev/null", "clone", "--bare", "--no-hardlinks",
+                "--no-tags", root, bare.path], timeout: 180)
         }
+        guard (try? bare.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]))?
+            .isDirectory == true,
+            (try? bare.resourceValues(forKeys: [.isSymbolicLinkKey]))?
+            .isSymbolicLink != true,
+            try git(["-c", "safe.directory=/work/source.git", "-C", "/work/source.git",
+                     "rev-parse", "--verify", "HEAD"]) == head
+        else { throw Failure.source }
         let worktree = folder.appendingPathComponent("job")
         if !FileManager.default.fileExists(atPath: worktree.path) {
             _ = try git(["-C", "/work/source.git", "worktree", "add", "--detach",
@@ -385,6 +417,8 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         }
         let prepared = try git(["-C", "/work/job", "rev-parse", "--verify", "HEAD"])
         guard prepared == head else { throw Failure.source }
+        _ = try MacCodeDependencies.prepare(root: root, support: support)
+        guard MacCodeSource.head(root) == head else { throw Failure.source }
         return "Isolated Git worktree prepared at source HEAD \(head). Verification is pending."
     }
 
@@ -422,7 +456,7 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                                        "text": text ?? ""]
         let data = try JSONSerialization.data(withJSONObject: input)
         guard let payload = String(data: data, encoding: .utf8) else { throw Failure.command }
-        let common = try mounts(source: root, work: folder.path)
+        let common = try mounts(work: folder.path)
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                        "-c", fileTool, payload])
     }
@@ -457,7 +491,7 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         else { throw Failure.workspace }
         _ = try prepare(root: root, repository: repository, job: job,
                         generation: generation, base: base)
-        let common = try mounts(source: root, work: folder.path)
+        let common = try mounts(work: folder.path)
         let payload = try JSONSerialization.data(withJSONObject: ["path": path, "after": after])
         guard let input = String(data: payload, encoding: .utf8) else { throw Failure.command }
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
@@ -475,7 +509,7 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         else { throw Failure.workspace }
         _ = try prepare(root: root, repository: repository, job: job,
                         generation: generation, base: base)
-        let common = try mounts(source: root, work: folder.path)
+        let common = try mounts(work: folder.path)
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                        "-c", verificationTool])
     }
@@ -491,7 +525,14 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         else { throw Failure.workspace }
         _ = try prepare(root: root, repository: repository, job: job,
                         generation: generation, base: base)
-        let common = try mounts(source: root, work: folder.path)
+        let dependencies = try MacCodeDependencies.available(root: root, support: support)
+        if dependencies != nil {
+            try FileManager.default.createDirectory(at:
+                folder.appendingPathComponent("job/node_modules", isDirectory: true),
+                withIntermediateDirectories: true)
+        }
+        let common = try mounts(work: folder.path,
+                                dependencies: dependencies)
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                        "-c", testTool], timeout: 75)
     }

@@ -35,6 +35,7 @@ const compile = spawnSync('swiftc', ['-DDEBUG', '-DJM_HOSTED_TRIAL', '-o', execu
   join(root, 'src/apple/JustMaple/MacAgentDevice.swift'),
   join(root, 'src/apple/JustMaple/MacCodeSource.swift'),
   join(root, 'src/apple/JustMaple/MacCodeSandbox.swift'),
+  join(root, 'src/apple/JustMaple/MacCodeDependencies.swift'),
   join(root, 'src/apple/JustMaple/MacCodePublisher.swift'),
   join(root, 'src/apple/JustMaple/NativeExchange.swift'),
   join(root, 'tests/macos/server-model-trial.swift')], { encoding: 'utf8' })
