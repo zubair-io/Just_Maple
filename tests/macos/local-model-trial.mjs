@@ -21,6 +21,7 @@ const compile = spawnSync('swiftc', ['-DDEBUG', '-o', binary,
   join(root, 'src/apple/JustMaple/MacAgentDevice.swift'),
   join(root, 'src/apple/JustMaple/MacCodeSource.swift'),
   join(root, 'src/apple/JustMaple/MacCodeSandbox.swift'),
+  join(root, 'src/apple/JustMaple/MacCodePublisher.swift'),
   join(root, 'src/apple/JustMaple/NativeExchange.swift'),
   join(root, 'tests/macos/local-model-trial.swift')], { encoding: 'utf8' })
 if (compile.status !== 0) throw Error(compile.stderr || 'Swift trial did not compile')

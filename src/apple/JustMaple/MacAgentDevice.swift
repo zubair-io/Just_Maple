@@ -454,6 +454,54 @@ struct AgentIdentity: Codable {
                               body: JSONSerialization.data(withJSONObject: receipt))
     }
 
+    private func publicationActive(_ claim: [String: Any]) async throws -> Bool {
+        let data = try await request("/device/code-publication-check",
+            body: JSONSerialization.data(withJSONObject: claim))
+        guard let status = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let active = status["active"] as? Bool else { throw URLError(.badServerResponse) }
+        return active
+    }
+
+    private func receiveCodingPublication() async throws {
+        guard identity != nil else { return }
+        let data = try await request("/device/code-publication-next")
+        guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let raw = response["request"], !(raw is NSNull) else { return }
+        let encoded = try JSONSerialization.data(withJSONObject: raw)
+        let publication = try JSONDecoder().decode(MacCodePublisher.Claim.self, from: encoded)
+        let claim: [String: Any] = ["job": publication.job,
+                                    "generation": publication.generation,
+                                    "lease": publication.lease]
+        guard try await publicationActive(claim) else { return }
+        var receipt = claim
+        do {
+            let commit = try await Task.detached(priority: .utility) {
+                try MacCodePublisher.prepareCommit(publication)
+            }.value
+            guard try await publicationActive(claim) else { return }
+            try await Task.detached(priority: .utility) {
+                try MacCodePublisher.push(publication, commit: commit)
+            }.value
+            guard try await publicationActive(claim) else { return }
+            let url = try await Task.detached(priority: .utility) {
+                try MacCodePublisher.createPull(publication, commit: commit)
+            }.value
+            guard try await publicationActive(claim) else { return }
+            receipt["outcome"] = "published"
+            receipt["url"] = url
+            receipt["commit"] = commit
+            receipt["diff_sha256"] = publication.snapshot.diff_sha256
+            receipt["head"] = publication.approval.head
+            receipt["base"] = publication.approval.base
+        } catch {
+            receipt["outcome"] = "blocked"
+            receipt["detail"] = (error as? MacCodePublisher.Failure)?.errorDescription ??
+                "PR publication could not finish on this Mac"
+        }
+        _ = try await request("/device/code-publication-receipt",
+                              body: JSONSerialization.data(withJSONObject: receipt))
+    }
+
     func offerRepository(root: String, repository: String, space: String,
                          epoch: Int) async throws {
         let body = try JSONSerialization.data(withJSONObject: [
@@ -488,6 +536,8 @@ struct AgentIdentity: Codable {
             while !Task.isCancelled {
                 do { try await self?.receiveCodingWork() }
                 catch { /* The server owns the visible job state and retries. */ }
+                do { try await self?.receiveCodingPublication() }
+                catch { /* Publication remains visible and can be reclaimed. */ }
                 do { try await Task.sleep(for: .seconds(2)) } catch { break }
             }
         }

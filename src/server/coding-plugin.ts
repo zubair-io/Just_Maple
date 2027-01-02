@@ -204,7 +204,7 @@ export function codeJobs(actor: string, space: string) {
       AND name='code_publications'`)
     for (const row of all('SELECT * FROM code_jobs WHERE space=? ORDER BY created DESC LIMIT 100', space))
       reconcileJob(row)
-    return all(`SELECT j.id,j.source,j.repository,j.actor,j.owner,j.state,j.detail,j.auto,j.generation,
+    return all(`SELECT j.id,j.source,j.repository,j.brief,j.actor,j.owner,j.state,j.detail,j.auto,j.generation,
       j.created,j.updated,CASE WHEN d.last_seen>? THEN 1 ELSE 0 END device_online
       FROM code_jobs j JOIN agent_devices d ON d.id=j.device
       WHERE j.space=? ORDER BY j.created DESC LIMIT 100`, Date.now() - 45000, space)
@@ -213,12 +213,16 @@ export function codeJobs(actor: string, space: string) {
           ? currentEvidence(row.id, row.generation)
           : { verification: { state: 'pending' }, tests: { state: 'pending' } }
         const publication = publications
-          ? one('SELECT state,review FROM code_publications WHERE job=?', row.id) : null
+          ? one('SELECT state,review,receipt FROM code_publications WHERE job=?', row.id) : null
         return { ...row,
           state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state,
           verification: proof.verification.state, tests: proof.tests.state,
           publication: publication?.state ?? null,
-          review: publication?.review ? JSON.parse(publication.review) : null }
+          review: publication?.review ? JSON.parse(publication.review) : null,
+          publicationUrl: publication?.state === 'published' && publication.receipt
+            ? JSON.parse(publication.receipt).url : null,
+          publicationDetail: publication?.state === 'blocked' && publication.receipt
+            ? JSON.parse(publication.receipt).detail : null }
       })
   }).immediate()
 }

@@ -263,7 +263,35 @@ import Foundation
                 generation: 2, base: base, imageName: "jm-unavailable-image:local")
             throw NSError(domain: "CodingSandboxTrial", code: 6)
         } catch MacCodeSandbox.Failure.image { }
-        print("Mac sandbox created a nested plugin file idempotently, listed safe files, ran Bun tests, verified the same bounded diff and base; source unchanged; protected paths, traversal, symlink, changed origin and image refused")
+        try FileManager.default.removeItem(at: link)
+        let snapshot = MacCodePublisher.Snapshot(repository: "zubair-io/Maple",
+            base: proof["base"] as! String,
+            diff_sha256: proof["diff_sha256"] as! String,
+            files: proof["files"] as! [String])
+        let approval = MacCodePublisher.Approval(digest: "reviewed-fixture",
+            base: "main", head: "just-maple/" + job,
+            title: "test(coding): publish isolated fixture")
+        let claim = MacCodePublisher.Claim(job: job, generation: 2,
+            lease: UUID().uuidString, root: canonical.root,
+            snapshot: snapshot, approval: approval)
+        let publishedCommit = try MacCodePublisher.prepareCommit(claim, support: base)
+        guard publishedCommit.count == 40,
+              publishedCommit == (try MacCodePublisher.prepareCommit(claim, support: base)),
+              try String(contentsOf: source.appendingPathComponent("README.md"),
+                         encoding: .utf8) == original,
+              try git(source, ["status", "--porcelain"]).isEmpty else {
+            throw NSError(domain: "CodingSandboxTrial", code: 29)
+        }
+        let changed = MacCodePublisher.Claim(job: job, generation: 2,
+            lease: UUID().uuidString, root: canonical.root,
+            snapshot: MacCodePublisher.Snapshot(repository: "zubair-io/Maple",
+                base: snapshot.base, diff_sha256: String(repeating: "0", count: 64),
+                files: snapshot.files), approval: approval)
+        do {
+            _ = try MacCodePublisher.prepareCommit(changed, support: base)
+            throw NSError(domain: "CodingSandboxTrial", code: 30)
+        } catch MacCodePublisher.Failure.evidence { }
+        print("Mac sandbox and publisher verified the same isolated diff and Bun tests, committed once across retry, preserved source, and refused changed evidence and unsafe paths")
     }
 }
 #endif

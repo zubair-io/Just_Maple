@@ -201,7 +201,7 @@ status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
 if status.returncode or len(status.stdout) > 16384:
     raise ValueError('worktree status unavailable')
 entries = [entry for entry in status.stdout.split(b'\0') if entry]
-if not entries or len(entries) > 100 or any(entry[:2] not in (b' M', b' A') for entry in entries):
+if not entries or len(entries) > 100 or any(entry[:2] not in (b' M', b' A', b'M ', b'A ') for entry in entries):
     print(json.dumps({'base': head, 'check': 'failed',
         'reason': 'No isolated tracked edit, or an unexpected worktree change'}))
     raise SystemExit(0)

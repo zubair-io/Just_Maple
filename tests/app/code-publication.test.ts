@@ -6,7 +6,8 @@ const { command } = await import('../../src/server/api')
 const { codingHost, codeJobAction, claimCodeJob, codeJobReceipt,
   claimCodeTool, codeToolReceipt, queueCodeTool, revokeCodeSource } =
   await import('../../src/server/coding-plugin')
-const { approveCodePublication, codePublication, prepareCodePublication } =
+const { activeCodePublication, approveCodePublication, claimCodePublication,
+  codePublication, codePublicationReceipt, prepareCodePublication } =
   await import('../../src/server/code-publication')
 const { executeCodeReview, nextCodeReview } = await import('../../src/server/code-review')
 const { executeCode } = await import('../../src/server/code-agent')
@@ -99,12 +100,49 @@ test('a separate read-only reviewer sees the complete checked patch, not coding 
   const reviewed = codePublication(member, job.id)
   expect(reviewed).toMatchObject({ state: 'review_passed',
     review: { decision: 'pass', findings: [] } })
-  expect(() => approveCodePublication(member, job.id, reviewed.digest)).toThrow()
-  expect(() => approveCodePublication(owner, job.id, '0'.repeat(64))).toThrow()
-  expect(approveCodePublication(owner, job.id, reviewed.digest))
-    .toEqual({ state: 'approved', digest: reviewed.digest })
-  expect(approveCodePublication(owner, job.id, reviewed.digest))
-    .toEqual({ state: 'approved', digest: reviewed.digest })
+  expect(() => approveCodePublication(member, job.id, reviewed.digest,
+    'main', 'Fix title')).toThrow()
+  expect(() => approveCodePublication(owner, job.id, '0'.repeat(64),
+    'main', 'Fix title')).toThrow()
+  expect(approveCodePublication(owner, job.id, reviewed.digest, 'main', 'Fix title'))
+    .toMatchObject({ state: 'approved', digest: reviewed.digest, base: 'main',
+      title: 'Fix title', head: 'just-maple/' + job.id })
+  expect(approveCodePublication(owner, job.id, reviewed.digest, 'main', 'Fix title'))
+    .toMatchObject({ state: 'approved', digest: reviewed.digest })
+  expect(() => approveCodePublication(owner, job.id, reviewed.digest,
+    'other', 'Fix title')).toThrow()
+  const claim = claimCodePublication(owner, device)
+  expect(claim).toMatchObject({ job: job.id,
+    snapshot: { diff_sha256: hash(patch), repository: 'zubair-io/Maple' },
+    approval: { base: 'main', head: 'just-maple/' + job.id, title: 'Fix title' } })
+  expect(activeCodePublication(owner, device, claim)).toEqual({ active: true })
+  run('UPDATE code_publications SET deadline=? WHERE job=?', Date.now() - 1, job.id)
+  const retry = claimCodePublication(owner, device)
+  expect(retry.lease).not.toBe(claim.lease)
+  expect(activeCodePublication(owner, device, claim)).toEqual({ active: false })
+  expect(activeCodePublication(owner, device, retry)).toEqual({ active: true })
+  expect(codePublicationReceipt(owner, device, { job: job.id,
+    generation: retry.generation, lease: retry.lease,
+    outcome: 'blocked', detail: 'GitHub was temporarily unavailable' }))
+    .toEqual({ accepted: true, state: 'blocked' })
+  expect(() => approveCodePublication(owner, job.id, reviewed.digest,
+    'other', 'Fix title')).toThrow()
+  expect(approveCodePublication(owner, job.id, reviewed.digest, 'main', 'Fix title'))
+    .toMatchObject({ state: 'approved' })
+  const resumed = claimCodePublication(owner, device)
+  expect(resumed.lease).not.toBe(retry.lease)
+  const publication = { job: job.id, generation: resumed.generation, lease: resumed.lease,
+    outcome: 'published', url: 'https://github.com/zubair-io/Maple/pull/123',
+    commit: 'c'.repeat(40), diff_sha256: hash(patch),
+    head: 'just-maple/' + job.id, base: 'main' }
+  expect(() => codePublicationReceipt(owner, device, {
+    ...publication, url: 'https://github.com/other/Maple/pull/123' })).toThrow()
+  expect(() => codePublicationReceipt(owner, device, {
+    ...publication, diff_sha256: '0'.repeat(64) })).toThrow()
+  expect(codePublicationReceipt(owner, device, publication))
+    .toEqual({ accepted: true, state: 'published' })
+  expect(codePublicationReceipt(owner, device, publication))
+    .toEqual({ accepted: true, state: 'published' })
   expect(one("SELECT actual FROM calls WHERE job=? AND kind='code-review'", job.id).actual).toBe(70)
 })
 
