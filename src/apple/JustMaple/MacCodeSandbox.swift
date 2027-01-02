@@ -500,6 +500,28 @@ print(json.dumps({'base': base, 'runner': runner,
                                                           "-c", listTool, input])
     }
 
+    nonisolated static func searchFiles(root: String, repository: String, job: String,
+                                        generation: Int, query: String,
+                                        base: URL? = nil) throws -> String {
+        guard !query.isEmpty && query.count <= 80 &&
+              !query.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        else { throw Failure.command }
+        let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
+                                                       in: .userDomainMask)[0]
+            .appendingPathComponent("JustMaple/Coding", isDirectory: true)
+        let folder = support.appendingPathComponent("\(job.lowercased())-\(generation)",
+                                                   isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("job").path)
+        else { throw Failure.workspace }
+        _ = try prepare(root: root, repository: repository, job: job,
+                        generation: generation, base: base)
+        let common = try mounts(work: folder.path)
+        let payload = try JSONSerialization.data(withJSONObject: ["query": query])
+        guard let input = String(data: payload, encoding: .utf8) else { throw Failure.command }
+        return try output(container, ["run"] + common + [image, "/usr/bin/python3",
+                                                          "-c", MacCodeSearch.script, input])
+    }
+
     nonisolated static func verify(root: String, repository: String, job: String,
                                    generation: Int, base: URL? = nil) throws -> String {
         let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,

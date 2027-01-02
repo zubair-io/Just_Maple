@@ -102,7 +102,9 @@ export function approveCodePublication(actor: string, job: string, digest: strin
       title.length <= 120 && !/[\x00-\x1f\x7f]/.test(title),
     'Choose a PR title', 400)
     const proposal = { actor, digest, base: target, title: title.trim(),
-      head: 'just-maple/' + job }
+      head: 'just-maple/' + job,
+      issue: /\(#([1-9][0-9]*)\)/.exec(title)?.[1] ??
+        /\bissue\s+#([1-9][0-9]*)\b/i.exec(source.brief)?.[1] ?? null }
     if (['approved','publishing','published','blocked'].includes(publication.state) &&
         publication.approval) {
       const previous = JSON.parse(publication.approval || '{}')

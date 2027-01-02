@@ -99,6 +99,14 @@ import Foundation
         }
         let rootListing = try MacCodeSandbox.listFiles(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        let searched = try MacCodeSandbox.searchFiles(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            query: "ready = true", base: base)
+        let searchPaths = (try JSONSerialization.jsonObject(with: Data(searched.utf8))
+            as? [String: Any])?["paths"] as? [String]
+        guard searchPaths == ["src/view.ts"] else {
+            throw NSError(domain: "CodingSandboxTrial", code: 32)
+        }
         let rootItems = (try JSONSerialization.jsonObject(with: Data(rootListing.utf8))
             as? [String: Any])?["entries"] as? [[String: String]] ?? []
         guard Set(rootItems.compactMap { $0["name"] }) ==
@@ -296,10 +304,13 @@ import Foundation
             files: proof["files"] as! [String])
         let approval = MacCodePublisher.Approval(digest: "reviewed-fixture",
             base: "main", head: "just-maple/" + job,
-            title: "test(coding): publish isolated fixture")
+            title: "test(coding): publish isolated fixture", issue: "209")
         let claim = MacCodePublisher.Claim(job: job, generation: 2,
             lease: UUID().uuidString, root: canonical.root,
             snapshot: snapshot, approval: approval)
+        guard MacCodePublisher.pullBody(claim).contains("\nCloses #209\n") else {
+            throw NSError(domain: "CodingSandboxTrial", code: 33)
+        }
         let publishedCommit = try MacCodePublisher.prepareCommit(claim, support: base)
         guard publishedCommit.count == 40,
               publishedCommit == (try MacCodePublisher.prepareCommit(claim, support: base)),

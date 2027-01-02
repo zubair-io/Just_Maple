@@ -1,9 +1,8 @@
 # Coding worker contract (design for #162)
 
-This contract follows the repository offer in #160. It describes the next
-first-party Code plugin boundary. The job authority lifecycle in #165 is
-implemented; bounded Mac preparation and file tools have landed, while the
-model loop, Temporal dispatch and PR publication are not.
+This contract follows the repository offer in #160. The stage descriptions
+below record how the first-party Code boundary was built; the latest observed
+result and remaining gate are at the end.
 
 ## Current stage: server-owned job authority
 
@@ -266,3 +265,31 @@ remained unchanged, `/Users/riabuz` was absent inside the container, and
 that writing to `/work` failed when marked `readonly`. These are local
 sandbox-shape checks only; they do not validate an agent loop, a malicious
 repository, host Xcode execution, resource limits or remote deployment.
+
+## Real issue-to-PR trial, 2 January 2027
+
+The guarded native Mac and phone-sized browser trial used local Muse Glimmer
+and the public `zubair-io/Just_Maple` checkout for issue #209. The app offered
+that checkout, prepared a one-commit isolated clone, searched tracked content,
+edited the starter plugin and its boundary test, ran the committed `bun test
+tests/app` script, verified the diff, obtained a separate read-only model
+review, and published [PR #210](https://github.com/zubair-io/Just_Maple/pull/210).
+The original checkout remained clean. Revoking the source and Mac device
+removed their authority. The native trial also checked that the container
+does not expose the original checkout or earlier Git history.
+
+Earlier attempts exposed three harness faults: nested, older-first tool
+results led to repeated folder listings; multiple JSON actions in one model
+response caused a false block; and the server rejected a valid scoped Bun
+runner label. The current loop sends decoded recent results plus a compact
+record of visited paths, accepts the first complete action only, offers a
+bounded tracked-content search, and accepts the committed scoped Bun runner.
+The first successful trial reached checked changes in nine coding steps.
+
+The app-generated PR body omitted the repository policy's standalone issue
+closing line. The initial GitHub policy check failed; the operator added
+`Closes #209` to that PR. Future PR bodies now derive the issue number from the
+approved title or task brief. This first PR therefore still required one
+publication correction outside the app. GitHub CI monitoring and automatic
+repair of a failed check remain to be implemented and proven before calling
+the coding job autonomous through merge.

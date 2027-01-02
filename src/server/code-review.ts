@@ -101,6 +101,7 @@ export async function executeCodeReview(job: string, generation: number) {
   if (!remote && slot()) return 'wait'
   const snapshot = JSON.parse(publication.snapshot)
   const payload = JSON.stringify({ model, max_tokens: 2048,
+    ...(provider.device ? { response_format: { type: 'json_object' } } : {}),
     ...(!anthropicCompatible(provider.endpoint) ? { temperature: 0,
       reasoning_effort: 'low' } : {}),
     messages: [{ role: 'system', content:

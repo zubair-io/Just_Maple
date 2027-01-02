@@ -60,6 +60,12 @@ test('coding loop records model decisions, checks one diff on Mac, and stops at 
     expect(request.model).toBe('test-model')
     expect(request.reasoning_effort).toBe('low')
     expect(request.messages[1].content).toContain('Fix the title')
+    if (calls === 1) {
+      const context = JSON.parse(request.messages[1].content)
+      expect(context.visited
+        .some((entry: any) => entry.command === 'list')).toBe(true)
+      expect(context.tools.at(-1).result.detail.entries[0].name).toBe('src')
+    }
     const answer = answers[calls++]
     return Response.json({ choices: [{ finish_reason: 'stop',
       message: { content: calls === 1 ?
@@ -120,6 +126,53 @@ test('a new plugin file is a bounded, idempotent isolated coding action', async 
     .toMatchObject({ state: 'completed' })
   expect(codeJobEvidence(member, space, job.id)).toMatchObject({ generation,
     tests: { state: 'pending' }, verification: { state: 'pending' } })
+})
+
+test('coding search returns bounded tracked paths before editing', () => {
+  const { owner, member, device, job } = prepared()
+  const operation = id()
+  expect(queueCodeTool(member, job.id, operation, 'search',
+    { query: 'starter.text' })).toMatchObject({ state: 'queued' })
+  expect(() => queueCodeTool(member, job.id, id(), 'search',
+    { query: '\n' })).toThrow()
+  const claim = claimCodeTool(owner, device) as any
+  expect(claim).toMatchObject({ command: 'search', input: { query: 'starter.text' } })
+  expect(codeToolReceipt(owner, device, { id: claim.id,
+    generation: claim.generation, lease: claim.lease, outcome: 'success',
+    detail: JSON.stringify({ query: 'starter.text',
+      paths: ['plugins/sdk/template/plugin.ts'], truncated: false }) }))
+    .toMatchObject({ state: 'completed' })
+})
+
+test('one response containing two actions dispatches only the first', async () => {
+  const { owner, device, job, generation } = prepared()
+  const original = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ choices: [{
+    finish_reason: 'stop', message: { content:
+      'Reading both files.' +
+      JSON.stringify({ action: 'tool', command: 'read',
+        input: { path: 'plugins/sdk/template/plugin.ts' } }) +
+      JSON.stringify({ action: 'tool', command: 'read',
+        input: { path: 'tests/app/plugin-sdk.test.ts' } }),
+    } }], usage: { prompt_tokens: 20, completion_tokens: 30 } })) as typeof fetch
+  try { expect(await executeCode(job.id, generation)).toBe('wait') }
+  finally { globalThis.fetch = original }
+  expect(claimCodeTool(owner, device)).toMatchObject({ command: 'read',
+    input: { path: 'plugins/sdk/template/plugin.ts' } })
+  expect(claimCodeTool(owner, device)).toBeNull()
+})
+
+test('a committed scoped Bun test script produces valid Mac evidence', () => {
+  const { owner, member, device, space, job } = prepared()
+  queueCodeTool(member, job.id, id(), 'test', {})
+  const claim = claimCodeTool(owner, device) as any
+  expect(codeToolReceipt(owner, device, { id: claim.id,
+    generation: claim.generation, lease: claim.lease, outcome: 'success',
+    detail: JSON.stringify({ base, runner: 'bun test tests/app',
+      check: 'passed', exit: 0, diff_sha256: diff, output: '231 pass' }) }))
+    .toMatchObject({ state: 'completed' })
+  expect(codeJobEvidence(member, space, job.id).tests.evidence.runner)
+    .toBe('bun test tests/app')
 })
 
 test('the coding model can ask for a new plugin file without host shell access', async () => {
@@ -261,6 +314,7 @@ test('a Space can run its coding model through the authorized Mac proxy', async 
     if (!work) await new Promise((resolve) => setTimeout(resolve, 20))
   }
   expect(work).toMatchObject({ purpose: 'code', model: 'test-model', scope: space })
+  expect(JSON.parse(work.payload).response_format).toEqual({ type: 'json_object' })
   const answer = JSON.stringify({ action: 'block', reason: 'Needs a test fixture' })
   expect(appendDeviceChunk(device, owner, { id: work.id, lease: work.lease,
     sequence: 0, text: answer })).toEqual({ accepted: true })

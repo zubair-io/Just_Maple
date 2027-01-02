@@ -293,7 +293,7 @@ function safeCodingPath(path: unknown): path is string {
 }
 
 function toolInput(command: string, input: any) {
-  requireThat(['list', 'read', 'replace', 'create', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
+  requireThat(['list', 'search', 'read', 'replace', 'create', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
   if (command === 'verify' || command === 'test') {
     requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
       Object.keys(input).length === 0, 'This check has no model-supplied command', 400)
@@ -307,6 +307,13 @@ function toolInput(command: string, input: any) {
         (safeCodingPath(input.after) && !input.after.includes('/'))),
     'Choose a directory within the worktree', 400)
     return JSON.stringify({ path: input.path || '', after: input.after || '' })
+  }
+  if (command === 'search') {
+    requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
+      Object.keys(input).length === 1 && typeof input.query === 'string' &&
+      input.query.length > 0 && input.query.length <= 80 &&
+      !/[\x00-\x1f\x7f]/.test(input.query), 'Choose a short literal search term', 400)
+    return JSON.stringify({ query: input.query })
   }
   const path = input?.path
   requireThat(safeCodingPath(path),
@@ -349,7 +356,11 @@ function checkedTests(detail: string, prepared: string | null) {
   try {
     const base = JSON.parse(prepared ?? '{}').detail?.match(/\bHEAD ([0-9a-f]{40})\b/)?.[1]
     const proof = JSON.parse(detail)
-    requireThat(base && proof.base === base && proof.runner === 'bun test' &&
+    requireThat(base && proof.base === base &&
+      typeof proof.runner === 'string' &&
+      /^bun test(?: [A-Za-z0-9_./-]+)*$/.test(proof.runner) &&
+      !proof.runner.split(' ').slice(2).some((part: string) =>
+        part.startsWith('/') || part.startsWith('-') || part.includes('..')) &&
       proof.check === 'passed' && proof.exit === 0 &&
       /^[0-9a-f]{64}$/.test(proof.diff_sha256) &&
       typeof proof.output === 'string' && Buffer.byteLength(proof.output) <= 8192,
@@ -382,6 +393,21 @@ function checkedListing(detail: string, input: string) {
     return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })
   } catch {
     return JSON.stringify({ outcome: 'blocked', detail: 'Invalid file listing' })
+  }
+}
+
+function checkedSearch(detail: string, input: string) {
+  try {
+    const proof = JSON.parse(detail)
+    requireThat(proof.query === JSON.parse(input).query &&
+      Array.isArray(proof.paths) && proof.paths.length <= 30 &&
+      proof.paths.every(safeCodingPath) &&
+      new Set(proof.paths).size === proof.paths.length &&
+      typeof proof.truncated === 'boolean' && Buffer.byteLength(detail) <= 8192,
+    'Invalid file search', 400)
+    return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })
+  } catch {
+    return JSON.stringify({ outcome: 'blocked', detail: 'Invalid file search' })
   }
 }
 
@@ -519,6 +545,8 @@ export function codeToolReceipt(owner: string, device: string, input: any) {
         ? checkedTests(input.detail, job.receipt)
         : input.outcome === 'success' && row.command === 'list'
           ? checkedListing(input.detail, row.input)
+        : input.outcome === 'success' && row.command === 'search'
+          ? checkedSearch(input.detail, row.input)
         : JSON.stringify({ outcome: input.outcome, detail: input.detail })
     if (row.state === 'completed' || row.state === 'blocked') {
       requireThat(row.result === result, 'Coding tool receipt changed', 409)
