@@ -148,6 +148,7 @@ export function snapshot(me: any, selected?: Set<string>) {
           : null,
       members,
       invitations,
+      notebookVersion: one("SELECT COALESCE(MAX(id),0) value FROM events WHERE scope=? AND kind LIKE 'plugin:notebooks.%'", s.id).value,
       docs,
       messages: withCorrections(withStatus(messages, jobs, list), jobs),
       notes,

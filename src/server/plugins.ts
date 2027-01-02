@@ -151,6 +151,7 @@ export class PluginHost {
       requireThat(receipt !== undefined, 'Plugin action returned no receipt', 500)
       run('INSERT INTO plugin_invocations VALUES(?,?,?,?,?,?,?,?,?)', key, actor, space,
         epoch, plugin, definition.manifest.version, commandName, digest, receipt)
+      event(actor, space, `plugin:${plugin}.${commandName}`)
       return result
     }).immediate()
   }
