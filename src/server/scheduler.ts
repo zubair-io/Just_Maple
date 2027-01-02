@@ -61,7 +61,7 @@ export function reserve(j: any, attempt: string, payload: string, remote = false
       b.limit === null || b.actual + b.estimated + b.reserved + ceiling <= b.limit,
       'Daily token allowance too low. This call requires a reservation of ' +
         ceiling +
-        ' tokens. Ask the owner or retry after UTC midnight.',
+        ' tokens. Ask the connection owner or retry after UTC midnight.',
       409,
     )
     requireThat(

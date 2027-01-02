@@ -477,7 +477,7 @@ before removal must still return the same job. Expect two jobs total
 
 ## Owned model connections
 
-A Space Owner can connect an OpenAI-compatible provider from Models. Enter its
+Each person can connect an OpenAI-compatible provider from Models in their private Space. Enter its
 base URL and an API key. The server tests `/models` before saving the binding.
 Only HTTPS and loopback HTTP are accepted. The key is encrypted in SQLite with
 an installation key in `JM_DATA/provider.key` (mode 0600). Back up this key
@@ -485,15 +485,8 @@ separately from the database and restore it with the same home before opening
 provider-backed work. Losing it makes those connections unavailable. Do not
 copy it into browser storage, logs, screenshots or a model prompt.
 
-A connection belongs to exactly one personal Space or shared Space. A key
-configured for one is never a fallback for another. Replacing or removing a
-connection clears the selected model and blocks affected work. The Owner must
-set a daily token limit and select a model explicitly for the new connection. A model outage does not
-prevent reading or editing documents. Token usage stays charged to the Space
-whose model was selected. Remote provider prices remain unknown until its
-Owner configures the rate card and allowance. A paid request may incur a
-charge at the provider even if the response is interrupted.
+A connection belongs to the person who entered it. They may share it with any Space where they are a member without entering the key again. Sharing never exposes the key to another member. The Space shows who supplies the connection. The connection owner can stop sharing, and losing membership revokes the share. Replacing or removing a connection clears the affected selected model and blocks affected work. The connection owner sets a daily token limit and selects a model explicitly for each Space using it. A model outage does not prevent reading or editing documents. Token usage is recorded for the Space and the credential owner. Remote provider prices remain unknown until the credential owner configures the rate card and allowance. A paid request may incur a charge at the provider even if the response is interrupted.
 
 Run `JM_PROVIDER=1 tools/trial.sh` with a disposable local home. The two-person
 browser trial uses an isolated OpenAI-compatible fixture, verifies the bearer
-header, model response, sealed key, absence from both snapshots and disconnection.
+header, model response, sealed key, absence from both snapshots and disconnection. `node tests/provider-share-journey.mjs` uses a disposable account and model fixture to connect once, share into two Spaces and select each model without another key entry.

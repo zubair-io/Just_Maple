@@ -16,7 +16,7 @@ const fields = {
   judgments: 'job version',
   revisions: 'doc version operation',
   messages: 'id scope',
-  calls: 'attempt job generation actor payer credential_owner model kind started period ceiling actual finished slot cleared',
+  calls: 'attempt job generation actor payer credential_owner model kind started period ceiling actual finished slot cleared remote',
   allowances: 'scope ceiling',
   provider_shares: 'space connection',
   viewer_limits: 'scope ceiling',
