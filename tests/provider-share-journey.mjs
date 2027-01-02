@@ -70,10 +70,12 @@ try {
       mkdirSync(dirname(process.env.JM_SHARE_REVIEW_SCREENSHOT), { recursive: true })
       await page.screenshot({ path: process.env.JM_SHARE_REVIEW_SCREENSHOT })
     }
-    if (name === 'First' && process.env.JM_SHARE_PHONE_SCREENSHOT) {
+    if (name === 'First') {
       await page.setViewportSize({ width: 393, height: 852 })
-      mkdirSync(dirname(process.env.JM_SHARE_PHONE_SCREENSHOT), { recursive: true })
-      await page.screenshot({ path: process.env.JM_SHARE_PHONE_SCREENSHOT })
+      if (process.env.JM_SHARE_PHONE_SCREENSHOT) {
+        mkdirSync(dirname(process.env.JM_SHARE_PHONE_SCREENSHOT), { recursive: true })
+        await page.screenshot({ path: process.env.JM_SHARE_PHONE_SCREENSHOT })
+      }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       await page.setViewportSize({ width: 1280, height: 800 })
     }
