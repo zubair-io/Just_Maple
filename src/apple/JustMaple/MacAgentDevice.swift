@@ -395,7 +395,6 @@ struct AgentIdentity: Codable {
               let root = tool["root"] as? String,
               let repository = tool["repository"] as? String,
               let input = tool["input"] as? [String: Any],
-              let path = input["path"] as? String,
               let deadline = tool["deadline"] as? Double else {
             throw URLError(.badServerResponse)
         }
@@ -409,18 +408,34 @@ struct AgentIdentity: Codable {
             guard deadline > Date().timeIntervalSince1970 * 1000 else {
                 throw URLError(.timedOut)
             }
-            let old = input["old"] as? String
-            let replacement = input["replacement"] as? String
-            let detail = try await Task.detached(priority: .utility) {
-                try MacCodeSandbox.fileOperation(root: root, repository: repository,
-                    job: job, generation: generation, command: command, path: path,
-                    old: old, replacement: replacement)
-            }.value
-            receipt["outcome"] = "success"
+            let detail: String
+            if command == "verify" {
+                detail = try await Task.detached(priority: .utility) {
+                    try MacCodeSandbox.verify(root: root, repository: repository,
+                                              job: job, generation: generation)
+                }.value
+                let verified = detail.data(using: .utf8).flatMap {
+                    try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+                }
+                receipt["outcome"] = verified?["check"] as? String == "passed"
+                    ? "success" : "blocked"
+            } else {
+                guard let path = input["path"] as? String else {
+                    throw URLError(.badServerResponse)
+                }
+                let old = input["old"] as? String
+                let replacement = input["replacement"] as? String
+                detail = try await Task.detached(priority: .utility) {
+                    try MacCodeSandbox.fileOperation(root: root, repository: repository,
+                        job: job, generation: generation, command: command, path: path,
+                        old: old, replacement: replacement)
+                }.value
+                receipt["outcome"] = "success"
+            }
             receipt["detail"] = detail
         } catch {
             receipt["outcome"] = "blocked"
-            receipt["detail"] = "Isolated file operation could not finish"
+            receipt["detail"] = "Isolated coding check or file operation could not finish"
         }
         _ = try await request("/device/code-tool-receipt",
                               body: JSONSerialization.data(withJSONObject: receipt))

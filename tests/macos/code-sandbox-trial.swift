@@ -43,6 +43,11 @@ import Foundation
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         let second = try MacCodeSandbox.prepare(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        let unchanged = try MacCodeSandbox.verify(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        guard unchanged.contains("\"check\": \"failed\"") else {
+            throw NSError(domain: "CodingSandboxTrial", code: 13)
+        }
         let read = try MacCodeSandbox.fileOperation(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2,
             command: "read", path: "README.md", base: base)
@@ -58,6 +63,29 @@ import Foundation
         guard try String(contentsOf: worktree, encoding: .utf8) == replacement else {
             throw NSError(domain: "CodingSandboxTrial", code: 9)
         }
+        let verified = try MacCodeSandbox.verify(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        guard let proof = try JSONSerialization.jsonObject(with: Data(verified.utf8))
+                as? [String: Any],
+              proof["check"] as? String == "passed",
+              proof["base"] as? String == (try git(source, ["rev-parse", "HEAD"])),
+              proof["files"] as? [String] == ["README.md"],
+              (proof["diff_sha256"] as? String)?.count == 64 else {
+            throw NSError(domain: "CodingSandboxTrial", code: 14)
+        }
+        _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            command: "replace", path: "README.md", old: replacement,
+            replacement: "A line with trailing space.  \n", base: base)
+        let failed = try MacCodeSandbox.verify(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        guard failed.contains("\"check\": \"failed\"") else {
+            throw NSError(domain: "CodingSandboxTrial", code: 15)
+        }
+        _ = try MacCodeSandbox.fileOperation(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2,
+            command: "replace", path: "README.md", old: "A line with trailing space.  \n",
+            replacement: replacement, base: base)
         do {
             _ = try MacCodeSandbox.fileOperation(root: canonical.root,
                 repository: "zubair-io/Maple", job: job, generation: 2,
@@ -114,7 +142,7 @@ import Foundation
                 generation: 2, base: base, imageName: "jm-unavailable-image:local")
             throw NSError(domain: "CodingSandboxTrial", code: 6)
         } catch MacCodeSandbox.Failure.image { }
-        print("Mac sandbox read and changed only its isolated worktree; source unchanged; traversal, symlink, changed origin and image refused")
+        print("Mac sandbox verified bounded diff and base, blocked whitespace and unchanged worktree; source unchanged; traversal, symlink, changed origin and image refused")
     }
 }
 #endif

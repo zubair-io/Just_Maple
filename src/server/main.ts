@@ -25,7 +25,7 @@ import { execute, next } from './inference'
 import { attachJournal } from './journal'
 import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
 import { boundedImageBody, readNotebookImage, saveNotebookImage } from './notebook-assets'
-import { activeCodeJob, activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobReceipt, codeJobs, codeToolReceipt, codingHost, revokeCodeSource } from './coding-plugin'
+import { activeCodeJob, activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobEvidence, codeJobReceipt, codeJobs, codeToolReceipt, codeToolStatus, codingHost, queueCodeTool, revokeCodeSource } from './coding-plugin'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
 attachJournal(db, process.env.JM_RECOVERY_JOURNAL || dir + '/authority.sqlite', origin, undefined, baseline)
@@ -283,6 +283,7 @@ async function handle(req: Request, audit: AuditContext) {
   if (path === '/coding/jobs') {
     const scope = word(b.scope)
     if (b.action === 'list') return json(codeJobs(me.id, scope))
+    if (b.action === 'evidence') return json(codeJobEvidence(me.id, scope, word(b.job)))
     requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
       me.session, word(b.device)), 'Session changed', 409)
     if (b.action === 'request')
@@ -291,6 +292,17 @@ async function handle(req: Request, audit: AuditContext) {
     requireThat(b.action === 'authorize' || b.action === 'stop',
       'Unknown coding action', 400)
     return json(codeJobAction(me.id, word(b.job), b.action))
+  }
+  if (path === '/coding/tools') {
+    const scope = word(b.scope), job = word(b.job)
+    if (b.action === 'status')
+      return json(codeToolStatus(me.id, scope, job, word(b.key)))
+    requireThat(b.action === 'queue', 'Unknown coding tool action', 400)
+    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+      me.session, word(b.device)), 'Session changed', 409)
+    requireThat(one('SELECT 1 FROM code_jobs WHERE id=? AND space=?', job, scope),
+      'Coding job unavailable', 404)
+    return json(queueCodeTool(me.id, job, word(b.key), word(b.command), b.input))
   }
   if (path === '/search') return json(search(me.id, b.scope, word(b.q, 200)))
   if (path === '/versions') return json(versions(me.id, b.scope, b.id))

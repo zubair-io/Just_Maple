@@ -12,7 +12,7 @@ p = json.loads(sys.argv[1])
 parts = p['path'].split('/')
 if not parts or any(x in ('', '.', '..') for x in parts):
     raise ValueError('invalid path')
-if any(x in ('.git', '.ssh') for x in parts) or parts[-1].startswith('.env') or parts[-1].lower().endswith(('.pem', '.key')):
+if any(x in ('.git', '.ssh') for x in parts) or parts[-1].lower().startswith('.env') or parts[-1].lower().endswith(('.pem', '.key')):
     raise ValueError('protected path')
 directory = os.open('/work/job', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 for part in parts[:-1]:
@@ -58,6 +58,53 @@ encoded = json.dumps(result, ensure_ascii=False)
 if len(encoded.encode('utf-8')) > 18000:
     raise ValueError('receipt too large')
 print(encoded)
+"""#
+    nonisolated private static let verificationTool = #"""
+import hashlib, json, os, subprocess
+
+def git(*args):
+    return subprocess.run(['/usr/bin/git', '-c', 'core.fsmonitor=false',
+        '-c', 'core.hooksPath=/dev/null', '-C', '/work/job', *args],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=25)
+
+base = git('rev-parse', '--verify', 'HEAD')
+if base.returncode:
+    raise ValueError('base revision unavailable')
+head = base.stdout.decode('ascii').strip()
+if len(head) != 40 or any(c not in '0123456789abcdef' for c in head):
+    raise ValueError('invalid base revision')
+status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
+if status.returncode or len(status.stdout) > 16384:
+    raise ValueError('worktree status unavailable')
+entries = [entry for entry in status.stdout.split(b'\0') if entry]
+if not entries or len(entries) > 100 or any(entry[:2] != b' M' for entry in entries):
+    print(json.dumps({'base': head, 'check': 'failed',
+        'reason': 'No isolated tracked edit, or an unexpected worktree change'}))
+    raise SystemExit(0)
+files = [entry[3:].decode('utf-8') for entry in entries]
+for path in files:
+    parts = path.split('/')
+    if (not parts or any(part in ('', '.', '..', '.git', '.ssh') for part in parts)
+            or parts[-1].lower().startswith('.env')
+            or parts[-1].lower().endswith(('.pem', '.key'))
+            or os.path.islink('/work/job/' + path)):
+        print(json.dumps({'base': head, 'check': 'failed',
+            'reason': 'Protected or linked file changed'}))
+        raise SystemExit(0)
+check = git('diff', '--no-ext-diff', '--check', 'HEAD')
+if check.returncode:
+    print(json.dumps({'base': head, 'check': 'failed',
+        'reason': 'Git diff whitespace check failed',
+        'diagnostic': check.stdout.decode('utf-8', 'replace')[:2000]}))
+    raise SystemExit(0)
+diff = git('diff', '--no-ext-diff', '--binary', 'HEAD')
+if diff.returncode or len(diff.stdout) > 1048576:
+    print(json.dumps({'base': head, 'check': 'failed',
+        'reason': 'Diff is unavailable or exceeds the review budget'}))
+    raise SystemExit(0)
+print(json.dumps({'base': head, 'check': 'passed', 'files': files,
+    'diff_sha256': hashlib.sha256(diff.stdout).hexdigest(),
+    'excerpt': diff.stdout[:8192].decode('utf-8', 'replace')}, ensure_ascii=False))
 """#
 
     enum Failure: LocalizedError {
@@ -190,7 +237,7 @@ print(encoded)
               path.split(separator: "/", omittingEmptySubsequences: false)
                 .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." &&
                               $0 != ".git" && $0 != ".ssh" }),
-              !path.split(separator: "/").last!.hasPrefix(".env") &&
+              !path.split(separator: "/").last!.lowercased().hasPrefix(".env") &&
               !path.lowercased().hasSuffix(".pem") &&
               !path.lowercased().hasSuffix(".key"),
               command == "read" || (old?.isEmpty == false &&
@@ -212,6 +259,22 @@ print(encoded)
         let common = try mounts(source: root, work: folder.path)
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                        "-c", fileTool, payload])
+    }
+
+    nonisolated static func verify(root: String, repository: String, job: String,
+                                   generation: Int, base: URL? = nil) throws -> String {
+        let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
+                                                       in: .userDomainMask)[0]
+            .appendingPathComponent("JustMaple/Coding", isDirectory: true)
+        let folder = support.appendingPathComponent("\(job.lowercased())-\(generation)",
+                                                   isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("job").path)
+        else { throw Failure.workspace }
+        _ = try prepare(root: root, repository: repository, job: job,
+                        generation: generation, base: base)
+        let common = try mounts(source: root, work: folder.path)
+        return try output(container, ["run"] + common + [image, "/usr/bin/python3",
+                                                       "-c", verificationTool])
     }
 }
 #endif

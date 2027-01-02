@@ -200,7 +200,9 @@ export function codeJobs(actor: string, space: string) {
       FROM code_jobs j JOIN agent_devices d ON d.id=j.device
       WHERE j.space=? ORDER BY j.created DESC LIMIT 100`, Date.now() - 45000, space)
       .map((row: any) => ({ ...row,
-        state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state }))
+        state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state,
+        verification: row.state === 'verifying'
+          ? latestVerification(row.id, row.generation).state : 'pending' }))
   }).immediate()
 }
 
@@ -259,16 +261,25 @@ export function codeJobReceipt(owner: string, device: string, input: any) {
   }).immediate()
 }
 
-function toolInput(command: string, input: any) {
-  requireThat(command === 'read' || command === 'replace', 'Unknown coding tool', 400)
-  const path = input?.path
-  requireThat(typeof path === 'string' && path.length > 0 && path.length <= 200 &&
+function safeCodingPath(path: unknown): path is string {
+  return typeof path === 'string' && path.length > 0 && path.length <= 200 &&
     !path.startsWith('/') && !path.includes('\\') &&
     !/[\x00-\x1f\x7f]/.test(path) &&
     path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' &&
       part !== '.git' && part !== '.ssh') &&
-    !path.split('/').at(-1)!.startsWith('.env') &&
-    !/\.(pem|key)$/i.test(path),
+    !path.split('/').at(-1)!.toLowerCase().startsWith('.env') &&
+    !/\.(pem|key)$/i.test(path)
+}
+
+function toolInput(command: string, input: any) {
+  requireThat(['read', 'replace', 'verify'].includes(command), 'Unknown coding tool', 400)
+  if (command === 'verify') {
+    requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
+      Object.keys(input).length === 0, 'Verification has no model-supplied command', 400)
+    return '{}'
+  }
+  const path = input?.path
+  requireThat(safeCodingPath(path),
   'Choose a file within the worktree', 400)
   if (command === 'read') return JSON.stringify({ path })
   const old = input?.old
@@ -278,6 +289,54 @@ function toolInput(command: string, input: any) {
     Buffer.byteLength(input.replacement) <= 16_384,
   'Replacement text is too large', 413)
   return JSON.stringify({ path, old, replacement: input.replacement })
+}
+
+function checkedVerification(detail: string, prepared: string | null) {
+  try {
+    const base = JSON.parse(prepared ?? '{}').detail?.match(/\bHEAD ([0-9a-f]{40})\b/)?.[1]
+    const proof = JSON.parse(detail)
+    requireThat(base && proof.base === base && proof.check === 'passed' &&
+      /^[0-9a-f]{64}$/.test(proof.diff_sha256) &&
+      Array.isArray(proof.files) && proof.files.length > 0 && proof.files.length <= 100 &&
+      proof.files.every(safeCodingPath) &&
+      new Set(proof.files).size === proof.files.length &&
+      typeof proof.excerpt === 'string' && Buffer.byteLength(proof.excerpt) <= 12_000,
+    'Incomplete or stale verification evidence', 400)
+    return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })
+  } catch {
+    return JSON.stringify({ outcome: 'blocked',
+      detail: 'Incomplete or stale verification evidence' })
+  }
+}
+
+function latestVerification(job: string, generation: number) {
+  const latest = one(`SELECT command,state,result FROM code_tools
+    WHERE job=? AND generation=? AND command IN ('replace','verify')
+    ORDER BY rowid DESC LIMIT 1`, job, generation)
+  if (!latest || latest.command !== 'verify') return { state: 'pending' }
+  return { state: latest.state,
+    evidence: latest.state === 'completed' ? JSON.parse(JSON.parse(latest.result).detail) : null }
+}
+
+export function codeJobEvidence(actor: string, space: string, job: string) {
+  const row = one('SELECT * FROM code_jobs WHERE id=?', job)
+  requireThat(row && row.space === space && (actor === row.actor || actor === row.owner),
+    'Coding job unavailable', 404)
+  currentJob(row)
+  const verification = latestVerification(row.id, row.generation)
+  return { job: row.id, generation: row.generation, verification }
+}
+
+export function codeToolStatus(actor: string, space: string, job: string, operation: string) {
+  const parent = one('SELECT * FROM code_jobs WHERE id=? AND space=?', job, space)
+  requireThat(parent && (actor === parent.actor || actor === parent.owner),
+    'Coding job unavailable', 404)
+  currentJob(parent)
+  const tool = one('SELECT * FROM code_tools WHERE id=? AND job=? AND generation=?',
+    operation, job, parent.generation)
+  requireThat(tool, 'Coding operation unavailable', 404)
+  return { id: tool.id, command: tool.command, state: tool.state,
+    result: ['completed', 'blocked'].includes(tool.state) ? JSON.parse(tool.result) : null }
 }
 
 // A coordinator will call this after a prepared worktree. Saving the operation
@@ -360,14 +419,16 @@ export function codeToolReceipt(owner: string, device: string, input: any) {
       'Invalid coding tool receipt', 400)
     requireThat(typeof input?.detail === 'string' &&
       Buffer.byteLength(input.detail) <= 20_000, 'Coding tool receipt too large', 413)
-    const result = JSON.stringify({ outcome: input.outcome, detail: input.detail })
+    const result = row.command === 'verify' && input.outcome === 'success'
+      ? checkedVerification(input.detail, job.receipt)
+      : JSON.stringify({ outcome: input.outcome, detail: input.detail })
     if (row.state === 'completed' || row.state === 'blocked') {
       requireThat(row.result === result, 'Coding tool receipt changed', 409)
       return { accepted: true, state: row.state }
     }
     requireThat(row.state === 'claimed' && row.deadline > Date.now(),
       'Coding tool expired', 409)
-    const state = input.outcome === 'success' ? 'completed' : 'blocked'
+    const state = JSON.parse(result).outcome === 'success' ? 'completed' : 'blocked'
     run('UPDATE code_tools SET state=?,result=? WHERE id=? AND state=\'claimed\'',
       state, result, row.id)
     event(job.actor, job.space, 'coding-tool')
