@@ -192,7 +192,8 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.inkLayer?.dispose()
     this.inkLayer = host ? new NotebookInkCanvas(host.nativeElement,
       (ink) => { this.inkData = ink; this.syncPresence(); this.cd.markForCheck() },
-      (error) => this.fail(error)) : undefined
+      (error) => this.fail(error),
+      (points) => this.textInk?.recognize(points) ?? false) : undefined
     this.inkLayer?.setInk(this.inkData)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
   }

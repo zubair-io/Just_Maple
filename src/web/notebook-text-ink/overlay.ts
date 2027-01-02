@@ -1,7 +1,9 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
-import { hashSeed, lineBoxes, shapePath, wordRuns, type Box } from './ink-geometry'
-import { safeInkColor, safeInkShape } from './ink-mark'
+import { boundsOf, hashSeed, lineBoxes, shapePath, wordRuns, type Box } from './ink-geometry'
+import { DEFAULT_INK_COLOR, safeInkColor, safeInkShape } from './ink-mark'
+import { recogniseStroke, type WordBox } from './ink-recogniser'
+import { inkWords } from './ink-words'
 
 const svg = 'http://www.w3.org/2000/svg'
 
@@ -111,6 +113,39 @@ export class NotebookTextInkOverlay {
         }
       })
     }
+  }
+
+  recognize(raw: number[][]): boolean {
+    const points = raw.map(([x, y]) => ({ x, y }))
+    const stroke = boundsOf(points)
+    const paper = this.surface.parentElement ?? this.surface
+    const origin = paper.getBoundingClientRect()
+    const words: WordBox[] = []
+    let index = 0
+    this.editor.state.doc.descendants((node, position) => {
+      if (!node.isTextblock) return true
+      const block = this.editor.view.nodeDOM(position)
+      if (block instanceof Element) {
+        const box = block.getBoundingClientRect()
+        if (box.right - origin.left < stroke.left - 40 ||
+            box.left - origin.left > stroke.right + 40 ||
+            box.bottom - origin.top < stroke.top - 40 ||
+            box.top - origin.top > stroke.bottom + 40) return false
+      }
+      for (const word of inkWords(node, position + 1)) {
+        for (const box of wordRects(this.editor, word.from, word.to)) {
+          if (box.width < 1 || box.height < 1) continue
+          words.push({ index, from: word.from, to: word.to,
+            left: box.left - origin.left, right: box.right - origin.left,
+            top: box.top - origin.top, bottom: box.bottom - origin.top })
+        }
+        index++
+      }
+      return false
+    })
+    const result = recogniseStroke(points, words)
+    return result.kind === 'mark' && this.editor.commands.setInkMark({
+      shape: result.shape, color: DEFAULT_INK_COLOR, from: result.from, to: result.to })
   }
 
   dispose() {
