@@ -108,7 +108,8 @@ export function approveCodePublication(actor: string, job: string, digest: strin
     if (['approved','publishing','published','blocked'].includes(publication.state) &&
         publication.approval) {
       const previous = JSON.parse(publication.approval || '{}')
-      requireThat(Object.entries(proposal).every(([key, value]) => previous[key] === value),
+      requireThat(Object.entries(proposal).every(([key, value]) =>
+        key === 'issue' && previous.issue === undefined ? true : previous[key] === value),
       'PR approval changed', 409)
       if (publication.state === 'blocked') {
         requireThat(JSON.parse(publication.review || '{}').decision === 'pass',
@@ -117,9 +118,9 @@ export function approveCodePublication(actor: string, job: string, digest: strin
           lease=NULL,deadline=NULL,updated=? WHERE job=? AND state='blocked'`,
           Date.now(), job)
         event(actor, source.space, 'coding-publication')
-        return { state: 'approved', ...proposal }
+        return { state: 'approved', ...previous }
       }
-      return { state: publication.state, ...proposal }
+      return { state: publication.state, ...previous }
     }
     const review = publication.review ? JSON.parse(publication.review) : null
     requireThat(publication.state === 'review_passed' && review?.decision === 'pass' &&
