@@ -2,8 +2,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { Problem, access, all, db, dir, event, hash, one, origin, requireThat, run } from './store'
+import { queueDeviceWork, readyDevice, waitDeviceWork } from './device-work'
 
 const local = 'http://127.0.0.1:11434/v1'
+const devicePrefix = 'jm-device://'
+const deviceEndpoint = (target: string) => target.startsWith(devicePrefix)
+const displayEndpoint = (target: string) => deviceEndpoint(target) ? 'Local model on Mac' : target
 export const localAvailable = new URL(origin).hostname === 'localhost'
 export const anthropicCompatible = (target: string) => new URL(target).hostname === 'api.anthropic.com'
 export const providerHeaders = (target: string): Record<string, string> =>
@@ -103,9 +107,10 @@ function selected(scope: string) {
 }
 export function ownedConnections(actor: string) {
   return all('SELECT scope id,endpoint,version FROM provider_connections WHERE owner=? ORDER BY rowid', actor)
+    .map((row) => ({ ...row, endpoint: displayEndpoint(row.endpoint) }))
 }
 export function recordProviderActivity(actor: string, space: string, action: string, target = '') {
-  const host = target ? new URL(target).host : ''
+  const host = target ? displayEndpoint(target) === target ? new URL(target).host : 'Mac device' : ''
   run('INSERT INTO provider_activity(space,actor,action,host,at) VALUES(?,?,?,?,?)',
     space, actor, action, host, Date.now())
 }
@@ -114,15 +119,22 @@ export function providerOwner(scope: string) {
 }
 export function binding(scope: string) {
   const row = selected(scope)
-  return { endpoint: row?.endpoint || (localAvailable ? local : ''), version: row?.version || 0,
+  return { endpoint: row ? displayEndpoint(row.endpoint) : (localAvailable ? local : ''),
+    version: row?.version || 0, device: row && deviceEndpoint(row.endpoint) ?
+      row.endpoint.slice(devicePrefix.length) : null,
     configured: !!row, localAvailable, owner: row?.owner || null, id: row?.scope || null }
 }
 export function transport(scope: string) {
   const row = selected(scope)
   requireThat(row || localAvailable, 'Connect a model provider for this Space', 409)
+  if (row && deviceEndpoint(row.endpoint)) return {
+    endpoint: row.endpoint, authorization: undefined, device: row.endpoint.slice(devicePrefix.length),
+    owner: row.owner, connection: row.scope, version: row.version,
+  }
   return {
     endpoint: row?.endpoint || local,
     authorization: row ? 'Bearer ' + open(row.credential) : undefined,
+    device: undefined, owner: row?.owner, connection: row?.scope, version: row?.version,
   }
 }
 async function readCatalog(target: string, authorization: string | undefined, signal: AbortSignal) {
@@ -187,7 +199,60 @@ async function catalogAt(target: string, authorization?: string) {
 export async function models(scope: string, actor: string) {
   access(actor, scope)
   const remote = transport(scope)
+  if (remote.device) {
+    readyDevice(remote.owner, remote.device)
+    const key = queueDeviceWork({ device: remote.device, owner: remote.owner,
+      actor: remote.owner, scope: remote.owner, epoch: 1, purpose: 'models' })
+    const result = await waitDeviceWork(key)
+    requireThat(Array.isArray(result?.data), 'Invalid Mac model list', 503)
+    return result.data.map((entry: any) => entry.id)
+      .filter((name: any) => typeof name === 'string' && name.length <= 160)
+  }
   return catalogAt(remote.endpoint, remote.authorization)
+}
+export async function connectDevice(actor: string, scope: string, input: any,
+  changed: (scope: string) => void) {
+  requireThat(actor === scope, 'Connect devices to your account first', 403)
+  access(actor, scope, 'owner')
+  const prior = recorded(actor, scope, input)
+  if (prior.result) return prior.result
+  const device = input.device
+  requireThat(typeof device === 'string' && /^[a-f0-9-]{36}$/.test(device),
+    'Choose a registered Mac', 400)
+  readyDevice(actor, device)
+  const key = queueDeviceWork({ device, actor, owner: actor, scope: actor,
+    epoch: 1, purpose: 'models' })
+  const catalog = await waitDeviceWork(key)
+  requireThat(Array.isArray(catalog?.data), 'Invalid Mac model list', 503)
+  const available = catalog.data.map((entry: any) => entry.id)
+    .filter((name: any) => typeof name === 'string' && name.length <= 160)
+  requireThat(available.length > 0, 'No local models found on this Mac', 409)
+  const connection = input.connection || actor
+  requireThat(typeof connection === 'string' && /^[a-f0-9-]{36}$/.test(connection),
+    'Invalid connection', 400)
+  return db.transaction(() => {
+    access(actor, scope, 'owner')
+    readyDevice(actor, device)
+    const repeated = recorded(actor, scope, input)
+    if (repeated.result) return repeated.result
+    const current = one('SELECT owner FROM provider_connections WHERE scope=?', connection)
+    requireThat(!current || current.owner === actor, 'Connection belongs to another person', 403)
+    run(`INSERT INTO provider_connections(scope,endpoint,credential,version,owner) VALUES(?,?,?,1,?)
+      ON CONFLICT(scope) DO UPDATE SET endpoint=excluded.endpoint,credential=excluded.credential,
+      version=provider_connections.version+1`,
+    connection, devicePrefix + device, seal(''), actor)
+    if (connection === actor) run('UPDATE people SET model=NULL WHERE id=?', actor)
+    for (const grant of all('SELECT space FROM provider_shares WHERE connection=?', connection)) {
+      run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
+      recordProviderActivity(actor, grant.space, 'update', devicePrefix + device)
+      changed(grant.space)
+    }
+    changed(scope)
+    event(actor, scope, 'provider')
+    const result = { id: connection, endpoint: 'Local model on Mac', models: available }
+    saveReceipt(actor, scope, input, prior.digest, result)
+    return result
+  }).immediate()
 }
 function recorded(actor: string, scope: string, input: any) {
   requireThat(typeof input.key === 'string' && /^[a-f0-9-]{36}$/.test(input.key), 'Missing request ID', 400)

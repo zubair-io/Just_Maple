@@ -1,6 +1,9 @@
 import SwiftUI
 import WebKit
 import AuthenticationServices
+#if os(macOS)
+import AppKit
+#endif
 
 struct ContentView: View {
     @State private var unavailable = false
@@ -168,6 +171,32 @@ struct ContentView: View {
                 agentError.wrappedValue = "Could not start device registration. Try again."
             }
         }
+
+        private func configureModel(_ view: WKWebView) {
+            guard let agent, agent.connected, !agent.keyUnavailable else {
+                agentError.wrappedValue = "Connect this Mac in Signed-in devices first."
+                return
+            }
+            let prompt = NSAlert()
+            prompt.messageText = "Use a model on this Mac"
+            prompt.informativeText = "Enter the local OpenAI-compatible URL. The model stays on this Mac; Just Maple sends authorized requests to this app while it is open."
+            prompt.addButton(withTitle: "Test and use")
+            prompt.addButton(withTitle: "Cancel")
+            let field = NSTextField(string: agent.configuredModel)
+            field.placeholderString = "http://127.0.0.1:11434/v1"
+            field.frame = NSRect(x: 0, y: 0, width: 380, height: 28)
+            prompt.accessoryView = field
+            guard prompt.runModal() == .alertFirstButtonReturn else { return }
+            let address = field.stringValue
+            Task {
+                do {
+                    try await agent.configureModel(address)
+                    view.reload()
+                } catch {
+                    agentError.wrappedValue = "Could not reach models at that local address. Check the model app and URL, then try again."
+                }
+            }
+        }
         #endif
         let home: URL?
         let unavailable: Binding<Bool>
@@ -194,6 +223,14 @@ struct ContentView: View {
                 if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
                     action.targetFrame?.isMainFrame == true {
                     connectAgent(webView, home: home)
+                }
+                return
+            }
+            if url.path == "/native-model" {
+                decisionHandler(.cancel)
+                if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
+                    action.targetFrame?.isMainFrame == true {
+                    configureModel(webView)
                 }
                 return
             }

@@ -238,6 +238,7 @@
             @if(macShell){
               <a class="row" href="/native-alerts"><i><tr-icon name="tool"/></i><span>Mac review alerts<small>Manage notifications while this window is open</small></span></a>
               <a class="row" href="/native-agent"><i><tr-icon name="chip"/></i><span>Connect this Mac<small>Verify with a passkey to make this Mac available for authorized work</small></span></a>
+              <a class="row" href="/native-model"><i><tr-icon name="chip"/></i><span>Use a model on this Mac<small>Choose and test a local model address in the Mac app</small></span></a>
             }
             @if(shell){<p>Open this home in a browser to verify a passkey and sign out another session.</p>}
             @for(d of state.devices;track d.handle){
@@ -407,6 +408,7 @@
           }
           @case('models'){
             <jm-models [here]="here" [me]="me" [personal]="personal" [models]="models"
+              [devices]="state.agentDevices||[]"
               (updated)="models=$event;refresh(true)" (openPersonal)="go('models',me.id)"
               (action)="act($event.action,$event.args)" />
           }
