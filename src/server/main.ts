@@ -24,6 +24,7 @@ import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
 import { bootstrapNotebooks, notebookHost } from './notebook-plugin'
+import { boundedImageBody, readNotebookImage, saveNotebookImage } from './notebook-assets'
 import { activeCodeJob, activeCodeTool, claimCodeJob, claimCodeTool, codeJobAction, codeJobReceipt, codeJobs, codeToolReceipt, codingHost, revokeCodeSource } from './coding-plugin'
 
 const baseline = process.argv[2] === '--initialize-reviewed-original'
@@ -137,6 +138,32 @@ async function handle(req: Request, audit: AuditContext) {
     return json(codeToolReceipt(proof.person, proof.device, receipt))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
+  const notebookAsset = /^\/notebooks\/assets\/([a-f0-9-]{36})$/.exec(path)
+  if (notebookAsset && (req.method === 'GET' || req.method === 'POST')) {
+    const site = req.headers.get('Sec-Fetch-Site')
+    requireThat((!site || site === 'same-origin') &&
+      (!req.headers.has('Origin') || req.headers.get('Origin') === origin), 'Wrong origin', 403)
+    const me = who(req)
+    requireThat(me?.active, 'Sign in again', 401)
+    audit.actor = me.id
+    if (req.method === 'GET') {
+      const asset = readNotebookImage(me.id, notebookAsset[1])
+      notebookHost.authorize(me.id, asset.space, asset.epoch, 'notebooks', 'read')
+      return new Response(asset.bytes, { headers: {
+        'Content-Type': asset.mime, 'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'",
+      } })
+    }
+    requireThat(req.headers.get('Origin') === origin, 'Wrong origin', 403)
+    requireThat(one('SELECT 1 FROM clients WHERE session=? AND handle=?',
+      me.session, word(req.headers.get('X-Maple-Device'))), 'Session changed', 409)
+    const space = word(req.headers.get('X-Maple-Space'))
+    const epoch = Number(req.headers.get('X-Maple-Epoch'))
+    notebookHost.authorize(me.id, space, epoch, 'notebooks', 'save')
+    const mime = word(req.headers.get('Content-Type'))
+    return json(saveNotebookImage(me.id, space, epoch, notebookAsset[1], mime,
+      await boundedImageBody(req)))
+  }
   if ((path === '/events' || path === '/attention' || why) && req.method === 'GET') {
     const site = req.headers.get('Sec-Fetch-Site')
     requireThat(
@@ -279,7 +306,7 @@ async function handle(req: Request, audit: AuditContext) {
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
-  maxRequestBodySize: 3000000,
+  maxRequestBodySize: 10 * 1024 * 1024,
   idleTimeout: 200,
   async fetch(req) {
     const audit: AuditContext = {}

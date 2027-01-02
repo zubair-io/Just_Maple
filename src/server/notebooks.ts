@@ -1,4 +1,5 @@
 import { access, all, db, hash, id, one, requireThat, run, word } from './store'
+import { assertPageImages } from './notebook-assets'
 
 export interface PageTree {
   schema: 1
@@ -89,6 +90,14 @@ function parseTree(input: unknown): PageTree {
         (/^#[0-9a-f]{3,8}$/i.test(attrs.color) || /^[a-z]{3,20}$/i.test(attrs.color)),
       'Invalid ink mark', 400)
     }
+    if (n.type === 'image') {
+      const attrs = n.attrs as Record<string, unknown> | undefined
+      requireThat(attrs && Object.keys(attrs).length === 2 &&
+        typeof attrs.asset === 'string' && /^[a-f0-9-]{36}$/.test(attrs.asset) &&
+        typeof attrs.alt === 'string' && attrs.alt.length <= 300 &&
+        n.content === undefined && n.text === undefined && n.marks === undefined,
+      'Invalid page image', 400)
+    }
     if (n.marks !== undefined) {
       requireThat(Array.isArray(n.marks), 'Invalid page marks', 400)
       for (const mark of n.marks) visit(mark, depth + 1)
@@ -157,6 +166,7 @@ export function savePage(actor: string, space: string, epoch: number, notebook: 
     requireThat((current?.head ?? 0) === base && (!page || current),
       'Page changed. Compare the current revision before saving.', 409)
     const key = current?.id ?? id()
+    assertPageImages(key, tree.doc)
     if (!current) {
       const next = one('SELECT COALESCE(MAX(position),0)+1 next FROM notebook_pages WHERE notebook=?', notebook).next
       run('INSERT INTO notebook_pages VALUES(?,?,NULL,?,?,0,NULL)', key, notebook, next, name)
