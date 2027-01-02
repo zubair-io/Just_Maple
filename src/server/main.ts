@@ -15,10 +15,11 @@ import { recover, pick, blockClosed } from './scheduler'
 import { search, versions } from './memory'
 import { existsSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { auth, who, draftKey } from './auth'
-import { authenticateAgentDevice } from './agent-devices'
+import { authenticateAgentDevice, updateAgentAvailability } from './agent-devices'
+import { completeDeviceWork, takeDeviceWork } from './device-work'
 import { command } from './api'
 import { controllers } from './work'
-import { connect, disconnect, models, share as shareProvider, unshare as unshareProvider } from './providers'
+import { connect, connectDevice, disconnect, models, share as shareProvider, unshare as unshareProvider } from './providers'
 import { db, word, dir, one, origin, Problem, requireThat, secret, id } from './store'
 import { execute, next } from './inference'
 import { attachJournal } from './journal'
@@ -66,9 +67,28 @@ async function handle(req: Request, audit: AuditContext) {
   requireThat(req.headers.get('host') === new URL(origin).host, 'Unexpected host', 403)
   if (path === '/device/pulse') {
     const proof = await authenticateAgentDevice(req, path)
-    requireThat(proof.body.length === 0, 'Unexpected device body', 400)
+    let availability: any = { modelReady: false }
+    if (proof.body.length) {
+      try { availability = JSON.parse(Buffer.from(proof.body).toString()) }
+      catch { requireThat(false, 'Invalid device status', 400) }
+    }
+    requireThat(typeof availability?.modelReady === 'boolean' &&
+      Object.keys(availability).length === 1, 'Invalid device status', 400)
+    updateAgentAvailability(proof.person, proof.device, availability.modelReady)
     audit.actor = proof.person
     return json({ at: Date.now() })
+  }
+  if (path === '/device/next' || path === '/device/receipt') {
+    const proof = await authenticateAgentDevice(req, path)
+    audit.actor = proof.person
+    if (path === '/device/next') {
+      requireThat(proof.body.length === 0, 'Unexpected device body', 400)
+      return json({ request: takeDeviceWork(proof.device, proof.person) })
+    }
+    let receipt: unknown
+    try { receipt = JSON.parse(Buffer.from(proof.body).toString()) }
+    catch { requireThat(false, 'Invalid device receipt', 400) }
+    return json(completeDeviceWork(proof.device, proof.person, receipt))
   }
   const why = /^\/(work|messages)\/([a-f0-9-]{36})\/why$/.exec(path)
   if ((path === '/events' || path === '/attention' || why) && req.method === 'GET') {
@@ -161,6 +181,7 @@ async function handle(req: Request, audit: AuditContext) {
   if (path.startsWith('/transfer/')) return json(await transfer(path.slice(10), b, me, invalidate))
   if (path === '/catalog') return json(await models(b.scope || me.id, me.id))
   if (path === '/provider') return json(await connect(me.id, word(b.scope), b, invalidate))
+  if (path === '/provider/device') return json(await connectDevice(me.id, word(b.scope), b, invalidate))
   if (path === '/provider/disconnect')
     return json(disconnect(me.id, word(b.scope), b, invalidate))
   if (path === '/provider/share') return json(shareProvider(me.id, word(b.scope), b, invalidate))

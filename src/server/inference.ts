@@ -1,4 +1,5 @@
 import { anthropicCompatible, localAvailable, providerHeaders, transport } from './providers'
+import { queueDeviceWork, readyDevice, waitDeviceWork } from './device-work'
 import { expireReviews } from './review-decisions'
 import { planReview, publishAttempt } from './sections'
 import { pick, reserve, finish } from './scheduler'
@@ -120,6 +121,7 @@ export async function execute(key: string, generation: number) {
           ? ' Answer briefly in plain text. Use your general knowledge for ordinary factual questions and reasoning. For personal facts, decisions, live information or work status rely only on supplied evidence and admit missing information.'
           : ' Answer briefly in plain text. Use only the provided information.')
     const provider = transport(j.source)
+    if (provider.device) readyDevice(provider.owner, provider.device)
     const anthropic = anthropicCompatible(provider.endpoint)
     const payload = JSON.stringify({
       model: j.model,
@@ -143,27 +145,38 @@ export async function execute(key: string, generation: number) {
       )
     // Public-origin homes accept only hosted HTTPS provider connections.
     // Local previews stay conservative even when they point at a hosted API.
-    reserve(j, attempt, payload, !localAvailable && provider.endpoint.startsWith('https://'))
+    reserve(j, attempt, payload,
+      !!provider.device || (!localAvailable && provider.endpoint.startsWith('https://')))
     started = Date.now()
     phase = 'calling the model'
-    const r = await fetch(provider.endpoint + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Connection: 'close',
-        ...(provider.authorization ? { Authorization: provider.authorization } : {}),
-        ...providerHeaders(provider.endpoint),
-      },
-      redirect: 'error',
-      body: payload,
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]),
-    })
-    if (!r.ok) received = true
-    requireThat(r.ok, 'Model provider failed (' + r.status + ')', 503)
+    let data: any
+    if (provider.device) {
+      const work = queueDeviceWork({ device: provider.device, owner: provider.owner,
+        actor: j.actor, scope: j.source, epoch: j.epoch, purpose: 'chat',
+        model: j.model, connection: provider.connection, version: provider.version,
+        payload, attempt })
+      data = await waitDeviceWork(work, abort.signal)
+      received = true
+    } else {
+      const r = await fetch(provider.endpoint + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Connection: 'close',
+          ...(provider.authorization ? { Authorization: provider.authorization } : {}),
+          ...providerHeaders(provider.endpoint),
+        },
+        redirect: 'error',
+        body: payload,
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]),
+      })
+      if (!r.ok) received = true
+      requireThat(r.ok, 'Model provider failed (' + r.status + ')', 503)
+      data = await r.json()
+      received = true
+    }
     phase = 'checking the model response'
     invalidReview = review
-    const data: any = await r.json()
-    received = true
     receipt = data.usage
     // Never parse a cancelled result into findings, evidence or a next step.
     // The finally block still charges usage to the original reservation.
@@ -192,7 +205,8 @@ export async function execute(key: string, generation: number) {
       output: data.usage?.completion_tokens,
       sources,
       outdated: Array.isArray(referencedResult) && referencedResult.some((f) => f.outdated),
-      provider: provider.authorization ? 'Connected provider' : 'Local Ollama',
+      provider: provider.device ? 'Local model on Mac' :
+        provider.authorization ? 'Connected provider' : 'Local Ollama',
       model: j.model,
     }
     phase = 'saving the verified result'

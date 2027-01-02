@@ -21,6 +21,13 @@ struct AgentIdentity: Codable {
     private var identity: AgentIdentity?
     private(set) var keyUnavailable = false
     private var polling: Task<Void, Never>?
+    private var workPolling: Task<Void, Never>?
+    private var modelReady = false
+    private var modelURL: URL? {
+        guard let raw = UserDefaults.standard.string(forKey: modelSetting) else { return nil }
+        return Self.localModelURL(raw)
+    }
+    private var modelSetting: String { "local-model-" + home.absoluteString }
 
     init(home: URL) {
         self.home = home
@@ -106,13 +113,35 @@ struct AgentIdentity: Codable {
         }
     }
 
-    private func pulse() async throws {
-        guard let identity else { return }
+    private static func localModelURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw), url.scheme == "http",
+              ["127.0.0.1", "localhost", "::1"].contains(url.host ?? ""),
+              url.port != nil, url.path == "/v1", url.user == nil,
+              url.password == nil, url.query == nil, url.fragment == nil else { return nil }
+        return url
+    }
+
+    var configuredModel: String {
+        UserDefaults.standard.string(forKey: modelSetting) ?? "http://127.0.0.1:11434/v1"
+    }
+
+    func configureModel(_ address: String) async throws {
+        guard let url = Self.localModelURL(address.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw URLError(.badURL)
+        }
+        _ = try await localModels(at: url)
+        UserDefaults.standard.set(url.absoluteString, forKey: modelSetting)
+        modelReady = true
+        try await pulse()
+    }
+
+    private func request(_ path: String, body: Data = Data()) async throws -> Data {
+        guard let identity else { throw URLError(.userAuthenticationRequired) }
         let key = try P256.Signing.PrivateKey(rawRepresentation: identity.key)
         let time = String(Int64(Date().timeIntervalSince1970 * 1000))
         let nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).urlSafe }
-        let digest = SHA256.hash(data: Data()).map { String(format: "%02x", $0) }.joined()
-        let message = "JM-device-v1\n\(home.absoluteString)\nPOST\n/device/pulse\n\(time)\n\(nonce)\n\(digest)"
+        let digest = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+        let message = "JM-device-v1\n\(home.absoluteString)\nPOST\n\(path)\n\(time)\n\(nonce)\n\(digest)"
         let signature = try key.signature(for: Data(message.utf8)).derRepresentation.urlSafe
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -120,26 +149,103 @@ struct AgentIdentity: Codable {
         config.timeoutIntervalForRequest = 12
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: home.appendingPathComponent("device/pulse"))
+        var request = URLRequest(url: home.appendingPathComponent(String(path.dropFirst())))
         request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(identity.device, forHTTPHeaderField: "X-JM-Device")
         request.setValue(time, forHTTPHeaderField: "X-JM-Time")
         request.setValue(nonce, forHTTPHeaderField: "X-JM-Nonce")
         request.setValue(signature, forHTTPHeaderField: "X-JM-Signature")
-        let (_, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.url == request.url else {
             throw URLError(.badServerResponse)
         }
         if http.statusCode == 401 { clear(); throw URLError(.userAuthenticationRequired) }
         guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
+        guard data.count <= 1_048_576 else { throw URLError(.dataLengthExceedsMaximum) }
+        return data
+    }
+
+    private func pulse() async throws {
+        guard identity != nil else { return }
+        let status = try JSONSerialization.data(withJSONObject: ["modelReady": modelReady])
+        _ = try await request("/device/pulse", body: status)
+    }
+
+    private func local(_ path: String, at endpoint: URL, body: Data? = nil) async throws -> [String: Any] {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = body == nil ? 8 : 120
+        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: endpoint.appendingPathComponent(path))
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == request.url,
+              http.statusCode == 200, data.count <= 900_000,
+              let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw URLError(.badServerResponse) }
+        return result
+    }
+
+    private func localModels(at endpoint: URL) async throws -> [String: Any] {
+        let result = try await local("models", at: endpoint)
+        guard let entries = result["data"] as? [[String: Any]], !entries.isEmpty,
+              entries.allSatisfy({ ($0["id"] as? String)?.isEmpty == false })
+        else { throw URLError(.badServerResponse) }
+        return result
+    }
+
+    private func receiveWork() async throws {
+        guard let endpoint = modelURL, modelReady else { return }
+        let data = try await request("/device/next")
+        guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let work = response["request"] as? [String: Any] else { return }
+        guard let id = work["id"] as? String, let lease = work["lease"] as? String,
+              let purpose = work["purpose"] as? String, let deadline = work["deadline"] as? Double,
+              deadline > Date().timeIntervalSince1970 * 1000 else { return }
+        var receipt: [String: Any] = ["id": id, "lease": lease]
+        do {
+            guard modelURL == endpoint else { throw URLError(.cancelled) }
+            if purpose == "models" {
+                receipt["result"] = try await localModels(at: endpoint)
+            } else if purpose == "chat", let payload = work["payload"] as? String,
+                      let model = work["model"] as? String,
+                      let body = payload.data(using: .utf8), body.count <= 65_536,
+                      let parsed = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                      parsed["model"] as? String == model {
+                receipt["result"] = try await local("chat/completions", at: endpoint, body: body)
+            } else { throw URLError(.badServerResponse) }
+            guard modelURL == endpoint else { throw URLError(.cancelled) }
+        } catch {
+            receipt["error"] = Date().timeIntervalSince1970 * 1000 >= deadline
+                ? "Model request expired" : "Local model unavailable"
+        }
+        let body = try JSONSerialization.data(withJSONObject: receipt)
+        _ = try await request("/device/receipt", body: body)
     }
 
     func start() {
         guard polling == nil else { return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
+                if let self, let endpoint = self.modelURL {
+                    self.modelReady = (try? await self.localModels(at: endpoint)) != nil
+                } else { self?.modelReady = false }
                 do { try await self?.pulse() } catch { /* Retry while the Mac is available. */ }
                 do { try await Task.sleep(for: .seconds(20)) } catch { break }
+            }
+        }
+        workPolling = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await self?.receiveWork() } catch { /* Retry while connected. */ }
+                do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
     }
@@ -147,6 +253,8 @@ struct AgentIdentity: Codable {
     func stop() {
         polling?.cancel()
         polling = nil
+        workPolling?.cancel()
+        workPolling = nil
     }
 }
 #endif

@@ -38,6 +38,13 @@ import { Spending } from './spending'
             [configured]="true" [localAvailable]="false" (changed)="secondaryChanged()" />
         </details>
       }
+      <h3>Models on your Mac</h3>
+      <p class="sub">Open Just Maple on the Mac, connect it in Signed-in devices, then choose a local model address there. The Mac app must stay open for calls.</p>
+      @for (device of availableDevices(); track device.id) {
+        <button class="row" [disabled]="busy" (click)="connectDevice(device.id)">
+          <tr-icon name="chip"/><span>Use {{device.label}}<small>Available now · local model</small></span>
+        </button>
+      } @empty {<p class="sub">No Mac model is available right now.</p>}
       @if (adding) {
         <jm-provider [scope]="me().id" [connection]="newConnection" [localAvailable]="false"
           (changed)="secondaryChanged()" />
@@ -111,6 +118,7 @@ export class ModelsPanel {
   me = input.required<any>()
   personal = input.required<boolean>()
   models = input.required<string[]>()
+  devices = input<any[]>([])
   updated = output<string[]>()
   openPersonal = output<void>()
   action = output<{ action: string; args: any }>()
@@ -123,6 +131,13 @@ export class ModelsPanel {
   uuid() { return crypto.randomUUID() }
   secondary() { return (this.me().connections || []).filter((connection: any) => connection.id !== this.me().id) }
   pendingConnection() { return (this.me().connections || []).find((connection: any) => connection.id === this.pending) }
+  availableDevices() {
+    return this.devices().filter((device: any) => !device.revoked && device.model_ready &&
+      Date.now() - device.last_seen < 45000)
+  }
+  async connectDevice(device: string) {
+    await this.change('provider/device', { device, connection: this.me().id })
+  }
   secondaryChanged() {
     this.adding = false
     this.updated.emit(this.models())
@@ -147,9 +162,9 @@ export class ModelsPanel {
     this.busy = true
     this.error = ''
     try {
-      await api(path, { key: crypto.randomUUID(), scope: this.here().id, ...args })
+      const result = await api(path, { key: crypto.randomUUID(), scope: this.here().id, ...args }, 12000)
       this.pending = ''
-      let models: string[] = []
+      let models: string[] = path === 'provider/device' ? result.models : []
       if (path === 'provider/share' || this.here().connection?.localAvailable) {
         try { models = await api('catalog', { scope: this.here().id }) }
         catch { this.error = 'The Space connection changed, but its model list is unavailable. Try again shortly.' }

@@ -5,7 +5,7 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS agent_devices(
   id TEXT PRIMARY KEY, person TEXT NOT NULL, credential TEXT NOT NULL,
   label TEXT NOT NULL, public_key BLOB NOT NULL, created INTEGER NOT NULL,
-  last_seen INTEGER, revoked INTEGER);
+  last_seen INTEGER, revoked INTEGER, model_ready INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS agent_device_nonces(
   device TEXT NOT NULL, nonce TEXT NOT NULL, at INTEGER NOT NULL,
   PRIMARY KEY(device,nonce));
@@ -14,6 +14,9 @@ CREATE TRIGGER IF NOT EXISTS remove_agent_key AFTER DELETE ON credentials BEGIN
   UPDATE agent_devices SET revoked=unixepoch()*1000 WHERE credential=old.id AND revoked IS NULL;
 END;
 `)
+if (!db.query('PRAGMA table_info(agent_devices)').all()
+  .some((column: any) => column.name === 'model_ready'))
+  db.exec('ALTER TABLE agent_devices ADD COLUMN model_ready INTEGER NOT NULL DEFAULT 0')
 
 export function devicePublicKey(encoded: unknown) {
   requireThat(typeof encoded === 'string' && encoded.length <= 200 &&
@@ -34,7 +37,7 @@ export function registerAgentDevice(person: string, credential: string, label: s
   requireThat(!one('SELECT 1 FROM agent_devices WHERE public_key=?', publicKey),
     'Device key already registered', 409)
   const device = id()
-  run('INSERT INTO agent_devices VALUES(?,?,?,?,?,?,NULL,NULL)',
+  run('INSERT INTO agent_devices(id,person,credential,label,public_key,created) VALUES(?,?,?,?,?,?)',
     device, person, credential, word(label, 60), publicKey, Date.now())
   event(person, person, 'agent-device')
   return { device }
@@ -50,8 +53,13 @@ export function revokeAgentDevice(person: string, device: string) {
 
 export function agentDevices(person: string) {
   access(person, person)
-  return db.query('SELECT id,label,created,last_seen,revoked FROM agent_devices WHERE person=? ORDER BY created DESC')
+  return db.query('SELECT id,label,created,last_seen,revoked,model_ready FROM agent_devices WHERE person=? ORDER BY created DESC')
     .all(person)
+}
+
+export function updateAgentAvailability(person: string, device: string, modelReady: boolean) {
+  requireThat(run('UPDATE agent_devices SET model_ready=? WHERE id=? AND person=? AND revoked IS NULL',
+    modelReady ? 1 : 0, device, person).changes, 'Device unavailable', 401)
 }
 
 export const deviceMessage = (method: string, path: string, time: string, nonce: string, body: Uint8Array) =>
