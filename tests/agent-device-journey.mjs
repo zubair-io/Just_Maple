@@ -10,6 +10,8 @@ export async function agentDeviceJourney(page, home) {
   await page.goto('about:blank')
   await page.goto(home + '/#agent=' + Buffer.from(JSON.stringify(agent)).toString('base64url'))
   await page.getByRole('heading', { name: 'Connect this Mac' }).waitFor()
+  if (process.env.JM_AGENT_DEVICE_SCREENSHOT)
+    await page.screenshot({ path: process.env.JM_AGENT_DEVICE_SCREENSHOT })
   const finish = page.waitForResponse((r) => r.url() === home + '/auth/finish')
   await page.getByRole('button', { name: 'Verify and connect Mac' }).click()
   const result = await finish

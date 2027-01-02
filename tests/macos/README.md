@@ -13,3 +13,5 @@ The trial compiles the production `MacAgentDevice` and `NativeExchange` Swift so
 The local-model trial checks the native request loop, a real local model call and mid-call cancellation. The server-model trial also checks the production Bun device routes, model discovery, personal connection, chat execution and metering. Neither proves passkey enrollment in the signed app, a phone using the hosted pilot, or recovery after a Mac sleeps. Those require separate release evidence.
 
 The Bun device tests also simulate a Mac that stops advertising its model during a claimed call. The server fails that work promptly and shows the chat as blocked with an explicit offline reason. A real sleep and reconnect still needs a hosted pilot trial.
+
+`node tests/agent-device-ui.mjs` uses a disposable Bun home and virtual passkey to exercise the enrollment screen, signed device request, replay rejection and revocation in a phone-size browser. CI runs it after the web build. Set `JM_AGENT_DEVICE_SCREENSHOT` to capture the enrollment view.
