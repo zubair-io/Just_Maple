@@ -16,6 +16,7 @@ enum MacCodePublisher {
         let base: String
         let head: String
         let title: String
+        let issue: String?
     }
 
     struct Claim: Decodable {
@@ -155,6 +156,9 @@ enum MacCodePublisher {
               !claim.approval.title.isEmpty && claim.approval.title.utf8.count <= 120 &&
               !claim.approval.title.unicodeScalars.contains(where:
                 CharacterSet.controlCharacters.contains),
+              claim.approval.issue == nil || (claim.approval.issue!.count <= 20 &&
+                claim.approval.issue!.range(of: "^[1-9][0-9]*$",
+                  options: .regularExpression) != nil),
               claim.snapshot.base.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil,
               claim.snapshot.diff_sha256.range(of: "^[0-9a-f]{64}$",
                 options: .regularExpression) != nil,
@@ -273,12 +277,12 @@ enum MacCodePublisher {
         try match(claim, commit: commit, candidates: pulls(claim))
     }
 
-    nonisolated static func createPull(_ claim: Claim, commit: String) throws -> String {
-        if let existing = try findPull(claim, commit: commit) { return existing }
-        let body = """
+    nonisolated static func pullBody(_ claim: Claim) -> String {
+        """
         ## Change
 
         \(claim.approval.title)
+        \(claim.approval.issue.map { "\nCloses #\($0)\n" } ?? "")
 
         ## Verification
 
@@ -287,6 +291,11 @@ enum MacCodePublisher {
         Diff SHA-256: `\(claim.snapshot.diff_sha256)`
         Changed files: \(claim.snapshot.files.joined(separator: ", "))
         """
+    }
+
+    nonisolated static func createPull(_ claim: Claim, commit: String) throws -> String {
+        if let existing = try findPull(claim, commit: commit) { return existing }
+        let body = pullBody(claim)
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("jm-pr-\(claim.job)-\(claim.generation).md")
         try Data(body.utf8).write(to: folder, options: .atomic)

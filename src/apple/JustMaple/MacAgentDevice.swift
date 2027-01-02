@@ -419,6 +419,15 @@ struct AgentIdentity: Codable {
                         job: job, generation: generation, path: path, after: after)
                 }.value
                 receipt["outcome"] = "success"
+            } else if command == "search" {
+                guard let query = input["query"] as? String else {
+                    throw URLError(.badServerResponse)
+                }
+                detail = try await Task.detached(priority: .utility) {
+                    try MacCodeSandbox.searchFiles(root: root, repository: repository,
+                        job: job, generation: generation, query: query)
+                }.value
+                receipt["outcome"] = "success"
             } else if command == "verify" || command == "test" {
                 detail = try await Task.detached(priority: .utility) {
                     try command == "test"

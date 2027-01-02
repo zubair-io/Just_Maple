@@ -35,7 +35,7 @@ function fixture() {
     device, root: '/Users/owner/Code', repository: 'zubair-io/Maple',
   }, id()) as any
   const job = codingHost.invoke(member, space, 2, 'coding', 'request', {
-    source: source.id, brief: 'Fix the title',
+    source: source.id, brief: 'Fix issue #209: the title',
   }, id()) as any
   codeJobAction(owner, job.id, 'authorize')
   const claim = claimCodeJob(owner, device) as any
@@ -119,7 +119,8 @@ test('a separate read-only reviewer sees the complete checked patch, not coding 
   const claim = claimCodePublication(owner, device)
   expect(claim).toMatchObject({ job: job.id,
     snapshot: { diff_sha256: hash(patch), repository: 'zubair-io/Maple' },
-    approval: { base: 'main', head: 'just-maple/' + job.id, title: 'Fix title' } })
+    approval: { base: 'main', head: 'just-maple/' + job.id,
+      title: 'Fix title', issue: '209' } })
   expect(activeCodePublication(owner, device, claim)).toEqual({ active: true })
   run('UPDATE code_publications SET deadline=? WHERE job=?', Date.now() - 1, job.id)
   const retry = claimCodePublication(owner, device)
