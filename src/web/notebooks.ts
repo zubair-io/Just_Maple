@@ -76,20 +76,20 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
             }
           </div>
         }
+        <header class="page-head">
+          <h1 class="page-signpost" [attr.aria-label]="'Write: '+(title||'Untitled page')">
+            <span class="page-verb">Write:</span>
+            @if (titleEditing && canEditPage) {<input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (ngModelChange)="syncPresence()" (blur)="titleEditing=false" />}
+            @else if (canEditPage) {<button aria-label="Rename page" (click)="editTitle()">{{title||'Untitled page'}}</button>}
+            @else {<span class="page-name">{{title||'Untitled page'}}</span>}
+          </h1>
+          <div class="page-meta">
+            <p class="page-state" [class.unsaved]="dirty" role="status" [attr.aria-label]="dirty?'Unsaved changes':page.id?'Saved revision '+page.version+' of '+page.head:'Saved'">{{dirty?'Unsaved changes':'Saved'}}</p>
+            @if (peerEditors.length) {<p class="page-presence" role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
+          </div>
+        </header>
         <div class="page-scroll">
           <div class="page-paper">
-            <header class="page-head">
-              @if (titleEditing && canEditPage) {
-                <h1 class="page-signpost"><input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (ngModelChange)="syncPresence()" (blur)="titleEditing=false" /></h1>
-              } @else {
-                <h1 class="page-signpost" [attr.aria-label]="'Write: '+(title||'Untitled page')">
-                  @if (canEditPage) {<button aria-label="Rename page" (click)="editTitle()">{{title||'Untitled page'}}</button>}
-                  @else {<span>{{title||'Untitled page'}}</span>}
-                </h1>
-              }
-              <p class="page-state" [class.unsaved]="dirty" role="status" [attr.aria-label]="dirty?'Unsaved changes':page.id?'Saved revision '+page.version+' of '+page.head:'Saved'">{{dirty?'Unsaved changes':'Saved'}}</p>
-              @if (peerEditors.length) {<p class="page-presence" role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
-            </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
             @if (page.why?.verified) {<p role="status">Verified transfer · {{page.why.count}} approved {{page.why.count===1?'item':'items'}} · saved by {{page.why.savedBy}}</p>}
             @if (page.why && !page.why.verified) {<p role="alert">This transfer could not be verified. Check its history before relying on it.</p>}

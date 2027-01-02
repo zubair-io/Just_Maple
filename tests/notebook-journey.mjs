@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { chromium } from 'playwright'
-
+import { assertNotebookHeader } from './notebook-heading-check.mjs'
 const socket = createServer()
 await new Promise((done) => socket.listen(0, '127.0.0.1', done))
 const port = socket.address().port
@@ -57,6 +57,7 @@ try {
   const writing = page.getByRole('textbox', { name: 'Notebook page body' })
   await writing.press('Enter')
   await writing.type('Second paragraph')
+  await assertNotebookHeader(page, 'desktop')
   if (process.env.JM_NOTEBOOK_PAGE_DESKTOP_SCREENSHOT || process.env.JM_NOTEBOOK_PAGE_PHONE_SCREENSHOT) {
     await writing.evaluate((element) => element.blur())
     if (process.env.JM_NOTEBOOK_PAGE_DESKTOP_SCREENSHOT) await page.screenshot({ path: process.env.JM_NOTEBOOK_PAGE_DESKTOP_SCREENSHOT })
@@ -400,8 +401,7 @@ try {
   await page.setViewportSize({ width: 393, height: 852 })
   if (process.env.JM_NOTEBOOK_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   await page.evaluate(() => document.querySelectorAll('*').forEach((element) => { element.scrollTop = 0 }))
-  const pageTitle = await page.locator('.page-signpost').boundingBox()
-  assert.ok(pageTitle && pageTitle.height <= 44, 'Transit page heading stays on one line on a phone')
+  await assertNotebookHeader(page, 'phone')
   const writingTools = await page.getByRole('toolbar', { name: 'Writing tools' }).boundingBox()
   assert.ok(writingTools && writingTools.y >= 0 && writingTools.y + writingTools.height <= 852,
     'Writing tools remain visible on the phone')

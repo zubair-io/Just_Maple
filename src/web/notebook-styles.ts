@@ -13,17 +13,20 @@ export const notebookStyles = `
     .page-paper{position:relative;width:min(800px,calc(100% - 2 * var(--page-gutter)));min-height:calc(100% - var(--page-top));margin:auto;padding:0 var(--page-pad);border-inline:1px solid var(--page-edge)}
     .page-paper::before{content:'';position:absolute;z-index:0;top:0;bottom:0;left:50%;width:100vw;transform:translateX(-50%);pointer-events:none;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--page-rule) 25px 26px)}
     .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
-    .page-head{position:relative;z-index:1;min-height:52px;margin:0;padding:0;background:transparent}
-    .page-signpost{position:relative;top:-14px;color:var(--ink);font:300 28px/26px Lato,Arial,sans-serif;letter-spacing:0;overflow-wrap:anywhere}
-    .page-signpost button,.page-signpost span{display:block;width:100%;min-height:44px;text-align:left;font:inherit;overflow-wrap:anywhere}
-    .page-title{display:block;width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit}
+    .page-head{position:fixed;z-index:111;top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);box-sizing:border-box;height:68px;padding:4px 88px 0 20px;border-bottom:1px solid var(--line);background:var(--base)}
+    .page-signpost{display:flex;align-items:center;gap:6px;min-width:0;height:44px;margin:0;color:var(--ink);font:400 17px/22px Lato,Arial,sans-serif;white-space:nowrap}
+    .page-verb{flex:none;font-weight:700}
+    .page-signpost button,.page-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font:inherit}
+    .page-signpost button{min-height:44px;padding:0;border:0;background:transparent;color:inherit}
+    .page-title{display:block;flex:1;min-width:0;height:44px;padding:0;border:0;background:transparent;color:var(--ink);font:inherit}
     .page-title:focus-visible,.page-signpost button:focus-visible{outline:2px solid var(--active);outline-offset:2px}
-    .page-state{position:absolute;top:-26px;left:0;display:flex;align-items:center;gap:8px;margin:0;color:var(--i2);font:400 13px/18px Lato,Arial,sans-serif}
+    .page-meta{display:flex;align-items:center;gap:12px;min-width:0}
+    .page-state{display:flex;flex:none;align-items:center;gap:8px;margin:0;color:var(--i2);font:400 13px/18px Lato,Arial,sans-serif}
     .page-state:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--done)}
     .page-state.unsaved:before{background:var(--changed)}
-    .page-presence{position:absolute;top:-26px;right:0;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--i2);font:400 13px/18px Lato,Arial,sans-serif}
-    .surface{position:relative;z-index:1;min-height:calc(100dvh - var(--page-top) - 52px);background:transparent}
-    .surface .ProseMirror{position:relative;z-index:1;box-sizing:border-box;min-height:calc(100dvh - var(--page-top) - 52px);padding-bottom:108px;outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
+    .page-presence{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;color:var(--i2);font:400 13px/18px Lato,Arial,sans-serif}
+    .surface{position:relative;z-index:1;min-height:calc(100dvh - var(--page-top));background:transparent}
+    .surface .ProseMirror{position:relative;z-index:1;box-sizing:border-box;min-height:calc(100dvh - var(--page-top));padding-bottom:108px;outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
     .surface .ProseMirror>*+*{margin-top:26px}
     .surface .ProseMirror p{margin:0}
     .surface .ProseMirror p+p{margin-top:0}
@@ -64,5 +67,5 @@ export const notebookStyles = `
     .collision pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;padding:12px;background:var(--side);font:400 15px/21px Lato,Arial,sans-serif}
     @media(max-width:699px){.collision{grid-template-columns:1fr}}
     @media(max-width:799px){.page-foot{justify-content:flex-start;padding-left:calc(12px + env(safe-area-inset-left))}.toolbar-wrap{max-width:calc(100vw - 94px - env(safe-area-inset-left) - env(safe-area-inset-right))}}
-    @media(max-width:560px){.page-shell{--page-top:68px;--page-gutter:20px;--page-pad:16px;--page-button:46px}.page-close,.page-more{top:calc(12px + env(safe-area-inset-top))}.page-close{right:calc(12px + env(safe-area-inset-right))}.page-more{right:calc(68px + env(safe-area-inset-right))}.page-ask{right:calc(12px + env(safe-area-inset-right))}.page-head{padding-right:0}}
+    @media(max-width:560px){.page-shell{--page-top:68px;--page-gutter:20px;--page-pad:16px;--page-button:46px}.page-close,.page-more{top:calc(12px + env(safe-area-inset-top))}.page-close{right:calc(12px + env(safe-area-inset-right))}.page-more{right:calc(68px + env(safe-area-inset-right))}.page-ask{right:calc(12px + env(safe-area-inset-right))}.page-head{padding-left:16px;padding-right:124px}}
 `
