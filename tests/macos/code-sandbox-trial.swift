@@ -31,7 +31,16 @@ import Foundation
         let original = "The original checkout stays unchanged.\n"
         try original.write(to: source.appendingPathComponent("README.md"),
                            atomically: true, encoding: .utf8)
-        _ = try git(source, ["add", "README.md"])
+        let fixture = """
+        import { test, expect } from 'bun:test'
+        import { readFileSync } from 'node:fs'
+        test('isolated edit has the expected content', () => {
+          expect(readFileSync('README.md', 'utf8')).toBe('An isolated edit stays in the worktree.')
+        })
+        """
+        try fixture.write(to: source.appendingPathComponent("README.test.ts"),
+                          atomically: true, encoding: .utf8)
+        _ = try git(source, ["add", "README.md", "README.test.ts"])
         _ = try git(source, ["commit", "-q", "-m", "Fixture"])
         _ = try git(source, ["remote", "add", "origin",
                              "https://github.com/zubair-io/Maple.git"])
@@ -63,6 +72,15 @@ import Foundation
         guard try String(contentsOf: worktree, encoding: .utf8) == replacement else {
             throw NSError(domain: "CodingSandboxTrial", code: 9)
         }
+        let testRun = try MacCodeSandbox.runTests(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        guard let testProof = try JSONSerialization.jsonObject(with: Data(testRun.utf8))
+                as? [String: Any], testProof["check"] as? String == "passed",
+              testProof["runner"] as? String == "bun test",
+              testProof["exit"] as? Int == 0,
+              (testProof["diff_sha256"] as? String)?.count == 64 else {
+            throw NSError(domain: "CodingSandboxTrial", code: 16)
+        }
         let verified = try MacCodeSandbox.verify(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         guard let proof = try JSONSerialization.jsonObject(with: Data(verified.utf8))
@@ -77,6 +95,13 @@ import Foundation
             repository: "zubair-io/Maple", job: job, generation: 2,
             command: "replace", path: "README.md", old: replacement,
             replacement: "A line with trailing space.  \n", base: base)
+        let failedTest = try MacCodeSandbox.runTests(root: canonical.root,
+            repository: "zubair-io/Maple", job: job, generation: 2, base: base)
+        guard let failedProof = try JSONSerialization.jsonObject(with: Data(failedTest.utf8))
+                as? [String: Any], failedProof["check"] as? String == "failed",
+              failedProof["exit"] as? Int != 0 else {
+            throw NSError(domain: "CodingSandboxTrial", code: 17)
+        }
         let failed = try MacCodeSandbox.verify(root: canonical.root,
             repository: "zubair-io/Maple", job: job, generation: 2, base: base)
         guard failed.contains("\"check\": \"failed\"") else {
@@ -142,7 +167,7 @@ import Foundation
                 generation: 2, base: base, imageName: "jm-unavailable-image:local")
             throw NSError(domain: "CodingSandboxTrial", code: 6)
         } catch MacCodeSandbox.Failure.image { }
-        print("Mac sandbox verified bounded diff and base, blocked whitespace and unchanged worktree; source unchanged; traversal, symlink, changed origin and image refused")
+        print("Mac sandbox ran a passing and failing Bun test, verified bounded diff and base, blocked whitespace and unchanged worktree; source unchanged; traversal, symlink, changed origin and image refused")
     }
 }
 #endif

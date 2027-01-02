@@ -106,6 +106,36 @@ print(json.dumps({'base': head, 'check': 'passed', 'files': files,
     'diff_sha256': hashlib.sha256(diff.stdout).hexdigest(),
     'excerpt': diff.stdout[:8192].decode('utf-8', 'replace')}, ensure_ascii=False))
 """#
+    nonisolated private static let testTool = #"""
+import hashlib, json, subprocess, tempfile
+
+def git(*args):
+    return subprocess.run(['/usr/bin/git', '-c', 'core.fsmonitor=false',
+        '-c', 'core.hooksPath=/dev/null', '-C', '/work/job', *args],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15, check=True).stdout
+
+base = git('rev-parse', '--verify', 'HEAD').decode('ascii').strip()
+before = git('diff', '--no-ext-diff', '--binary', 'HEAD')
+status = git('status', '--porcelain=v1', '-z', '--untracked-files=all')
+if len(before) > 1048576 or len(status) > 16384:
+    raise ValueError('worktree exceeds test budget')
+with tempfile.TemporaryFile() as output:
+    try:
+        result = subprocess.run(['/usr/local/bin/bun', 'test'], cwd='/work/job',
+            stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+            timeout=55, check=False)
+        exit_code = result.returncode
+    except subprocess.TimeoutExpired:
+        exit_code = 124
+    output.seek(0)
+    excerpt = output.read(8192).decode('utf-8', 'replace')
+after = git('diff', '--no-ext-diff', '--binary', 'HEAD')
+unchanged = before == after and status == git('status', '--porcelain=v1', '-z', '--untracked-files=all')
+print(json.dumps({'base': base, 'runner': 'bun test',
+    'check': 'passed' if exit_code == 0 and unchanged else 'failed',
+    'exit': exit_code, 'diff_sha256': hashlib.sha256(before).hexdigest(),
+    'output': excerpt}, ensure_ascii=False))
+"""#
 
     enum Failure: LocalizedError {
         case source, image, workspace, command
@@ -275,6 +305,22 @@ print(json.dumps({'base': head, 'check': 'passed', 'files': files,
         let common = try mounts(source: root, work: folder.path)
         return try output(container, ["run"] + common + [image, "/usr/bin/python3",
                                                        "-c", verificationTool])
+    }
+
+    nonisolated static func runTests(root: String, repository: String, job: String,
+                                     generation: Int, base: URL? = nil) throws -> String {
+        let support = base ?? FileManager.default.urls(for: .applicationSupportDirectory,
+                                                       in: .userDomainMask)[0]
+            .appendingPathComponent("JustMaple/Coding", isDirectory: true)
+        let folder = support.appendingPathComponent("\(job.lowercased())-\(generation)",
+                                                   isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("job").path)
+        else { throw Failure.workspace }
+        _ = try prepare(root: root, repository: repository, job: job,
+                        generation: generation, base: base)
+        let common = try mounts(source: root, work: folder.path)
+        return try output(container, ["run"] + common + [image, "/usr/bin/python3",
+                                                       "-c", testTool], timeout: 75)
     }
 }
 #endif

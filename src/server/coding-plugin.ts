@@ -199,10 +199,14 @@ export function codeJobs(actor: string, space: string) {
       j.created,j.updated,CASE WHEN d.last_seen>? THEN 1 ELSE 0 END device_online
       FROM code_jobs j JOIN agent_devices d ON d.id=j.device
       WHERE j.space=? ORDER BY j.created DESC LIMIT 100`, Date.now() - 45000, space)
-      .map((row: any) => ({ ...row,
-        state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state,
-        verification: row.state === 'verifying'
-          ? latestVerification(row.id, row.generation).state : 'pending' }))
+      .map((row: any) => {
+        const proof = row.state === 'verifying'
+          ? currentEvidence(row.id, row.generation)
+          : { verification: { state: 'pending' }, tests: { state: 'pending' } }
+        return { ...row,
+          state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state,
+          verification: proof.verification.state, tests: proof.tests.state }
+      })
   }).immediate()
 }
 
@@ -272,10 +276,10 @@ function safeCodingPath(path: unknown): path is string {
 }
 
 function toolInput(command: string, input: any) {
-  requireThat(['read', 'replace', 'verify'].includes(command), 'Unknown coding tool', 400)
-  if (command === 'verify') {
+  requireThat(['read', 'replace', 'verify', 'test'].includes(command), 'Unknown coding tool', 400)
+  if (command === 'verify' || command === 'test') {
     requireThat(input && typeof input === 'object' && !Array.isArray(input) &&
-      Object.keys(input).length === 0, 'Verification has no model-supplied command', 400)
+      Object.keys(input).length === 0, 'This check has no model-supplied command', 400)
     return '{}'
   }
   const path = input?.path
@@ -309,6 +313,21 @@ function checkedVerification(detail: string, prepared: string | null) {
   }
 }
 
+function checkedTests(detail: string, prepared: string | null) {
+  try {
+    const base = JSON.parse(prepared ?? '{}').detail?.match(/\bHEAD ([0-9a-f]{40})\b/)?.[1]
+    const proof = JSON.parse(detail)
+    requireThat(base && proof.base === base && proof.runner === 'bun test' &&
+      proof.check === 'passed' && proof.exit === 0 &&
+      /^[0-9a-f]{64}$/.test(proof.diff_sha256) &&
+      typeof proof.output === 'string' && Buffer.byteLength(proof.output) <= 8192,
+    'Incomplete or stale test evidence', 400)
+    return JSON.stringify({ outcome: 'success', detail: JSON.stringify(proof) })
+  } catch {
+    return JSON.stringify({ outcome: 'blocked', detail: 'Incomplete or stale test evidence' })
+  }
+}
+
 function latestVerification(job: string, generation: number) {
   const latest = one(`SELECT command,state,result FROM code_tools
     WHERE job=? AND generation=? AND command IN ('replace','verify')
@@ -318,13 +337,31 @@ function latestVerification(job: string, generation: number) {
     evidence: latest.state === 'completed' ? JSON.parse(JSON.parse(latest.result).detail) : null }
 }
 
+function latestTests(job: string, generation: number) {
+  const latest = one(`SELECT command,state,result FROM code_tools
+    WHERE job=? AND generation=? AND command IN ('replace','test')
+    ORDER BY rowid DESC LIMIT 1`, job, generation)
+  if (!latest || latest.command !== 'test') return { state: 'pending' }
+  return { state: latest.state,
+    evidence: latest.state === 'completed' ? JSON.parse(JSON.parse(latest.result).detail) : null }
+}
+
+function currentEvidence(job: string, generation: number) {
+  const verification = latestVerification(job, generation)
+  const tests = latestTests(job, generation)
+  return { verification,
+    tests: verification.state === 'completed' && tests.state === 'completed' &&
+      verification.evidence.diff_sha256 !== tests.evidence.diff_sha256
+      ? { state: 'stale' } : tests }
+}
+
 export function codeJobEvidence(actor: string, space: string, job: string) {
   const row = one('SELECT * FROM code_jobs WHERE id=?', job)
   requireThat(row && row.space === space && (actor === row.actor || actor === row.owner),
     'Coding job unavailable', 404)
   currentJob(row)
-  const verification = latestVerification(row.id, row.generation)
-  return { job: row.id, generation: row.generation, verification }
+  return { job: row.id, generation: row.generation,
+    ...currentEvidence(row.id, row.generation) }
 }
 
 export function codeToolStatus(actor: string, space: string, job: string, operation: string) {
@@ -419,9 +456,11 @@ export function codeToolReceipt(owner: string, device: string, input: any) {
       'Invalid coding tool receipt', 400)
     requireThat(typeof input?.detail === 'string' &&
       Buffer.byteLength(input.detail) <= 20_000, 'Coding tool receipt too large', 413)
-    const result = row.command === 'verify' && input.outcome === 'success'
+    const result = input.outcome === 'success' && row.command === 'verify'
       ? checkedVerification(input.detail, job.receipt)
-      : JSON.stringify({ outcome: input.outcome, detail: input.detail })
+      : input.outcome === 'success' && row.command === 'test'
+        ? checkedTests(input.detail, job.receipt)
+        : JSON.stringify({ outcome: input.outcome, detail: input.detail })
     if (row.state === 'completed' || row.state === 'blocked') {
       requireThat(row.result === result, 'Coding tool receipt changed', 409)
       return { accepted: true, state: row.state }

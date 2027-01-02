@@ -409,10 +409,13 @@ struct AgentIdentity: Codable {
                 throw URLError(.timedOut)
             }
             let detail: String
-            if command == "verify" {
+            if command == "verify" || command == "test" {
                 detail = try await Task.detached(priority: .utility) {
-                    try MacCodeSandbox.verify(root: root, repository: repository,
-                                              job: job, generation: generation)
+                    try command == "test"
+                        ? MacCodeSandbox.runTests(root: root, repository: repository,
+                                                  job: job, generation: generation)
+                        : MacCodeSandbox.verify(root: root, repository: repository,
+                                                job: job, generation: generation)
                 }.value
                 let verified = detail.data(using: .utf8).flatMap {
                     try? JSONSerialization.jsonObject(with: $0) as? [String: Any]

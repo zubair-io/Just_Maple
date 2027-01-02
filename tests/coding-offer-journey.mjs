@@ -158,10 +158,23 @@ try {
   await page.reload()
   await page.getByRole('button', { name: 'Code team' }).first().click()
   await page.getByRole('button', { name: 'Space options' }).click()
-  await page.getByText('Git diff check passed · review needed').waitFor()
+  await page.getByText('Git diff check passed · tests pending').waitFor()
+  const testRun = await queue('test', {})
+  const testClaim = (await devicePost('/device/code-tool-next', null)).request
+  assert.equal(testClaim.id, testRun)
+  await devicePost('/device/code-tool-receipt', { id: testRun,
+    generation: testClaim.generation, lease: testClaim.lease, outcome: 'success',
+    detail: JSON.stringify({ base, runner: 'bun test', check: 'passed', exit: 0,
+      diff_sha256: 'b'.repeat(64), output: '1 pass\n0 fail' }) })
+  await page.reload()
+  await page.getByRole('button', { name: 'Code team' }).first().click()
+  await page.getByRole('button', { name: 'Space options' }).click()
+  await page.getByText('Git diff and Bun tests passed · review needed').waitFor()
   await page.getByRole('button', { name: 'Review checks' }).click()
   await page.getByText('Diff fingerprint ' + 'b'.repeat(12) + '…').waitFor()
   await page.getByText('Changed: README.md').waitFor()
+  await page.getByText('bun test passed · exit 0').waitFor()
+  await page.getByText('1 pass').waitFor()
   assert.ok(!(await page.locator('body').innerText()).includes(root), 'Mac path stays private')
   if (process.env.JM_CODING_SCREENSHOT)
     await page.screenshot({ path: process.env.JM_CODING_SCREENSHOT })
@@ -170,7 +183,7 @@ try {
   await page.getByRole('button', { name: 'Turn off coding' }).click()
   await page.getByRole('button', { name: 'Allow coding in this Space' }).waitFor()
   assert.equal((await offer(payload(3, crypto.randomUUID()))).status, 403)
-  console.log('Owner grant, signed Mac offer, blocked and passed diff checks, private path and revocation passed')
+  console.log('Owner grant, signed Mac offer, blocked and passed diff and Bun checks, private path and revocation passed')
 } finally {
   await browser?.close()
   app.kill('SIGTERM')

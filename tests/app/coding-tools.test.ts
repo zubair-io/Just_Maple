@@ -104,6 +104,59 @@ test('a fixed Mac check returns bounded diff evidence for one isolated revision'
   expect(codeJobEvidence(member, space, job.id).verification).toEqual({ state: 'pending' })
 })
 
+test('a fixed Bun test receipt is tied to the prepared source and current edit', () => {
+  const { owner, member, device, space, job } = prepared()
+  expect(() => queueCodeTool(member, job.id, id(), 'test', { command: 'curl example.com' }))
+    .toThrow('no model-supplied command')
+  const edit = queueCodeTool(member, job.id, id(), 'replace', {
+    path: 'README.md', old: 'old', replacement: 'new',
+  })
+  const edited = claimCodeTool(owner, device) as any
+  expect(edited.id).toBe(edit.id)
+  codeToolReceipt(owner, device, { id: edited.id, generation: edited.generation,
+    lease: edited.lease, outcome: 'success', detail: '{"sha256":"ok"}' })
+  const testRun = queueCodeTool(member, job.id, id(), 'test', {})
+  const claimed = claimCodeTool(owner, device) as any
+  expect(claimed).toMatchObject({ id: testRun.id, command: 'test', input: {} })
+  const evidence = { base, runner: 'bun test', check: 'passed', exit: 0,
+    diff_sha256: 'b'.repeat(64), output: '1 pass\n0 fail' }
+  const receipt = { id: claimed.id, generation: claimed.generation,
+    lease: claimed.lease, outcome: 'success', detail: JSON.stringify(evidence) }
+  expect(codeToolReceipt(owner, device, receipt)).toEqual({ accepted: true, state: 'completed' })
+  expect(codeJobEvidence(member, space, job.id).tests)
+    .toEqual({ state: 'completed', evidence })
+  const check = queueCodeTool(member, job.id, id(), 'verify', {})
+  const checked = claimCodeTool(owner, device) as any
+  expect(checked.id).toBe(check.id)
+  codeToolReceipt(owner, device, { id: checked.id, generation: checked.generation,
+    lease: checked.lease, outcome: 'success', detail: JSON.stringify({ base,
+      check: 'passed', files: ['README.md'], diff_sha256: 'c'.repeat(64), excerpt: '' }) })
+  expect(codeJobEvidence(member, space, job.id).tests).toEqual({ state: 'stale' })
+  expect(codeJobs(member, space).find((item: any) => item.id === job.id).tests).toBe('stale')
+  queueCodeTool(member, job.id, id(), 'replace', {
+    path: 'README.md', old: 'new', replacement: 'newer',
+  })
+  expect(codeJobEvidence(member, space, job.id).tests).toEqual({ state: 'pending' })
+})
+
+test('a mismatched or failed test receipt cannot pass', () => {
+  const { owner, member, device, space, job } = prepared()
+  for (const proof of [
+    { base: 'c'.repeat(40), runner: 'bun test', check: 'passed', exit: 0,
+      diff_sha256: 'b'.repeat(64), output: '' },
+    { base, runner: 'bun test', check: 'passed', exit: 1,
+      diff_sha256: 'b'.repeat(64), output: '' },
+  ]) {
+    queueCodeTool(member, job.id, id(), 'test', {})
+    const claimed = claimCodeTool(owner, device) as any
+    expect(codeToolReceipt(owner, device, { id: claimed.id,
+      generation: claimed.generation, lease: claimed.lease,
+      outcome: 'success', detail: JSON.stringify(proof) }))
+      .toEqual({ accepted: true, state: 'blocked' })
+    expect(codeJobEvidence(member, space, job.id).tests.state).toBe('blocked')
+  }
+})
+
 test('failed and stale check receipts stay blocked, and later edits can retry', () => {
   const { owner, member, device, space, job } = prepared()
   queueCodeTool(member, job.id, id(), 'verify', {})
