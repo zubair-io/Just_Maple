@@ -22,7 +22,7 @@
 #app .row small{display:block;color:var(--i2);font-size:15px}
 #app .pill:hover{box-shadow:inset 0 0 0 1px var(--ink)}
 #app .pill:disabled{opacity:.5}
-#app .hear button{margin-left:auto;font-size:15px;text-decoration:underline}
+#app .hear-actions button{font-size:15px;text-decoration:underline}
 #app .says,.plain{white-space:pre-wrap;overflow-wrap:anywhere}
 #app .msg.mine{margin-left:auto}
 #app .q{overflow-wrap:anywhere}

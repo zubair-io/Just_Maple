@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, ElementRef, HostListener, Input, OnChanges, OnDestroy, ViewChild, inject } from '@angular/core'
+import { ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, ViewChild, inject } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -122,6 +122,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
                 </h1>
               }
               <p class="page-state" [class.unsaved]="dirty" role="status" [attr.aria-label]="dirty?'Unsaved changes':page.id?'Saved revision '+page.version+' of '+page.head:'Saved'">{{dirty?'Unsaved changes':'Saved'}}</p>
+              @if(page.id && !historical && !page.removed){<button class="pill" [disabled]="dirty || offline" (click)="askPage.emit({id:page.id,head:page.head,title})">Ask about saved page text</button>}
               @if (peerEditors.length) {<p role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
             </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
@@ -165,6 +166,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
   `,
 })
 export class Notebooks implements OnChanges, OnDestroy {
+  @Output() askPage = new EventEmitter<{ id: string; head: number; title: string }>()
   @Input({ required: true }) here: any
   @Input({ required: true }) device: string | null = null
   @Input() offline = false
