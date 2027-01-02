@@ -74,6 +74,10 @@ try {
   await page.getByRole('button', { name: 'Restore revision 1' }).click()
   await page.getByText('Revision 3 of 3').waitFor()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('A shared idea').waitFor()
+  if (process.env.JM_NOTEBOOK_DESKTOP_SCREENSHOT) {
+    if (process.env.JM_NOTEBOOK_DARK) await page.emulateMedia({ colorScheme: 'dark' })
+    await page.screenshot({ path: process.env.JM_NOTEBOOK_DESKTOP_SCREENSHOT })
+  }
   await page.setViewportSize({ width: 393, height: 852 })
   if (process.env.JM_NOTEBOOK_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   await page.evaluate(() => document.querySelectorAll('*').forEach((element) => { element.scrollTop = 0 }))
