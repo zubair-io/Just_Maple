@@ -15,3 +15,20 @@ The local-model trial checks the native request loop, a real local model call an
 The Bun device tests also simulate a Mac that stops advertising its model during a claimed call. The server fails that work promptly and shows the chat as blocked with an explicit offline reason. A real sleep and reconnect still needs a hosted pilot trial.
 
 `node tests/agent-device-ui.mjs` uses a disposable Bun home and virtual passkey to exercise the enrollment screen, signed device request, replay rejection and revocation in a phone-size browser. CI runs it after the web build. Set `JM_AGENT_DEVICE_SCREENSHOT` to capture the enrollment view.
+
+For the guarded real PR journey, use a clean current `zubair-io/Just_Maple`
+checkout after the pilot has the coding publication routes. Set
+`JM_TEST_ORIGIN` to the pilot HTTPS origin, `JM_TEST_REAL_SOURCE` to that
+checkout, `JM_TEST_REAL_REPOSITORY=zubair-io/Just_Maple`,
+`JM_TEST_AUTOCODE=1`, and `JM_TEST_WRITE=create-public-pr`, then run
+`node tests/macos/hosted-coding-job.mjs`. This creates a synthetic passkey
+account and Space, offers the real checkout, asks the Mac model to fix issue
+#209, waits for independent review, approves the exact checked diff, and
+lets the registered Mac publish one GitHub PR. It does not merge the PR or
+register the inert plugin. It requires this Mac's Ollama model and GitHub
+credentials. The write guard deliberately keeps it out of CI.
+
+The synthetic hosted coding journey uses the same script with
+`JM_TEST_WRITE=create-coding-job` and `JM_TEST_AUTOCODE=1`, without
+`JM_TEST_REAL_SOURCE`. Coding requests now start automatically, so a trial
+without a selected Space model is invalid and blocks visibly.
