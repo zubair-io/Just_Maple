@@ -9,13 +9,18 @@ const { codingHost, codeJobAction, claimCodeJob, codeJobReceipt,
 const { activeCodePublication, approveCodePublication, claimCodePublication,
   codePublication, codePublicationReceipt, prepareCodePublication } =
   await import('../../src/server/code-publication')
-const { executeCodeReview, nextCodeReview } = await import('../../src/server/code-review')
+const { executeCodeReview } = await import('../../src/server/code-review')
 const { executeCode } = await import('../../src/server/code-agent')
 const { takeDeviceWork, appendDeviceChunk, completeDeviceWork } =
   await import('../../src/server/device-work')
 
 const base = 'a'.repeat(40)
 const diff = 'b'.repeat(64)
+
+function queuedReview(actor: string, job: string) {
+  prepareCodePublication(actor, job)
+  return { job, generation: one('SELECT generation FROM code_jobs WHERE id=?', job).generation }
+}
 
 function fixture() {
   const owner = id(), member = id(), device = id()
@@ -80,7 +85,7 @@ test('a separate read-only reviewer sees the complete checked patch, not coding 
   const { owner, member, device, job } = fixture()
   const patch = 'diff --git a/src/view.ts b/src/view.ts\n+export const title = "Fixed"\n'
   passing(owner, member, device, job.id, patch, hash(patch))
-  const queued = nextCodeReview()
+  const queued = queuedReview(member, job.id)
   expect(queued).toMatchObject({ job: job.id })
   let calls = 0
   const original = globalThis.fetch
@@ -149,7 +154,7 @@ test('a separate read-only reviewer sees the complete checked patch, not coding 
 test('an incomplete patch blocks review before disclosing anything to a model', async () => {
   const { owner, member, device, job } = fixture()
   passing(owner, member, device, job.id)
-  const queued = nextCodeReview()
+  const queued = queuedReview(member, job.id)
   const original = globalThis.fetch
   globalThis.fetch = (async () => { throw Error('Review must not run on an excerpt') }) as typeof fetch
   try { expect(await executeCodeReview(job.id, queued.generation)).toBe('done') }
@@ -162,7 +167,7 @@ test('an interrupted review with a reserved model call is visible and never repl
   const { owner, member, device, job } = fixture()
   const patch = 'small complete patch'
   passing(owner, member, device, job.id, patch, hash(patch))
-  const queued = nextCodeReview()
+  const queued = queuedReview(member, job.id)
   const attempt = id()
   run("UPDATE code_publications SET state='reviewing',attempt=? WHERE job=?",
     attempt, job.id)
@@ -179,7 +184,7 @@ test('revocation during review prevents a late model pass', async () => {
   const { owner, member, device, source, job } = fixture()
   const patch = 'small complete patch'
   passing(owner, member, device, job.id, patch, hash(patch))
-  const queued = nextCodeReview()
+  const queued = queuedReview(member, job.id)
   const original = globalThis.fetch
   globalThis.fetch = (async () => {
     revokeCodeSource(owner, source.id)
@@ -197,7 +202,7 @@ test('a shared Mac model can review through its separately fenced device request
   const { owner, member, device, space, job } = fixture()
   const patch = 'small complete patch'
   passing(owner, member, device, job.id, patch, hash(patch))
-  const queued = nextCodeReview()
+  const queued = queuedReview(member, job.id)
   run('UPDATE agent_devices SET last_seen=?,model_ready=1 WHERE id=?', Date.now(), device)
   run(`INSERT INTO provider_connections(scope,endpoint,credential,version,owner)
     VALUES(?,?,?,?,?)`, owner, 'jm-device://' + device, new Uint8Array(), 1, owner)
@@ -224,7 +229,7 @@ test('concrete review findings return to the same coding job and require a fresh
   const { owner, member, device, job } = fixture()
   const originalPatch = 'first complete patch'
   passing(owner, member, device, job.id, originalPatch, hash(originalPatch))
-  const queued = nextCodeReview()
+  const queued = queuedReview(member, job.id)
   const original = globalThis.fetch
   globalThis.fetch = (async () => Response.json({ choices: [{ finish_reason: 'stop',
     message: { content: JSON.stringify({ decision: 'changes',
@@ -259,7 +264,8 @@ test('concrete review findings return to the same coding job and require a fresh
   receipt(owner, device, 'verify', JSON.stringify({ base, check: 'passed',
     diff_sha256: fixedDiff, files: ['src/view.ts'], excerpt: fixedPatch }))
   run("UPDATE code_jobs SET state='ready_for_review' WHERE id=?", job.id)
-  expect(nextCodeReview()).toMatchObject({ job: job.id, generation: queued.generation })
+  expect(queuedReview(member, job.id)).toMatchObject({ job: job.id,
+    generation: queued.generation })
   const refreshed = one('SELECT state,digest,review FROM code_publications WHERE job=?', job.id)
   expect(refreshed.state).toBe('awaiting_review')
   expect(refreshed.review).toBeNull()
