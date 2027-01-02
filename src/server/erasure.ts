@@ -229,7 +229,7 @@ export function apply(actor: string, input: any, binding: string, includeCopies 
       }
       run('UPDATE spaces SET epoch=epoch+1 WHERE id=?', input.scope)
       for (const scope of notify) event(actor, scope, 'purge')
-      return { operation, impact, state: 'removed', epoch: one('SELECT epoch FROM spaces WHERE id=?', input.scope).epoch }
+      return { operation, impact, state: 'removed', epoch: access(actor, input.scope).epoch }
     })
     .immediate()
 }
