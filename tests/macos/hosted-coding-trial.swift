@@ -34,11 +34,28 @@ import Security
         guard agent.connected && !agent.keyUnavailable else {
             throw URLError(.userAuthenticationRequired)
         }
-        try await agent.offerRepository(root: CommandLine.arguments[4],
-            repository: CommandLine.arguments[5], space: CommandLine.arguments[6], epoch: epoch)
+        let autoCode = ProcessInfo.processInfo.environment["JM_TEST_AUTOCODE"] == "1"
+        let localModelSetting = "local-model-" + home.absoluteString
+        if autoCode {
+            UserDefaults.standard.set("http://127.0.0.1:11434/v1", forKey: localModelSetting)
+        }
+        defer { if autoCode { UserDefaults.standard.removeObject(forKey: localModelSetting) } }
         agent.start()
         defer { agent.stop() }
-        let deadline = Date().addingTimeInterval(300)
+        var offerEpoch = epoch
+        if autoCode {
+            let offerFile = marker + ".offer"
+            let waitUntil = Date().addingTimeInterval(120)
+            while !FileManager.default.fileExists(atPath: offerFile) && Date() < waitUntil {
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            let offered = try String(contentsOfFile: offerFile, encoding: .utf8)
+            guard let current = Int(offered) else { throw URLError(.badServerResponse) }
+            offerEpoch = current
+        }
+        try await agent.offerRepository(root: CommandLine.arguments[4],
+            repository: CommandLine.arguments[5], space: CommandLine.arguments[6], epoch: offerEpoch)
+        let deadline = Date().addingTimeInterval(autoCode ? 900 : 300)
         while Date() < deadline {
             if FileManager.default.fileExists(atPath: marker) {
                 print("Production Mac coding device loop completed")

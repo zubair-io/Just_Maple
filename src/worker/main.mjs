@@ -61,6 +61,17 @@ const worker = await Worker.create({
         wake?.()
       }
     },
+    async codeStep(id, generation) {
+      const ctx = Context.current()
+      const beat = setInterval(() => ctx.heartbeat(), 10000)
+      try {
+        const result = await internal('code-step', { id, generation })
+        return result.state
+      } finally {
+        clearInterval(beat)
+        wake?.()
+      }
+    },
   },
 })
 let done = false
@@ -68,7 +79,7 @@ async function dispatch() {
   let announced = false
   while (!done) {
     try {
-      const { job: item, estimate } = await internal('dispatch')
+      const { job: item, code, estimate } = await internal('dispatch')
       if (estimate) {
         try {
           await client.workflow.start('settleEstimate', {
@@ -84,6 +95,21 @@ async function dispatch() {
       if (!announced && process.env.JM_START_ID && worker.getState() === 'RUNNING') {
         writeFileSync(dir + '/worker.ready', process.env.JM_START_ID, { mode: 0o600 })
         announced = true
+      }
+      if (code) {
+        const workflowId = queue + '-code-' + code.id + '-' + code.generation
+        try {
+          await client.workflow.start('coding', {
+            taskQueue: queue,
+            workflowId,
+            workflowIdReusePolicy: 'REJECT_DUPLICATE',
+            args: [code.id, code.generation],
+          })
+        } catch (e) {
+          if (!(e instanceof WorkflowExecutionAlreadyStartedError)) throw e
+          const existing = await client.workflow.getHandle(workflowId).describe()
+          if (existing.status.name !== 'RUNNING') await internal('code-closed', code)
+        }
       }
       if (!item) {
         await untilDispatch()

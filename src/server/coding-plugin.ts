@@ -27,6 +27,11 @@ CREATE TRIGGER IF NOT EXISTS fence_code_tools AFTER UPDATE OF state,generation O
     WHERE job=new.id AND state IN ('queued','claimed');
 END;
 `)
+db.transaction(() => {
+  const columns = all('PRAGMA table_info(code_jobs)').map((column) => column.name)
+  if (!columns.includes('auto')) db.exec('ALTER TABLE code_jobs ADD COLUMN auto INTEGER NOT NULL DEFAULT 0')
+  if (!columns.includes('detail')) db.exec('ALTER TABLE code_jobs ADD COLUMN detail TEXT')
+}).immediate()
 
 const manifest: PluginManifest = {
   id: 'coding', version: 2, resources: ['repository'], commands: [
@@ -81,7 +86,9 @@ function requestJob(actor: string, space: string, epoch: number, input: any) {
   requireThat(authority.epoch === epoch, 'Repository offer changed', 409)
   const brief = word(input?.brief, 4000)
   const key = id(), stamp = Date.now()
-  run(`INSERT INTO code_jobs VALUES(?,?,?,?,?,?,?,?,?,'waiting_permission',1,NULL,NULL,NULL,?,?)`,
+  run(`INSERT INTO code_jobs(id,source,space,epoch,actor,owner,device,repository,brief,
+    state,generation,created,updated,auto,detail) VALUES(?,?,?,?,?,?,?,?,?,
+    'waiting_permission',1,?,?,1,'Waiting for the repository owner')`,
     key, source, space, epoch, actor, offered.person, authority.device,
     authority.repository, brief, stamp, stamp)
   return { id: key, state: 'waiting_permission', repository: authority.repository }
@@ -183,7 +190,7 @@ export function codeJobAction(actor: string, job: string, action: string) {
     requireThat(row.state === 'waiting_permission' || row.state === 'waiting_device',
       'Coding job changed', 409)
     run(`UPDATE code_jobs SET state='queued',generation=generation+1,
-      lease=NULL,deadline=?,updated=? WHERE id=?`,
+      lease=NULL,deadline=?,updated=?,detail='Waiting for the Mac' WHERE id=?`,
     Date.now() + 10 * 60_000, Date.now(), job)
     event(actor, row.space, 'coding-job')
     return { state: 'queued' }
@@ -195,12 +202,12 @@ export function codeJobs(actor: string, space: string) {
   return db.transaction(() => {
     for (const row of all('SELECT * FROM code_jobs WHERE space=? ORDER BY created DESC LIMIT 100', space))
       reconcileJob(row)
-    return all(`SELECT j.id,j.source,j.repository,j.actor,j.owner,j.state,j.generation,
+    return all(`SELECT j.id,j.source,j.repository,j.actor,j.owner,j.state,j.detail,j.auto,j.generation,
       j.created,j.updated,CASE WHEN d.last_seen>? THEN 1 ELSE 0 END device_online
       FROM code_jobs j JOIN agent_devices d ON d.id=j.device
       WHERE j.space=? ORDER BY j.created DESC LIMIT 100`, Date.now() - 45000, space)
       .map((row: any) => {
-        const proof = row.state === 'verifying'
+        const proof = ['verifying','blocked','ready_for_review'].includes(row.state)
           ? currentEvidence(row.id, row.generation)
           : { verification: { state: 'pending' }, tests: { state: 'pending' } }
         return { ...row,
@@ -256,10 +263,11 @@ export function codeJobReceipt(owner: string, device: string, input: any) {
     }
     requireThat(row.state === 'claimed' && row.deadline > Date.now(),
       'Coding lease expired', 409)
-    run(`UPDATE code_jobs SET state=?,receipt=?,updated=? WHERE id=?
+    run(`UPDATE code_jobs SET state=?,receipt=?,updated=?,detail=? WHERE id=?
       AND generation=? AND state='claimed'`,
       input.outcome === 'prepared' ? 'verifying' : 'waiting_device',
-      receipt, Date.now(), row.id, row.generation)
+      receipt, Date.now(), input.outcome === 'prepared' ?
+        'Preparing the coding agent' : 'Mac preparation blocked', row.id, row.generation)
     event(row.actor, row.space, 'coding-job')
     return { accepted: true, state: input.outcome === 'prepared' ? 'verifying' : 'waiting_device' }
   }).immediate()

@@ -4,7 +4,7 @@ import { api } from './delivery'
 
 type Source = { id: string; repository: string; owner: string; device: string }
 type Job = { id: string; repository: string; actor: string; owner: string;
-  state: string; verification: string; tests: string }
+  state: string; detail?: string; auto?: number; verification: string; tests: string }
 type Evidence = { generation: number; verification: { state: string;
   evidence?: { base: string; files: string[]; diff_sha256: string; excerpt: string } };
   tests: { state: string; evidence?: { runner: string; exit: number;
@@ -19,6 +19,12 @@ type Evidence = { generation: number; verification: { state: string;
     p{color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
     .paths{overflow-wrap:anywhere}
     pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--side);padding:12px;font:13px/18px 'JetBrains Mono',monospace}
+    .code-request{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+    .code-request-head{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-width:0}
+    .code-request-head strong{font:400 17px/22px Lato,Arial,sans-serif;overflow-wrap:anywhere}
+    .code-request small{grid-column:1;color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
+    .code-request .pill{grid-column:2;min-height:44px}
+    @media(max-width:420px){.code-request small{grid-column:1/-1}.code-request .pill{grid-column:1;justify-self:start}}
   `],
   template: `
     @if(here?.id!==person && !here?.archived){
@@ -46,7 +52,8 @@ type Evidence = { generation: number; verification: { state: string;
           @if(jobs.length){
             <h3>Code requests</h3>
             @for(job of jobs;track job.id){
-              <div class="row"><tr-icon name="code"/><span>{{job.repository}}<small>{{jobStatus(job)}}</small></span>
+              <div class="code-request"><div class="code-request-head"><tr-icon name="code"/><strong>{{job.repository}}</strong></div>
+                <small>{{jobStatus(job)}}</small>
                 @if((job.verification!=='pending' || job.tests!=='pending') &&
                     (job.actor===person || job.owner===person)){
                   <button class="pill" [disabled]="busy" (click)="showEvidence(job.id)">Review checks</button>
@@ -118,6 +125,11 @@ export class CodingPanel implements OnChanges {
   }
 
   jobStatus(job: Job) {
+    if (job.state === 'stopped') return 'Stopped'
+    if (job.state === 'blocked') return job.detail || 'Needs review'
+    if (job.state === 'ready_for_review')
+      return 'Mac checks passed · review changes before a PR'
+    if (job.state === 'verifying' && job.auto) return job.detail || 'Coding agent working'
     if (job.tests === 'stale') return 'Test result belongs to another diff'
     if (job.tests === 'blocked') return 'Bun test did not pass'
     if (job.verification === 'blocked') return 'Check blocked · changes need another pass'

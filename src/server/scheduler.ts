@@ -95,6 +95,26 @@ export function reserve(j: any, attempt: string, payload: string, remote = false
     )
   }).immediate()
 }
+export function reserveCode(j: any, ordinal: number, model: string,
+                            attempt: string, payload: string, remote = false) {
+  const ceiling = Buffer.byteLength(payload) + 512 + 4096
+  db.transaction(() => {
+    const now = Date.now()
+    requireThat(one(`SELECT 1 FROM code_jobs j JOIN code_agent_steps s ON s.job=j.id
+      AND s.generation=j.generation WHERE j.id=? AND j.generation=?
+      AND j.state='verifying' AND s.ordinal=? AND s.state='calling' AND s.attempt=?`,
+    j.id, j.generation, ordinal, attempt), 'Coding model attempt changed', 409)
+    const b = balance(j.space, now)
+    requireThat(b.limit === null || b.actual + b.estimated + b.reserved + ceiling <= b.limit,
+      'Daily token allowance too low for this coding step.', 409)
+    requireThat(remote || !slot(), 'Model slot unavailable', 409)
+    hold(j.space, model, attempt, period(now), ceiling - 4096, 4096)
+    run(`INSERT INTO calls(attempt,job,generation,actor,payer,model,kind,started,period,ceiling,slot,remote,credential_owner)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, attempt, j.id, j.generation * 1000 + ordinal,
+      j.actor, j.space, model, 'code', now, period(now), ceiling,
+      remote ? null : 'busy', remote ? 1 : 0, providerOwner(j.space) || j.space)
+  }).immediate()
+}
 export function finish(attempt: string, received: boolean, usage?: any) {
   const input = usage?.prompt_tokens,
     output = usage?.completion_tokens
