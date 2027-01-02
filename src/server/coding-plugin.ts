@@ -8,12 +8,21 @@ CREATE TABLE IF NOT EXISTS code_sources(
   device TEXT NOT NULL, root TEXT NOT NULL, repository TEXT NOT NULL,
   created INTEGER NOT NULL, revoked INTEGER);
 CREATE INDEX IF NOT EXISTS code_sources_for_space ON code_sources(space,revoked);
+CREATE TABLE IF NOT EXISTS code_jobs(
+  id TEXT PRIMARY KEY, source TEXT NOT NULL, space TEXT NOT NULL,
+  epoch INTEGER NOT NULL, actor TEXT NOT NULL, owner TEXT NOT NULL,
+  device TEXT NOT NULL, repository TEXT NOT NULL, brief TEXT NOT NULL,
+  state TEXT NOT NULL, generation INTEGER NOT NULL, lease TEXT,
+  deadline INTEGER, receipt TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS code_jobs_for_device ON code_jobs(device,state,created);
+CREATE INDEX IF NOT EXISTS code_jobs_for_space ON code_jobs(space,created);
 `)
 
 const manifest: PluginManifest = {
-  id: 'coding', version: 1, resources: ['repository'], commands: [
+  id: 'coding', version: 2, resources: ['repository'], commands: [
     { name: 'list', resource: 'repository', role: 'viewer', mutates: false },
     { name: 'offer', resource: 'repository', role: 'editor', mutates: true },
+    { name: 'request', resource: 'repository', role: 'editor', mutates: true },
   ],
 }
 
@@ -54,12 +63,27 @@ function visibleSources(space: string, epoch: number) {
     WHERE c.space=? AND c.epoch=? AND c.revoked IS NULL ORDER BY c.created,c.id`, space, epoch)
 }
 
+function requestJob(actor: string, space: string, epoch: number, input: any) {
+  const source = word(input?.source)
+  const offered = one('SELECT person FROM code_sources WHERE id=? AND space=?', source, space)
+  requireThat(offered, 'Repository offer unavailable', 404)
+  const authority = codeSource(offered.person, source)
+  requireThat(authority.epoch === epoch, 'Repository offer changed', 409)
+  const brief = word(input?.brief, 4000)
+  const key = id(), stamp = Date.now()
+  run(`INSERT INTO code_jobs VALUES(?,?,?,?,?,?,?,?,?,'waiting_permission',1,NULL,NULL,NULL,?,?)`,
+    key, source, space, epoch, actor, offered.person, authority.device,
+    authority.repository, brief, stamp, stamp)
+  return { id: key, state: 'waiting_permission', repository: authority.repository }
+}
+
 // Registration is called only from a device-authenticated route. The browser
 // never supplies a host path, and the device must re-resolve this root and Git
 // remote before every later execution. This record grants no shell authority.
 export const codingHost = new PluginHost([{ manifest, handlers: {
   list: ({ space, epoch }) => visibleSources(space, epoch),
   offer: ({ actor, space, epoch }, input) => offer(actor, space, epoch, input),
+  request: ({ actor, space, epoch }, input) => requestJob(actor, space, epoch, input),
 } }])
 
 // The device worker must call this immediately before claiming work and again
@@ -88,7 +112,129 @@ export function revokeCodeSource(actor: string, source: string) {
   requireThat(row, 'Repository authority unavailable', 404)
   run('UPDATE code_sources SET revoked=COALESCE(revoked,?) WHERE id=? AND person=?',
     Date.now(), source, actor)
+  run(`UPDATE code_jobs SET state='stopped',generation=generation+1,lease=NULL,updated=?
+    WHERE source=? AND state IN ('waiting_permission','queued','claimed','waiting_device','verifying')`,
+  Date.now(), source)
   if (one('SELECT 1 FROM members WHERE space=? AND person=?', row.space, actor))
     event(actor, row.space, 'coding-source')
   return { revoked: true }
+}
+
+function currentJob(row: any) {
+  const source = codeSource(row.owner, row.source)
+  requireThat(source.space === row.space && source.epoch === row.epoch &&
+    source.device === row.device && source.repository === row.repository,
+  'Coding source changed', 409)
+  const member = access(row.actor, row.space, 'editor')
+  requireThat(!member.archived && member.epoch === row.epoch,
+    'Coding requester changed', 409)
+  requireThat(one(`SELECT 1 FROM plugin_grants WHERE space=? AND plugin='coding'
+    AND version=? AND command='request'`, row.space, manifest.version),
+  'Coding request access was revoked', 403)
+  return source
+}
+
+function reconcileJob(row: any) {
+  if (row.state === 'stopped') return row
+  try { currentJob(row) }
+  catch {
+    run(`UPDATE code_jobs SET state='stopped',generation=generation+1,
+      lease=NULL,updated=? WHERE id=?`, Date.now(), row.id)
+    event(row.actor, row.space, 'coding-job')
+    return { ...row, state: 'stopped', generation: row.generation + 1, lease: null }
+  }
+  if ((row.state === 'claimed' || row.state === 'queued') &&
+      row.deadline <= Date.now()) {
+    run(`UPDATE code_jobs SET state='waiting_device',generation=generation+1,
+      lease=NULL,updated=? WHERE id=?`, Date.now(), row.id)
+    event(row.actor, row.space, 'coding-job')
+    return { ...row, state: 'waiting_device', generation: row.generation + 1, lease: null }
+  }
+  return row
+}
+
+export function codeJobAction(actor: string, job: string, action: string) {
+  return db.transaction(() => {
+    let row = one('SELECT * FROM code_jobs WHERE id=?', job)
+    requireThat(row, 'Coding job unavailable', 404)
+    requireThat(actor === row.actor || actor === row.owner,
+      'Coding job unavailable', 404)
+    if (action === 'stop') {
+      if (row.state !== 'stopped') {
+        run(`UPDATE code_jobs SET state='stopped',generation=generation+1,
+          lease=NULL,updated=? WHERE id=?`, Date.now(), job)
+        event(actor, row.space, 'coding-job')
+      }
+      return { state: 'stopped' }
+    }
+    requireThat(action === 'authorize' && actor === row.owner,
+      'Only the source owner may authorize this Mac', 403)
+    row = reconcileJob(row)
+    requireThat(row.state === 'waiting_permission' || row.state === 'waiting_device',
+      'Coding job changed', 409)
+    run(`UPDATE code_jobs SET state='queued',generation=generation+1,
+      lease=NULL,deadline=?,updated=? WHERE id=?`,
+    Date.now() + 10 * 60_000, Date.now(), job)
+    event(actor, row.space, 'coding-job')
+    return { state: 'queued' }
+  }).immediate()
+}
+
+export function codeJobs(actor: string, space: string) {
+  access(actor, space)
+  return db.transaction(() => {
+    for (const row of all('SELECT * FROM code_jobs WHERE space=? ORDER BY created DESC LIMIT 100', space))
+      reconcileJob(row)
+    return all(`SELECT j.id,j.source,j.repository,j.actor,j.owner,j.state,j.generation,
+      j.created,j.updated,CASE WHEN d.last_seen>? THEN 1 ELSE 0 END device_online
+      FROM code_jobs j JOIN agent_devices d ON d.id=j.device
+      WHERE j.space=? ORDER BY j.created DESC LIMIT 100`, Date.now() - 45000, space)
+      .map((row: any) => ({ ...row,
+        state: row.state === 'queued' && !row.device_online ? 'waiting_device' : row.state }))
+  }).immediate()
+}
+
+// Device authentication is done by the route before these functions are called.
+// A lease is valid only for one generation and one active source authority.
+export function claimCodeJob(owner: string, device: string) {
+  return db.transaction(() => {
+    for (const row of all(`SELECT * FROM code_jobs WHERE owner=? AND device=? AND state='queued'
+      ORDER BY created LIMIT 10`, owner, device)) {
+      if (reconcileJob(row).state !== 'queued') continue
+      const lease = id()
+      run(`UPDATE code_jobs SET state='claimed',lease=?,updated=?
+        WHERE id=? AND generation=? AND state='queued'`, lease, Date.now(), row.id, row.generation)
+      event(row.actor, row.space, 'coding-job')
+      return { id: row.id, generation: row.generation, lease,
+        source: row.source, root: codeSource(owner, row.source).root,
+        repository: row.repository, brief: row.brief, deadline: row.deadline }
+    }
+    return null
+  }).immediate()
+}
+
+export function codeJobReceipt(owner: string, device: string, input: any) {
+  return db.transaction(() => {
+    const row = one('SELECT * FROM code_jobs WHERE id=? AND owner=? AND device=?',
+      word(input?.id), owner, device)
+    requireThat(row && row.generation === input.generation && row.lease === input.lease,
+    'Coding lease changed', 409)
+    currentJob(row)
+    requireThat(input?.outcome === 'prepared' || input?.outcome === 'blocked',
+      'Invalid coding receipt', 400)
+    const detail = word(input?.detail, 4000)
+    const receipt = JSON.stringify({ outcome: input.outcome, detail })
+    if (row.state === 'verifying' || row.state === 'waiting_device') {
+      requireThat(row.receipt === receipt, 'Coding receipt changed', 409)
+      return { accepted: true, state: row.state }
+    }
+    requireThat(row.state === 'claimed' && row.deadline > Date.now(),
+      'Coding lease expired', 409)
+    run(`UPDATE code_jobs SET state=?,receipt=?,updated=? WHERE id=?
+      AND generation=? AND state='claimed'`,
+      input.outcome === 'prepared' ? 'verifying' : 'waiting_device',
+      receipt, Date.now(), row.id, row.generation)
+    event(row.actor, row.space, 'coding-job')
+    return { accepted: true, state: input.outcome === 'prepared' ? 'verifying' : 'waiting_device' }
+  }).immediate()
 }
