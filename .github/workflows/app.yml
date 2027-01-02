@@ -24,6 +24,8 @@ jobs:
           bun-version: 1.4.4
       - run: npm ci
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/startup.mjs
       - run: npx tsc -p tsconfig.server.json
       - run: npm test
       - run: npm run test:replay

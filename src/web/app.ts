@@ -18,6 +18,7 @@ import { ChangeDetectorRef, Component, HostListener, inject } from '@angular/cor
 import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
+import { showStartupError } from './startup'
 import { Icon, Network, Line, Panel, Composer, Stop } from '../../vendor/transit-angular/src/index'
 @Component({
   selector: 'jm-app',
@@ -559,4 +560,4 @@ class JustMaple extends DocumentEditor {
     return text.toLowerCase().includes(this.query.toLowerCase())
   }
 }
-bootstrapApplication(JustMaple).catch(console.error)
+bootstrapApplication(JustMaple).catch(showStartupError)
