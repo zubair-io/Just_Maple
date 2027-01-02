@@ -2,6 +2,7 @@ import { all, db, id, one } from './store'
 import { snapshot } from './api'
 import { devices } from './auth'
 import { passkeys } from './passkeys'
+import { agentDevices } from './agent-devices'
 
 // Only committed records can advance the feed. Emit no document text, object
 // IDs, sequence numbers or member names on a potentially buffered connection.
@@ -119,6 +120,7 @@ export function stateFor(me: any, after?: string) {
     return {
       ...result,
       devices: devices(me),
+      agentDevices: agentDevices(me.id),
       passkeys: passkeys(me),
       partial: !!scopes,
       cursor: remember(next),

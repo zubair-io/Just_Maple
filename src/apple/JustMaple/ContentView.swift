@@ -6,10 +6,12 @@ struct ContentView: View {
     @State private var unavailable = false
     @State private var attempt = 0
     @State private var signInFailed = false
+    @State private var agentError = ""
 
     var body: some View {
         ZStack {
-            MapleWebView(unavailable: $unavailable, signInFailed: $signInFailed)
+            MapleWebView(unavailable: $unavailable, signInFailed: $signInFailed,
+                agentError: $agentError)
                 .id(attempt)
             if unavailable {
                 ContentUnavailableView {
@@ -29,6 +31,12 @@ struct ContentView: View {
         } message: {
             Text("Check your home address and start a new passkey sign-in.")
         }
+        .alert("Mac connection", isPresented: Binding(get: { !agentError.isEmpty },
+            set: { if !$0 { agentError = "" } })) {
+            Button("OK", role: .cancel) { agentError = "" }
+        } message: {
+            Text(agentError)
+        }
         #if os(macOS)
         .frame(minWidth: 640, minHeight: 480)
         #endif
@@ -38,9 +46,10 @@ struct ContentView: View {
 @MainActor private struct MapleWebView {
     @Binding var unavailable: Bool
     @Binding var signInFailed: Bool
+    @Binding var agentError: String
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(unavailable: $unavailable, signInFailed: $signInFailed)
+        Coordinator(unavailable: $unavailable, signInFailed: $signInFailed, agentError: $agentError)
     }
 
     @MainActor
@@ -57,6 +66,8 @@ struct ContentView: View {
         if let home = coordinator.home {
             #if os(macOS)
             coordinator.alerts = MacReviewAlerts(view: view, home: home, notices: MacNotices.shared)
+            coordinator.agent = MacAgentDevice(home: home)
+            coordinator.agent?.start()
             #endif
             view.load(URLRequest(url: home))
         } else {
@@ -77,6 +88,7 @@ struct ContentView: View {
         }
         private var presenter: Presenter?
         let signInFailed: Binding<Bool>
+        let agentError: Binding<String>
 
         private func signIn(_ view: WKWebView, home: URL) {
             guard browser == nil, let window = view.window else { return }
@@ -114,12 +126,55 @@ struct ContentView: View {
 
         #if os(macOS)
         var alerts: MacReviewAlerts?
+        var agent: MacAgentDevice?
+
+        private func connectAgent(_ view: WKWebView, home: URL) {
+            guard browser == nil, let window = view.window else { return }
+            guard agent?.connected == false else {
+                agentError.wrappedValue = agent?.keyUnavailable == true
+                    ? "Could not read this Mac’s saved device key. Unlock Keychain, then reopen the app."
+                    : "This Mac already has a device key for this home. Disconnect it in Signed-in devices before connecting again."
+                return
+            }
+            presenter = Presenter(window)
+            do {
+                let candidate = MacAgentDevice.Candidate(home: home)
+                let session = ASWebAuthenticationSession(url: try candidate.start(),
+                    callbackURLScheme: NativeExchange.scheme) { [weak self, weak view] callback, error in
+                    Task { @MainActor in
+                        guard let self, let view else { return }
+                        self.timer?.cancel()
+                        defer { self.browser = nil; self.presenter = nil }
+                        guard let callback, error == nil else { return }
+                        do {
+                            try await self.agent?.complete(callback, candidate: candidate)
+                            view.reload()
+                        } catch {
+                            self.agentError.wrappedValue = "Registration could not be verified. Check Connected agent devices in your browser."
+                        }
+                    }
+                }
+                browser = session
+                session.presentationContextProvider = presenter
+                session.prefersEphemeralWebBrowserSession = true
+                guard session.start() else { throw URLError(.cannotConnectToHost) }
+                timer = Task { [weak session] in
+                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                    session?.cancel()
+                }
+            } catch {
+                browser = nil
+                presenter = nil
+                agentError.wrappedValue = "Could not start device registration. Try again."
+            }
+        }
         #endif
         let home: URL?
         let unavailable: Binding<Bool>
 
-        init(unavailable: Binding<Bool>, signInFailed: Binding<Bool>) {
+        init(unavailable: Binding<Bool>, signInFailed: Binding<Bool>, agentError: Binding<String>) {
             self.signInFailed = signInFailed
+            self.agentError = agentError
             self.unavailable = unavailable
             home = NativeExchange.configuredHome(
                 bundle: Bundle.main.object(forInfoDictionaryKey: "JMHome") as? String,
@@ -134,6 +189,14 @@ struct ContentView: View {
                 return
             }
             #if os(macOS)
+            if url.path == "/native-agent" {
+                decisionHandler(.cancel)
+                if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
+                    action.targetFrame?.isMainFrame == true {
+                    connectAgent(webView, home: home)
+                }
+                return
+            }
             if url.path == "/native-alerts" {
                 decisionHandler(.cancel)
                 if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
@@ -165,6 +228,7 @@ extension MapleWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.alerts?.stop()
+        coordinator.agent?.stop()
     }
     func updateNSView(_ view: WKWebView, context: Context) {}
 }

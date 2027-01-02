@@ -31,6 +31,8 @@ export function registerAgentDevice(person: string, credential: string, label: s
   access(person, person)
   requireThat(one('SELECT 1 FROM credentials WHERE id=? AND person=?', credential, person),
     'Passkey changed', 409)
+  requireThat(!one('SELECT 1 FROM agent_devices WHERE public_key=?', publicKey),
+    'Device key already registered', 409)
   const device = id()
   run('INSERT INTO agent_devices VALUES(?,?,?,?,?,?,NULL,NULL)',
     device, person, credential, word(label, 60), publicKey, Date.now())
