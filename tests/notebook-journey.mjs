@@ -178,7 +178,12 @@ try {
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByText('Another member saved revision 5').waitFor()
   await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
-  await page.getByRole('button', { name: 'Keep my draft and compare against revision 5' }).click()
+  await page.getByRole('region', { name: 'Compare page versions' }).getByText('Alex edit').waitFor()
+  await page.getByRole('button', { name: 'Combine both versions for review' }).click()
+  await page.getByRole('alert').filter({ hasText: 'Page changed' }).waitFor({ state: 'detached' })
+  await page.getByText('Both versions are in the page. Review and remove duplicate passages').waitFor()
+  await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Alex edit').waitFor()
+  await page.getByRole('textbox', { name: 'Notebook page body' }).getByText('Writer draft').waitFor()
   await page.getByRole('button', { name: 'Save page' }).click()
   await page.getByRole('status', { name: 'Saved revision 6 of 6' }).waitFor()
   const merged = await page.evaluate(async () => {
@@ -192,7 +197,10 @@ try {
     return (await post('/notebooks', { action: 'read', scope, epoch, page: books[0].pages[0].id })).tree
   })
   assert.equal(merged.ink.strokes.length, 2)
-  assert.equal(merged.doc.content[0].content[0].text, 'Writer draft')
+  const words = JSON.stringify(merged.doc)
+  assert.ok(words.includes('Alex edit') && words.includes('Writer draft'),
+    'Both members’ text remains in the saved revision')
+  assert.equal(merged.doc.content[0].content[0].text, 'Alex edit')
   await page.getByRole('button', { name: 'Close page' }).click()
   await page.getByRole('button', { name: 'People', exact: true }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()

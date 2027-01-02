@@ -4,6 +4,7 @@ import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { api } from './delivery'
 import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk } from './notebook-ink'
+import { combinePage, readablePage } from './notebook-merge'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 
@@ -52,6 +53,10 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .history-panel{position:fixed;right:16px;top:68px;z-index:113;width:min(360px,calc(100vw - 32px));max-height:65vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--float)}
     .history-panel .row{width:100%}
     .revisions{white-space:pre-wrap;background:var(--side);padding:16px;max-height:200px;overflow:auto}
+    .collision{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:12px 0}
+    .collision h3{font:700 13px/16px Lato,Arial,sans-serif;margin-bottom:8px}
+    .collision pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;padding:12px;background:var(--side);font:400 15px/21px Lato,Arial,sans-serif}
+    @media(max-width:699px){.collision{grid-template-columns:1fr}}
     @media(max-width:699px){.page-foot{justify-content:flex-start}.toolbar{border-radius:14px}.page-head{padding-right:104px}}
   `],
   template: `
@@ -120,11 +125,15 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
               @if (canWrite && !page.source_document && !page.removed) {<button class="pill" [disabled]="busy" (click)="restore()">Restore revision {{page.version}}</button>}
             }
             @if (latest) {
-              <p role="status">Another member saved revision {{latest.version}}. Your draft is still here.</p>
-              <div class="revisions">Latest text: {{latestText}}</div>
-              <button class="pill" (click)="useLatestBase()">Keep my draft and compare against revision {{latest.version}}</button>
-              <button class="pill" (click)="useLatestContent()">Replace my draft with latest</button>
+              <p role="status">Another member saved revision {{latest.version}}. Both versions are preserved below.</p>
+              <div class="collision" role="region" aria-label="Compare page versions">
+                <section><h3>Latest · {{latest.title}}</h3><pre>{{latestText}}</pre></section>
+                <section><h3>Your draft · {{title}}</h3><pre>{{draftText}}</pre></section>
+              </div>
+              <button class="pill" (click)="combineWithLatest()">Combine both versions for review</button>
+              <button class="pill" (click)="useLatestContent()">Discard my draft and use latest</button>
             }
+            @if (mergeNotice) {<p role="status">{{mergeNotice}}</p>}
             @if (confirmDiscard) {
               <p role="alert">This page has unsaved changes.</p>
               <button class="pill" (click)="confirmDiscard=false">Keep editing</button>
@@ -187,6 +196,8 @@ export class Notebooks implements OnChanges, OnDestroy {
   page: any = null
   latest: any = null
   latestText = ''
+  draftText = ''
+  mergeNotice = ''
   title = ''
   titleEditing = false
   base = 0
@@ -287,8 +298,10 @@ export class Notebooks implements OnChanges, OnDestroy {
   closeBook() { this.book = null; this.closePage() }
   closePage(force = false) { if (this.dirty && !force) { this.confirmDiscard = true; this.cd.markForCheck(); return }
     this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
+    this.mergeNotice = ''
     this.confirmDiscard = false; this.cd.markForCheck() }
   newPage() { this.page = {}; this.base = 0; this.title = ''; this.titleEditing = true; this.latest = null;
+    this.mergeNotice = ''
     this.inkData = blankInk(); this.inkLayer?.setInk(this.inkData)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
@@ -302,6 +315,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.titleEditing = false
       this.base = result.head
       this.latest = null
+      this.mergeNotice = ''
       this.inkData = pageInk(result.tree.ink)
       this.inkLayer?.setInk(this.inkData)
       this.editor?.commands.setContent(result.tree.doc)
@@ -342,26 +356,37 @@ export class Notebooks implements OnChanges, OnDestroy {
         try {
           this.latest = await api('notebooks', { action: 'read', scope: this.here.id,
             epoch: this.here.epoch, page: this.page.id })
-          this.latestText = this.latest.tree.doc.content?.map((n: any) => n.content?.map((t: any) => t.text || '').join('') || '').join('\n') || ''
+          this.latestText = readablePage(this.latest.tree.doc)
+          this.draftText = this.editor?.getText() ?? ''
         } catch (readError) { this.fail(readError) }
       }
     } finally { this.busy = false; this.cd.markForCheck() }
   }
-  async useLatestBase() {
+  async combineWithLatest() {
     try {
+      const combined = combinePage(
+        { title: this.page.title, doc: this.page.tree.doc },
+        { title: this.title, doc: this.editor!.getJSON() },
+        { title: this.latest.title, doc: this.latest.tree.doc })
       const baseline = pageInk(this.page.tree.ink)
       this.inkData = await mergedInk(baseline, this.inkData, pageInk(this.latest.tree.ink))
       this.inkLayer?.setInk(this.inkData)
+      this.title = combined.title
+      this.editor?.commands.setContent(combined.doc)
+      this.mergeNotice = combined.needsReview
+        ? 'Both versions are in the page. Review and remove duplicate passages before saving.'
+        : 'Text and ink are combined. Review before saving.'
       this.base = this.latest.version
       this.page = this.latest
-      this.latest = null; this.key = ''
+      this.latest = null; this.key = ''; this.problem = ''
     } catch (error) { this.fail(error) }
     this.cd.markForCheck()
   }
   useLatestContent() { this.base = this.latest.version; this.title = this.latest.title;
     this.editor?.commands.setContent(this.latest.tree.doc); this.inkData = pageInk(this.latest.tree.ink)
     this.page = this.latest
-    this.inkLayer?.setInk(this.inkData); this.latest = null; this.key = ''; this.markSaved() }
+    this.inkLayer?.setInk(this.inkData); this.latest = null; this.key = ''; this.problem = '';
+    this.mergeNotice = ''; this.markSaved() }
   async toggleInk() {
     if (!this.canEditPage) return
     try {
