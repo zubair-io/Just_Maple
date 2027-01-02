@@ -19,8 +19,16 @@ db.transaction(() => {
   if (!db.query('PRAGMA table_info(provider_connections)').all().some((column: any) => column.name === 'owner'))
     db.exec('ALTER TABLE provider_connections ADD COLUMN owner TEXT')
   db.exec('CREATE TABLE IF NOT EXISTS provider_shares(space TEXT PRIMARY KEY, connection TEXT NOT NULL)')
+  db.exec(`CREATE TABLE IF NOT EXISTS provider_activity(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,space TEXT,actor TEXT,action TEXT,host TEXT,at INTEGER
+  )`)
+  db.exec('CREATE INDEX IF NOT EXISTS provider_activity_space ON provider_activity(space,id DESC)')
   db.exec('DROP TRIGGER IF EXISTS revoke_provider_share')
   db.exec(`CREATE TRIGGER revoke_provider_share AFTER DELETE ON members BEGIN
+    INSERT INTO provider_activity(space,actor,action,host,at)
+      SELECT old.space,old.person,'left','',unixepoch()*1000 WHERE EXISTS
+        (SELECT 1 FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
+         WHERE g.space=old.space AND c.owner=old.person);
     UPDATE spaces SET model=NULL WHERE id=old.space AND EXISTS
       (SELECT 1 FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
        WHERE g.space=old.space AND c.owner=old.person);
@@ -95,6 +103,11 @@ function selected(scope: string) {
 }
 export function ownedConnections(actor: string) {
   return all('SELECT scope id,endpoint,version FROM provider_connections WHERE owner=? ORDER BY rowid', actor)
+}
+export function recordProviderActivity(actor: string, space: string, action: string, target = '') {
+  const host = target ? new URL(target).host : ''
+  run('INSERT INTO provider_activity(space,actor,action,host,at) VALUES(?,?,?,?,?)',
+    space, actor, action, host, Date.now())
 }
 export function providerOwner(scope: string) {
   return selected(scope)?.owner || null
@@ -233,6 +246,7 @@ export async function connect(actor: string, scope: string, input: any, changed:
       if (connection === actor) run('UPDATE people SET model=NULL WHERE id=?', actor)
       for (const grant of all('SELECT space FROM provider_shares WHERE connection=?', connection)) {
         run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
+        recordProviderActivity(actor, grant.space, 'update', target)
         changed(grant.space)
       }
       if (connection === actor) changed(scope)
@@ -256,6 +270,7 @@ export function disconnect(actor: string, scope: string, input: any, changed: (s
         'Only the connection owner can remove it', 403)
       const repeated = recorded(actor, scope, input)
       if (repeated.result) return repeated.result
+      const target = one('SELECT endpoint FROM provider_connections WHERE scope=?', connection).endpoint
       const grants = all('SELECT space FROM provider_shares WHERE connection=?', connection)
       run('DELETE FROM provider_shares WHERE connection=?', connection)
       run('DELETE FROM provider_connections WHERE scope=? AND owner=?', connection, actor)
@@ -263,6 +278,7 @@ export function disconnect(actor: string, scope: string, input: any, changed: (s
       for (const grant of grants) {
         run('UPDATE spaces SET model=NULL WHERE id=?', grant.space)
         run('DELETE FROM allowances WHERE scope=?', grant.space)
+        recordProviderActivity(actor, grant.space, 'disconnect', target)
         changed(grant.space)
       }
       if (connection === actor) changed(scope)
@@ -291,6 +307,8 @@ export function share(actor: string, scope: string, input: any, changed: (scope:
       run('INSERT INTO provider_shares VALUES(?,?) ON CONFLICT(space) DO UPDATE SET connection=excluded.connection', scope, connection)
       run('UPDATE spaces SET model=NULL WHERE id=?', scope)
       run('DELETE FROM allowances WHERE scope=?', scope)
+      recordProviderActivity(actor, scope, current ? 'replace' : 'share',
+        one('SELECT endpoint FROM provider_connections WHERE scope=?', connection).endpoint)
       changed(scope)
       event(actor, scope, 'provider')
     }
@@ -306,13 +324,14 @@ export function unshare(actor: string, scope: string, input: any, changed: (scop
   if (prior.result) return prior.result
   return db.transaction(() => {
     const space = access(actor, scope)
-    const current = one(`SELECT c.owner FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
+    const current = one(`SELECT c.owner,c.endpoint FROM provider_shares g JOIN provider_connections c ON c.scope=g.connection
       WHERE g.space=?`, scope)
     requireThat(current && (current.owner === actor || space.role === 'owner'),
       'Only the connection owner or Space owner can remove it', 403)
     run('DELETE FROM provider_shares WHERE space=?', scope)
     run('UPDATE spaces SET model=NULL WHERE id=?', scope)
     run('DELETE FROM allowances WHERE scope=?', scope)
+    recordProviderActivity(actor, scope, 'unshare', current.endpoint)
     changed(scope)
     event(actor, scope, 'provider')
     const result = { disconnected: true }

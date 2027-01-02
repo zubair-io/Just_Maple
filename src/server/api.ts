@@ -34,6 +34,23 @@ import { reconcile } from './inference'
 
 const publicPeople = (space: string) =>
   all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
+function providerActivity(space: string) {
+  return all(`SELECT a.id,a.action,a.host,a.at,
+    CASE WHEN m.person IS NULL THEN 'Former member' ELSE COALESCE(p.name,'Member') END name
+    FROM provider_activity a LEFT JOIN people p ON p.id=a.actor
+    LEFT JOIN members m ON m.space=a.space AND m.person=a.actor
+    WHERE a.space=? ORDER BY a.id DESC LIMIT 6`, space).reverse().map((a) => {
+      const detail = a.host ? ' (' + a.host + ')' : ''
+      const verb: Record<string, string> = {
+        share: 'shared a model connection', replace: 'changed the model connection',
+        update: 'updated the model connection', unshare: 'stopped sharing the model connection',
+        disconnect: 'disconnected the model connection',
+        left: 'left; model connection access ended',
+        transfer: 'transferred ownership; model connection access ended',
+      }
+      return { ...a, text: a.name + ' ' + (verb[a.action] || 'changed the model connection') + detail }
+    })
+}
 export function snapshot(me: any, selected?: Set<string>) {
   reconcile()
   const actor = me.id
@@ -115,6 +132,7 @@ export function snapshot(me: any, selected?: Set<string>) {
       ...s,
       recovery: s.id === actor ? null : recoveryFor(s.id, actor),
       connection,
+      providerActivity: s.id === actor ? [] : providerActivity(s.id),
       provider: connection.configured ? 'Connected provider' : connection.localAvailable ? 'Local Ollama' : 'Connect a provider',
       transfer: offerFor(s.id, actor),
       viewerReads: s.role === 'viewer' ? viewerReads(actor, s.id) : undefined,

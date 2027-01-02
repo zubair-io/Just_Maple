@@ -203,6 +203,11 @@ def replay(db, kind, row):
         # grant is recreated: restored remote credentials must be entered again.
         if op == "delete" and sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_shares'").fetchone():
             sql("DELETE FROM provider_shares WHERE space=:space", row)
+    elif table == "provider_activity":
+        # The journal omits the provider host; retain the fact of a later
+        # change without copying a destination from another backup.
+        if op == "insert" and sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_activity'").fetchone():
+            sql("INSERT OR IGNORE INTO provider_activity(id,space,actor,action,host,at) VALUES(:id,:space,:actor,:action,'',:at)", row)
     elif table == "tariffs":
         sql("INSERT OR REPLACE INTO tariffs VALUES(:scope,:version,:model,:owner,:inputRate,:outputRate,:fixed,:cap)", row)
     elif table == "charges":
