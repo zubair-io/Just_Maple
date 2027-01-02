@@ -319,19 +319,22 @@ print(json.dumps({'base': base, 'runner': 'bun test',
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    nonisolated private static func mounts(source: String, work: String) throws -> [String] {
+    nonisolated private static func mounts(source: String, work: String,
+                                           includeSource: Bool = false) throws -> [String] {
         guard !source.contains(","), !work.contains(","),
               !source.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
               !work.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         else { throw Failure.source }
-        return ["--rm", "--progress", "none", "--network", "none", "--no-dns", "--read-only",
+        let fixed = ["--rm", "--progress", "none", "--network", "none", "--no-dns", "--read-only",
                 "--tmpfs", "/tmp", "--cpus", "2", "--memory", "2G",
                 "--uid", String(getuid()), "--gid", String(getgid()),
                 "--env", "HOME=/tmp", "--env", "GIT_CONFIG_NOSYSTEM=1",
                 "--env", "GIT_CONFIG_GLOBAL=/dev/null",
                 "--env", "GIT_TERMINAL_PROMPT=0",
-                "--mount", "type=bind,source=\(source),target=/source,readonly",
                 "--mount", "type=bind,source=\(work),target=/work"]
+        return includeSource
+            ? fixed + ["--mount", "type=bind,source=\(source),target=/source,readonly"]
+            : fixed
     }
 
     nonisolated static func prepare(root: String, repository: String, job: String,
@@ -365,9 +368,10 @@ print(json.dumps({'base': base, 'runner': 'bun test',
                 throw Failure.workspace
             }
         } catch { throw Failure.workspace }
-        let common = try mounts(source: root, work: folder.path)
+        let common = try mounts(source: root, work: folder.path, includeSource: true)
         func git(_ arguments: [String]) throws -> String {
-            try output(containerPath, ["run"] + common + [imageName, "/usr/bin/git"] + arguments)
+            try output(containerPath, ["run"] + common + [imageName, "/usr/bin/git",
+                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"] + arguments)
         }
         let bare = folder.appendingPathComponent("source.git")
         if !FileManager.default.fileExists(atPath: bare.path) {
