@@ -1,6 +1,6 @@
 import { ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, ViewChild, inject } from '@angular/core'
 import { FormsModule } from '@angular/forms'
-import { Editor } from '@tiptap/core'
+import { Editor, Mark } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { api } from './delivery'
 import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk } from './notebook-ink'
@@ -11,6 +11,8 @@ import { DEFAULT_INK_COLOR, InkMark } from './notebook-text-ink/ink-mark'
 import { NotebookTextInkOverlay } from './notebook-text-ink/overlay'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
+const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' }],
+  renderHTML: () => ['u', 0] })
 
 @Component({
   selector: 'jm-notebooks',
@@ -50,11 +52,16 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .page-close{right:calc(16px + env(safe-area-inset-right))}
     .page-more{right:calc(68px + env(safe-area-inset-right));font-size:15px}
     .page-foot{position:fixed;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));z-index:112;display:flex;justify-content:center;align-items:center;pointer-events:none}
-    .toolbar{display:flex;align-items:center;gap:2px;max-width:calc(100% - 24px);height:52px;padding:0 4px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--base);pointer-events:auto}
+    .toolbar{display:flex;align-items:center;max-width:calc(100% - 24px);height:52px;padding:0 4px;border:1px solid var(--line);border-radius:14px;background:var(--base);pointer-events:auto}
+    .toolbar-tools{display:flex;min-width:0;overflow-x:auto;scrollbar-width:none}.toolbar-tools::-webkit-scrollbar{display:none}
     .toolbar button{flex:none;min-width:44px;height:44px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--i2);font:400 15px/20px Lato,Arial,sans-serif}
     .toolbar button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -2px var(--active)}
     .toolbar button:focus-visible,.page-close:focus-visible,.page-more:focus-visible{outline:2px solid var(--active)}
-    .toolbar .save-page{color:var(--ink);border-left:1px solid var(--line);border-radius:0}
+    .toolbar .save-page{color:var(--ink);border-left:1px solid var(--line);border-radius:0;background:var(--base)}
+    .style-menu{position:absolute;bottom:60px;left:max(12px,env(safe-area-inset-left));z-index:114;width:220px;max-height:min(60dvh,420px);overflow:auto;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--float);box-shadow:0 8px 28px color-mix(in srgb,var(--ink) 12%,transparent);pointer-events:auto}
+    .style-menu button{display:block;width:100%;min-height:44px;padding:8px 12px;text-align:left;border-radius:8px;color:var(--ink)}
+    .style-menu button[aria-checked=true]{background:var(--side)}
+    .style-menu button:focus-visible{outline:2px solid var(--active)}
     .history-panel{position:fixed;right:16px;top:68px;z-index:113;width:min(360px,calc(100vw - 32px));max-height:65vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--float)}
     .history-panel .row{width:100%}
     .revisions{white-space:pre-wrap;background:var(--side);padding:16px;max-height:200px;overflow:auto}
@@ -151,13 +158,19 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
           </div>
         </div>
         <div class="page-foot">
+          @if(showStyles){<div #styleMenu class="style-menu" role="menu" aria-label="Text style" (keydown)="styleKey($event)" (keydown.escape)="closeStyles($event)">
+            @for(style of textStyles;track style.id){<button role="menuitemradio" [attr.aria-checked]="currentStyle===style.id" (mousedown)="$event.preventDefault()" (click)="chooseStyle(style.id)">{{style.label}}</button>}
+          </div>}
           <div class="toolbar" role="toolbar" aria-label="Writing tools">
-            <button aria-label="Heading" [attr.aria-pressed]="editor?.isActive('heading')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleHeading({level:2}).run()">Text⌄</button>
+            <div class="toolbar-tools">
+            <button #styleTrigger aria-label="Text style" aria-haspopup="menu" [attr.aria-expanded]="showStyles" [disabled]="!canEditPage" (mousedown)="$event.preventDefault()" (click)="toggleStyles()">{{styleLabel}}⌄</button>
             <button aria-label="Bold" [attr.aria-pressed]="editor?.isActive('bold')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBold().run()"><b>B</b></button>
             <button aria-label="Italic" [attr.aria-pressed]="editor?.isActive('italic')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleItalic().run()"><i>I</i></button>
+            <button aria-label="Underline" [attr.aria-pressed]="editor?.isActive('underline')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleMark('underline').run()"><u>U</u></button>
             <button aria-label="Bullet list" [attr.aria-pressed]="editor?.isActive('bulletList')||false" [disabled]="!canEditPage" (click)="editor?.chain().focus().toggleBulletList().run()">☷</button>
             <button aria-label="Draw ink" [attr.aria-pressed]="inkMode" [disabled]="!canEditPage" (click)="toggleInk()">✎</button>
             <button aria-label="Circle selected words" [disabled]="!canEditPage || !editor || editor.state.selection.empty" (click)="editor?.chain().focus().setInkMark({shape:'circle',color:inkColor}).run()">◯</button>
+            </div>
             @if (!historical && !page.source_document) {<button class="save-page" aria-label="Save page" [disabled]="!canEditPage || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
           </div>
         </div>
@@ -177,7 +190,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     if (this.editor) return
     this.editor = new Editor({
       element: host.nativeElement,
-      extensions: [StarterKit, PaperRhythm, InkMark],
+      extensions: [StarterKit, Underline, PaperRhythm, InkMark],
       content: this.page?.tree?.doc ?? empty(),
       editable: this.canEditPage,
       onUpdate: () => { this.syncPresence(); this.cd.markForCheck() },
@@ -188,7 +201,20 @@ export class Notebooks implements OnChanges, OnDestroy {
     this.markSaved()
     queueMicrotask(() => this.titleInput?.nativeElement.focus())
   }
-  @ViewChild('pageShell') pageShell?: ElementRef<HTMLElement>
+  pageShell?: ElementRef<HTMLElement>
+  @ViewChild('pageShell') set shell(host: ElementRef<HTMLElement> | undefined) {
+    this.pageShell?.nativeElement.removeEventListener('keydown', this.shellKey, true)
+    this.pageShell = host
+    host?.nativeElement.addEventListener('keydown', this.shellKey, true)
+  }
+  private shellKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || this.showStyles) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.closePage()
+  }
+  @ViewChild('styleMenu') styleMenu?: ElementRef<HTMLElement>
+  @ViewChild('styleTrigger') styleTrigger?: ElementRef<HTMLElement>
   @ViewChild('titleInput') titleInput?: ElementRef<HTMLInputElement>
   @ViewChild('inkCanvas') set inkCanvas(host: ElementRef<HTMLCanvasElement> | undefined) {
     this.inkLayer?.dispose()
@@ -223,6 +249,61 @@ export class Notebooks implements OnChanges, OnDestroy {
   results: any[] = []
   versions: any[] = []
   showVersions = false
+  showStyles = false
+  readonly textStyles = [{ id: 'paragraph', label: 'Text' }, { id: 'h1', label: 'Heading 1' },
+    { id: 'h2', label: 'Heading 2' }, { id: 'h3', label: 'Heading 3' },
+    { id: 'quote', label: 'Quote' }, { id: 'code', label: 'Code block' },
+    { id: 'numbered', label: 'Numbered list' }]
+  get currentStyle() {
+    if (!this.editor) return 'paragraph'
+    for (const level of [1, 2, 3]) if (this.editor.isActive('heading', { level })) return `h${level}`
+    if (this.editor.isActive('blockquote')) return 'quote'
+    if (this.editor.isActive('codeBlock')) return 'code'
+    if (this.editor.isActive('orderedList')) return 'numbered'
+    return 'paragraph'
+  }
+  get styleLabel() { return ({ paragraph: 'Text', h1: 'H1', h2: 'H2', h3: 'H3',
+    quote: 'Quote', code: 'Code', numbered: '1.' } as Record<string, string>)[this.currentStyle] }
+  toggleStyles() {
+    this.showStyles = !this.showStyles
+    this.cd.detectChanges()
+    if (this.showStyles) this.styleMenu?.nativeElement.querySelector('button')?.focus()
+  }
+  closeStyles(event: Event) {
+    event.preventDefault()
+    event.stopPropagation()
+    this.showStyles = false
+    this.editor?.commands.focus()
+    this.cd.markForCheck()
+  }
+  styleKey(event: KeyboardEvent) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const options = Array.from(this.styleMenu?.nativeElement.querySelectorAll('button') ?? [])
+    const current = options.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 :
+      (current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
+    event.preventDefault()
+    options[next]?.focus()
+  }
+  @HostListener('document:pointerdown', ['$event']) styleOutside(event: PointerEvent) {
+    if (!this.showStyles) return
+    const target = event.target as Node
+    if (this.styleMenu?.nativeElement.contains(target) ||
+      this.styleTrigger?.nativeElement.contains(target)) return
+    this.showStyles = false
+    this.cd.markForCheck()
+  }
+  chooseStyle(style: string) {
+    const chain = this.editor?.chain().focus()
+    if (!chain) return
+    if (style === 'paragraph') chain.setParagraph().run()
+    else if (/^h[1-3]$/.test(style)) chain.setHeading({ level: Number(style[1]) as 1 | 2 | 3 }).run()
+    else if (style === 'quote') chain.toggleBlockquote().run()
+    else if (style === 'code') chain.toggleCodeBlock().run()
+    else if (style === 'numbered') chain.toggleOrderedList().run()
+    this.showStyles = false
+    this.cd.markForCheck()
+  }
   problem = ''
   busy = false
   confirmDiscard = false
@@ -256,8 +337,14 @@ export class Notebooks implements OnChanges, OnDestroy {
   private signature() { return JSON.stringify({ title: this.title, doc: this.editor?.getJSON() ?? empty(), ink: this.inkData }) }
   private markSaved() { this.saved = this.signature() }
   @HostListener('document:keydown', ['$event']) onKeydown(event: KeyboardEvent) {
-    if (!this.page) return
-    if (event.key === 'Escape') { event.preventDefault(); this.closePage(); return }
+    if (!this.page || event.defaultPrevented) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (this.showStyles) { this.showStyles = false; this.cd.markForCheck() }
+      else this.closePage()
+      return
+    }
     if (event.key !== 'Tab' || !this.pageShell) return
     const items = Array.from(this.pageShell.nativeElement.querySelectorAll<HTMLElement>(
       'button:not(:disabled),input:not(:disabled),[contenteditable="true"]'))
@@ -292,7 +379,10 @@ export class Notebooks implements OnChanges, OnDestroy {
     if (this.here?.id && this.here.role !== undefined)
       void this.load(request, !grantChanged)
   }
-  ngOnDestroy() { this.textInk?.dispose(); this.editor?.destroy(); this.inkLayer?.dispose(); this.presence.stop() }
+  ngOnDestroy() {
+    this.pageShell?.nativeElement.removeEventListener('keydown', this.shellKey, true)
+    this.textInk?.dispose(); this.editor?.destroy(); this.inkLayer?.dispose(); this.presence.stop()
+  }
   private async load(request = this.request, checkPage = false) {
     try {
       const books = await api('notebooks', { action: 'list', scope: this.here.id, epoch: this.here.epoch })
@@ -348,7 +438,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   closeBook() { this.book = null; this.closePage() }
   closePage(force = false) { if (this.dirty && !force) { this.confirmDiscard = true; this.cd.markForCheck(); return }
     this.presence.stop()
-    this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
+    this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.showStyles = false; this.key = '';
     this.mergeNotice = ''
     this.confirmDiscard = false; this.cd.markForCheck() }
   newPage() { this.page = {}; this.base = 0; this.title = ''; this.titleEditing = true; this.latest = null;
