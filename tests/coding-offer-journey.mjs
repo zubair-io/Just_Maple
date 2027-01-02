@@ -94,7 +94,6 @@ try {
   assert.match(source.id, /^[a-f0-9-]{36}$/)
   assert.deepEqual(await (await offer(body)).json(), source, 'retry has one receipt')
   await page.reload()
-  await page.getByRole('button', { name: 'New space', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Code team' }).first().click()
   await page.getByRole('button', { name: 'Space options' }).click()
   await page.getByText('Coding in this Space').waitFor()
