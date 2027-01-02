@@ -98,3 +98,31 @@ test('stopping a streamed Mac answer discards its draft and fences late chunks',
   expect(() => appendDeviceChunk(device, person, { id: request.id, lease: request.lease,
     sequence: 1, text: 'late' })).toThrow()
 })
+
+test('a Mac disconnect during chat blocks the answer without claiming completion', async () => {
+  const person = id(), credential = id()
+  run('INSERT INTO people VALUES(?,?,1,NULL)', person, 'Offline owner')
+  run('INSERT INTO credentials VALUES(?,?,?,0)', credential, person, new Uint8Array(1))
+  const publicKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey
+    .export({ format: 'der', type: 'spki' }) as Buffer
+  const { device } = registerAgentDevice(person, credential, 'Offline Mac', publicKey)
+  run('UPDATE agent_devices SET last_seen=?,model_ready=1 WHERE id=?', Date.now(), device)
+  run('INSERT INTO provider_connections(scope,endpoint,credential,version,owner) VALUES(?,?,?,?,?)',
+    person, 'jm-device://' + device, new Uint8Array(), 1, person)
+  run('UPDATE people SET model=? WHERE id=?', 'test-local', person)
+  run('INSERT INTO allowances VALUES(?,?)', person, 100000)
+  const { job } = command(person, { key: id(), scope: person, action: 'ask', text: 'Say hello' })
+  const executing = execute(job, 1)
+  let request: any = null
+  for (let i = 0; i < 40 && !request; i++) {
+    request = takeDeviceWork(device, person)
+    if (!request) await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  expect(request).toBeTruthy()
+  run('UPDATE agent_devices SET model_ready=0 WHERE id=?', device)
+  await executing
+  expect(one('SELECT state,detail FROM jobs WHERE id=?', job)).toMatchObject({
+    state: 'blocked', detail: 'The Mac model is offline. Open Just Maple on that Mac.',
+  })
+  expect(one('SELECT state FROM device_work WHERE id=?', request.id).state).toBe('failed')
+})
