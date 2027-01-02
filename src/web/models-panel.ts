@@ -23,6 +23,20 @@ import { Spending } from './spending'
       <jm-provider [scope]="me().id" [endpoint]="here().connection?.endpoint||''"
         [configured]="!!here().connection?.configured" [localAvailable]="!!here().connection?.localAvailable"
         (changed)="updated.emit($event)" />
+      @if (secondary().length) {<h3>Other connections</h3>}
+      @for (connection of secondary(); track connection.id) {
+        <details><summary>{{connection.endpoint}}</summary>
+          <jm-provider [scope]="me().id" [connection]="connection.id" [endpoint]="connection.endpoint"
+            [configured]="true" [localAvailable]="false" (changed)="secondaryChanged()" />
+        </details>
+      }
+      @if (adding) {
+        <jm-provider [scope]="me().id" [connection]="newConnection" [localAvailable]="false"
+          (changed)="secondaryChanged()" />
+        <button class="pill" (click)="adding=false">Cancel</button>
+      } @else {
+        <button class="pill" (click)="newConnection=uuid();adding=true">Add another connection</button>
+      }
     } @else if (!here().archived) {
       <h3>Share one of your connections</h3>
       <p class="sub">You pay for calls made with your connection. Other members can use it until you stop sharing or leave.</p>
@@ -80,8 +94,16 @@ export class ModelsPanel {
   openPersonal = output<void>()
   action = output<{ action: string; args: any }>()
   allowance: number | null = null
+  adding = false
+  newConnection = ''
   busy = false
   error = ''
+  uuid() { return crypto.randomUUID() }
+  secondary() { return (this.me().connections || []).filter((connection: any) => connection.id !== this.me().id) }
+  secondaryChanged() {
+    this.adding = false
+    this.updated.emit(this.models())
+  }
   supplier() { return this.here().members.find((m: any) => m.id === this.here().connection?.owner)?.name || 'a member' }
   canManage() {
     const here = this.here(), me = this.me()
