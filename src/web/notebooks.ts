@@ -18,13 +18,18 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .preview strong{display:block;font:300 28px/34px Lato,Arial,sans-serif;margin-bottom:20px}
     .preview small{font:400 17px/26px Lato,Arial,sans-serif;color:var(--i2)}
     .page-shell{position:fixed;inset:0;z-index:110;background:var(--base);color:var(--ink);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:58px 16px 108px}
-    .page-paper{position:relative;width:min(100%,800px);min-height:100%;margin:auto;padding:24px 0;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px)}
+    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:0 16px 108px}
+    .page-paper{position:relative;width:min(100%,800px);min-height:100%;margin:auto}
     .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
-    .page-title{display:block;width:100%;padding:0 8px 12px;border:0;background:transparent;color:var(--ink);font:300 28px/34px Lato,Arial,sans-serif}
-    .page-title:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
-    .page-meta{padding:0 8px;color:var(--i2);font-size:15px;line-height:21px}
-    .surface{min-height:calc(100vh - 250px);padding:24px 8px 0}
+    .page-head{min-height:94px;padding:16px 104px 4px 8px;background:var(--base)}
+    .page-signpost{color:var(--ink);font:300 40px/44px Lato,Arial,sans-serif;overflow-wrap:anywhere}
+    .page-signpost button{display:block;width:100%;min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit}
+    .page-title{display:block;width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit}
+    .page-title:focus-visible,.page-signpost button:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
+    .page-state{display:flex;align-items:center;gap:8px;margin-top:2px;color:var(--i2);font:400 15px/21px Lato,Arial,sans-serif}
+    .page-state:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--done)}
+    .page-state.unsaved:before{background:var(--changed)}
+    .surface{min-height:calc(100vh - 210px);padding:0 8px;background:repeating-linear-gradient(to bottom,transparent 0 25px,var(--line) 25px 26px)}
     .surface .ProseMirror{min-height:calc(100vh - 300px);outline:none;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/26px Lato,Arial,sans-serif}
     .surface .ProseMirror>*+*{margin-top:24px}
     .surface .ProseMirror p{margin:0}
@@ -35,7 +40,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .surface .ProseMirror :is(ul,ol){padding-left:1.5em}
     .surface .ProseMirror ul{list-style:disc}.surface .ProseMirror ol{list-style:decimal}
     .surface .ProseMirror li{display:list-item}
-    .page-close,.page-more{position:fixed;top:calc(12px + env(safe-area-inset-top));z-index:112;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--side);color:var(--ink);font-size:20px}
+    .page-close,.page-more{position:fixed;top:calc(12px + env(safe-area-inset-top));z-index:112;width:44px;height:44px;background:transparent;color:var(--ink);font-size:20px}
     .page-close{right:calc(16px + env(safe-area-inset-right))}
     .page-more{right:calc(68px + env(safe-area-inset-right));font-size:15px}
     .page-foot{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom);z-index:112;display:flex;justify-content:center;align-items:center;gap:12px;padding:8px 16px;background:var(--base);border-top:1px solid var(--line)}
@@ -47,7 +52,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .history-panel{position:fixed;right:16px;top:68px;z-index:113;width:min(360px,calc(100vw - 32px));max-height:65vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--float)}
     .history-panel .row{width:100%}
     .revisions{white-space:pre-wrap;background:var(--side);padding:16px;max-height:200px;overflow:auto}
-    @media(max-width:699px){.page-foot{justify-content:flex-start}.toolbar{border-radius:14px}.page-scroll{padding-top:62px}}
+    @media(max-width:699px){.page-foot{justify-content:flex-start}.toolbar{border-radius:14px}.page-head{padding-right:104px}}
   `],
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
@@ -97,8 +102,17 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
         }
         <div class="page-scroll">
           <div class="page-paper">
-            <input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" [readOnly]="!canEditPage" />
-            <p class="page-meta">{{book?.title}} @if(page.id){ · Revision {{page.version}} of {{page.head}} · {{page.author}} }</p>
+            <header class="page-head">
+              @if (titleEditing && canEditPage) {
+                <h1 class="page-signpost">Write:<input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (blur)="titleEditing=false" /></h1>
+              } @else {
+                <h1 class="page-signpost">
+                  @if (canEditPage) {<button aria-label="Rename page" (click)="editTitle()">Write: {{title||'Untitled page'}}</button>}
+                  @else {Write: {{title||'Untitled page'}}}
+                </h1>
+              }
+              <p class="page-state" [class.unsaved]="dirty" role="status" [attr.aria-label]="dirty?'Unsaved changes':page.id?'Saved revision '+page.version+' of '+page.head:'Saved'">{{dirty?'Unsaved changes':'Saved'}}</p>
+            </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
             @if (page.removed) {<p role="status">Content removed from the original document</p>}
             @if (historical) {
@@ -174,6 +188,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   latest: any = null
   latestText = ''
   title = ''
+  titleEditing = false
   base = 0
   newBookTitle = ''
   query = ''
@@ -195,6 +210,12 @@ export class Notebooks implements OnChanges, OnDestroy {
     entry.status === 'changed' || entry.status === 'unavailable' || entry.status === 'too-large').length }
   get historical() { return this.page?.version && this.page.version < this.page.head }
   get dirty() { return !!this.page && this.signature() !== this.saved }
+  editTitle() {
+    if (!this.canEditPage) return
+    this.titleEditing = true
+    this.cd.detectChanges()
+    this.titleInput?.nativeElement.focus()
+  }
   private signature() { return JSON.stringify({ title: this.title, doc: this.editor?.getJSON() ?? empty(), ink: this.inkData }) }
   private markSaved() { this.saved = this.signature() }
   @HostListener('document:keydown', ['$event']) onKeydown(event: KeyboardEvent) {
@@ -220,6 +241,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     const request = ++this.request
     this.book = null
     this.page = null
+    this.titleEditing = false
     this.problem = ''
     this.confirmDiscard = false
     this.cd.markForCheck()
@@ -266,7 +288,7 @@ export class Notebooks implements OnChanges, OnDestroy {
   closePage(force = false) { if (this.dirty && !force) { this.confirmDiscard = true; this.cd.markForCheck(); return }
     this.page = null; this.latest = null; this.versions = []; this.showVersions = false; this.key = '';
     this.confirmDiscard = false; this.cd.markForCheck() }
-  newPage() { this.page = {}; this.base = 0; this.title = ''; this.latest = null;
+  newPage() { this.page = {}; this.base = 0; this.title = ''; this.titleEditing = true; this.latest = null;
     this.inkData = blankInk(); this.inkLayer?.setInk(this.inkData)
     this.inkLayer?.setEnabled(this.inkMode && this.canEditPage)
     this.editor?.commands.setContent(empty()); this.editor?.commands.focus() }
@@ -277,6 +299,7 @@ export class Notebooks implements OnChanges, OnDestroy {
       this.page = result
       this.showVersions = false
       this.title = result.title
+      this.titleEditing = false
       this.base = result.head
       this.latest = null
       this.inkData = pageInk(result.tree.ink)
