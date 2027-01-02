@@ -15,9 +15,10 @@ CREATE TABLE IF NOT EXISTS notebook_pages(
   title TEXT NOT NULL, head INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY(notebook) REFERENCES notebooks(id));
 CREATE TABLE IF NOT EXISTS notebook_revisions(
-  page TEXT NOT NULL, version INTEGER NOT NULL, tree TEXT NOT NULL, actor TEXT NOT NULL,
+  page TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, tree TEXT NOT NULL, actor TEXT NOT NULL,
   at INTEGER NOT NULL, PRIMARY KEY(page,version),
   FOREIGN KEY(page) REFERENCES notebook_pages(id));
+CREATE VIRTUAL TABLE IF NOT EXISTS notebook_fts USING fts5(page UNINDEXED, version UNINDEXED, text);
 CREATE TABLE IF NOT EXISTS notebook_operations(
   id TEXT PRIMARY KEY, actor TEXT NOT NULL, space TEXT NOT NULL, kind TEXT NOT NULL,
   digest TEXT NOT NULL, result TEXT NOT NULL);
@@ -106,7 +107,8 @@ export function savePage(actor: string, space: string, epoch: number, notebook: 
       const next = one('SELECT COALESCE(MAX(position),0)+1 next FROM notebook_pages WHERE notebook=?', notebook).next
       run('INSERT INTO notebook_pages VALUES(?,?,NULL,?,?,0)', key, notebook, next, name)
     }
-    run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?)', key, base + 1, JSON.stringify(tree), actor, Date.now())
+    run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?,?)', key, base + 1, name, JSON.stringify(tree), actor, Date.now())
+    run('INSERT INTO notebook_fts(page,version,text) VALUES(?,?,?)', key, base + 1, pageText(tree))
     run('UPDATE notebook_pages SET title=?,head=? WHERE id=? AND head=?', name, base + 1, key, base)
     return { id: key, notebook, version: base + 1 }
   })
@@ -125,10 +127,47 @@ export function readPage(actor: string, space: string, page: string, version?: n
   const row = one(`SELECT p.id,p.notebook,p.title,p.head,n.space FROM notebook_pages p
     JOIN notebooks n ON n.id=p.notebook WHERE p.id=? AND n.space=?`, page, space)
   requireThat(row)
-  const revision = one('SELECT version,tree,actor,at FROM notebook_revisions WHERE page=? AND version=?',
+  const revision = one('SELECT version,title,tree,actor,at FROM notebook_revisions WHERE page=? AND version=?',
     page, version ?? row.head)
   requireThat(revision)
   return { ...row, ...revision, tree: JSON.parse(revision.tree) as PageTree }
+}
+
+export function pageVersions(actor: string, space: string, page: string) {
+  access(actor, space)
+  requireThat(one(`SELECT 1 FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
+    WHERE p.id=? AND n.space=?`, page, space))
+  return all('SELECT version,title,actor,at FROM notebook_revisions WHERE page=? ORDER BY version DESC', page)
+}
+
+export function searchPages(actor: string, space: string, query: string) {
+  access(actor, space)
+  const text = word(query, 200).replace(/"/g, '""')
+  return all(`SELECT p.id,p.title,p.head,substr(f.text,1,240) excerpt
+    FROM notebook_fts f JOIN notebook_pages p ON p.id=f.page AND p.head=f.version
+    JOIN notebooks n ON n.id=p.notebook
+    WHERE n.space=? AND notebook_fts MATCH ? LIMIT 50`, space, '"' + text + '"')
+}
+
+export function restorePage(actor: string, space: string, epoch: number, page: string,
+  from: number, base: number, operation: string) {
+  checkGrant(actor, space, epoch, 'editor')
+  requireThat(Number.isSafeInteger(from) && from > 0 && Number.isSafeInteger(base) && base > from,
+    'Choose an earlier revision', 400)
+  return once(actor, space, 'restore', operation, { epoch, page, from, base }, () => {
+    const current = one(`SELECT p.head FROM notebook_pages p JOIN notebooks n ON n.id=p.notebook
+      WHERE p.id=? AND n.space=?`, page, space)
+    requireThat(current && current.head === base, 'Page changed. Compare before restoring.', 409)
+    const selected = one('SELECT title,tree FROM notebook_revisions WHERE page=? AND version=?', page, from)
+    requireThat(selected, 'Revision unavailable')
+    const next = base + 1
+    run('INSERT INTO notebook_revisions VALUES(?,?,?,?,?,?)', page, next, selected.title,
+      selected.tree, actor, Date.now())
+    run('INSERT INTO notebook_fts(page,version,text) VALUES(?,?,?)', page, next,
+      pageText(JSON.parse(selected.tree)))
+    run('UPDATE notebook_pages SET title=?,head=? WHERE id=? AND head=?', selected.title, next, page, base)
+    return { id: page, version: next, restoredFrom: from }
+  })
 }
 
 export function pageText(tree: PageTree) {
