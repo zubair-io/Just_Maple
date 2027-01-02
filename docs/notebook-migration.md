@@ -49,6 +49,16 @@ their revisions and stops if a page changes, access is revoked, or the set of
 pages changes. It does not include legacy Documents. General Space reviews
 still use Documents until the full resource cutover passes the gates above.
 
+An explicit request to put findings into a **Notebook page** in another Space
+uses the same owner approval as Document transfers. The destination receives
+only selected items after approval. They are appended to an Acceptance
+checklist page in a Review findings notebook, creating that notebook and page
+only when needed. A concurrent page edit remains intact. The saved JSON,
+author, operation and selected item digests are checked before a verified
+receipt appears. Recipients can inspect that receipt on the page and in chat.
+Revoked grants, changed audiences and altered saved content block or invalidate
+the transfer. Existing Document transfers remain available during cutover.
+
 On a Mac with Ollama, `bun tests/macos/notebook-review-trial.mjs` exercises that
 page review with the first installed model and a disposable, synthetic Space.
 Set `JM_TEST_MODEL` to choose another installed model. This is a local model

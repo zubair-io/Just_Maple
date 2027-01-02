@@ -56,10 +56,8 @@ export function recordApproval(j: any, choices: number[], items: any[]) {
   )
 }
 
-export function prepareCheck(actor: string, job: string, base: number) {
-  const j = one('SELECT * FROM jobs WHERE id=?', job)
-  access(actor, j.target, 'editor')
-  const approved = one('SELECT * FROM approval_checks WHERE job=?', job)
+export function approvedSelection(j: any) {
+  const approved = one('SELECT * FROM approval_checks WHERE job=?', j.id)
   requireThat(
     approved && approved.expires > Date.now() && approved.binding === binding(j),
     'Approval changed or expired. Request a new review.',
@@ -75,6 +73,13 @@ export function prepareCheck(actor: string, job: string, base: number) {
     'Checklist differs from the approved selection.',
     409,
   )
+  return expected as { anchor: string; digest: string }[]
+}
+
+export function prepareCheck(actor: string, job: string, base: number) {
+  const j = one('SELECT * FROM jobs WHERE id=?', job)
+  access(actor, j.target, 'editor')
+  const expected = approvedSelection(j)
   const previous = base ? revision(actor, j.doc, base).body : ''
   return () => {
     const head = revision(actor, j.doc)

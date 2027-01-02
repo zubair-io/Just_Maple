@@ -32,6 +32,7 @@ import {
 import { ask, checkReader, applyPatch, decline, share, stop, controllers } from './work'
 import { reconcile } from './inference'
 import { installNotebookForSpace, notebookHost } from './notebook-plugin'
+import { notebookInput } from './notebook-input'
 import { streamedAnswer } from './device-work'
 import { codingHost } from './coding-plugin'
 
@@ -120,7 +121,8 @@ export function snapshot(me: any, selected?: Set<string>) {
         ...j,
         stream: j.state === 'running' && j.kind !== 'review' && attempt
           ? streamedAnswer(attempt) : '',
-        reviewScope: j.kind === 'review' && j.scope === actor && inputs ? reviewScope(inputs) : undefined,
+        reviewScope: j.kind === 'review' && j.scope === actor && inputs
+          ? reviewScope(inputs, actor, j.source, j.epoch) : undefined,
         decision: reviewDecision(j, actor),
         ...assessments(j),
         changes: visibleChanges(j),
@@ -498,7 +500,15 @@ export function command(actor: string, b: any) {
   })()
 }
 
-function reviewScope(inputs: string) {
-  const { docs, limited, reply } = JSON.parse(inputs)
-  return reply ? undefined : { docs, limited: !!limited }
+function reviewScope(inputs: string, actor: string, source: string, epoch: number) {
+  const { docs, pages, page, limited, reply } = JSON.parse(inputs)
+  if (reply) return undefined
+  if (!pages && !page) return { docs, limited: !!limited }
+  try {
+    const selected = pages || [page]
+    return { docs: selected.map(({ id, head }: { id: string; head: number }) => {
+      const current = notebookInput(actor, source, epoch, { id, head })
+      return { id, head, title: current.title }
+    }), limited: !!limited, resource: 'page' }
+  } catch { return undefined }
 }

@@ -6,6 +6,9 @@ import { requestStatus } from './status'
 import { refs } from './space-choice'
 import { parseRequest } from './requests'
 import { notebookInput, notebookReviewInputs } from './notebook-input'
+import { notebookHost } from './notebook-plugin'
+import { applyNotebookTransfer } from './notebook-transfer'
+import { notebookDestination } from './notebook-target'
 import { recordApproval, prepareCheck } from './checklist'
 import { reference, excerpt } from './memory'
 import {
@@ -137,6 +140,12 @@ export function ask(actor: string, b: any) {
   const target = destinations[0]?.id
   const dest = target ? access(actor, target, 'editor') : null
   if (target) requireThat(s.role === 'owner', 'Only the source Owner can share findings', 403)
+  const notebookTarget = !!(target && review && /\bnotebook page\b/i.test(plan.transfer))
+  if (notebookTarget) {
+    notebookHost.authorize(actor, target!, dest!.epoch, 'notebooks', 'save')
+    if (!notebookDestination(target!).book)
+      notebookHost.authorize(actor, target!, dest!.epoch, 'notebooks', 'create')
+  }
   const page = b.page ? notebookInput(actor, source, s.epoch, b.page) : null
   const wantsPages = review && /\bnotebooks?\b/i.test(plan.review)
   const pages = wantsPages && !page && source !== actor
@@ -148,12 +157,13 @@ export function ask(actor: string, b: any) {
     'Choose a Space with Notebook pages or Documents to review.', 409)
   const key = id(),
     stamp = now()
-  const checklist = target
+  const checklist = target && !notebookTarget
     ? one(
         "SELECT * FROM documents WHERE space=? AND title='Acceptance checklist' ORDER BY rowid LIMIT 1",
         target,
       )
     : null
+  const pageTarget = notebookTarget ? notebookDestination(target!) : null
   const inputs = docs.map((d) => ({ id: d.id, head: d.head }))
   const state = s.model ? 'queued' : 'blocked'
   const detail = s.model
@@ -182,10 +192,11 @@ export function ask(actor: string, b: any) {
     s.model,
     s.epoch,
     dest?.epoch ?? null,
-    checklist?.head || 0,
-    checklist?.id || id(),
+    checklist?.head || pageTarget?.head || 0,
+    checklist?.id || pageTarget?.page || id(),
     JSON.stringify({ docs: inputs, page: page ? { id: page.id, head: page.head } : undefined,
       pages: pages.length ? pages.map(({ id, head }) => ({ id, head })) : undefined,
+      targetKind: notebookTarget ? 'page' : undefined,
       limited: !!page || pages.length > 0, reply: follow?.id, clauses: plan.clauses, quoted }),
   )
   const message = append(
@@ -325,6 +336,8 @@ export function share(actor: string, b: any) {
     j.id,
   )
   event(actor, j.target, 'disclosed')
+  if (JSON.parse(j.inputs).targetKind === 'page')
+    return applyNotebookTransfer(actor, one('SELECT * FROM jobs WHERE id=?', j.id))
   return applyPatch(actor, { id: j.id, base: j.base }, true)
 }
 export function applyPatch(actor: string, b: any, first = false) {

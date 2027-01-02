@@ -97,9 +97,7 @@
                       <p>{{item.title}}.</p>
                       <p>{{item.detail}}</p>
                       @if(item.judgment){<p class="sub">{{item.judgment}}</p>}
-                      @if(item.link;as link){
-                        <button class="pill" [disabled]="offline" (click)="go('docs',link.scope);edit(link.doc,link.version)">Open revision {{link.version}}</button>
-                      }
+                      @if(item.link;as link){<button class="pill" [disabled]="offline" (click)="go(link.kind==='page'?'notebooks':'docs',link.scope);link.kind!=='page'&&edit(link.doc,link.version)">{{link.kind==='page'?'Open Notebook':'Open revision '+link.version}}</button>}
                     }@empty{<p>These results are no longer available here.</p>}
                   </section>
                 }
@@ -114,7 +112,7 @@
                     @if(j.reviewScope && !offline){<jm-correct [job]="j" [spaces]="spaces" (correct)="act('correct',$event)" />}
                     @if(j.state==='blocked'&&j.actor===me.id&&here.role!=='viewer'){
                       @if(j.decision?.state==='expired'){
-                        <p>Review the current documents in {{label(j.source)}} with the Space model. Choose items again before sharing with {{label(j.target)}}.</p>
+                        <p>Review the current {{j.reviewScope?.resource==='page'?'Notebook pages':'documents'}} in {{label(j.source)}} with the Space model. Choose items again before sharing with {{label(j.target)}}.</p>
                         <button class="pill go" (click)="act('renew',{id:j.id,generation:j.generation})">Review again</button>
                       }@else{
                         <button class="pill" (click)="go('models',j.source)">Models</button>
