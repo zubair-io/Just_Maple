@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import './home'
 const { id, run, one } = await import('../../src/server/store')
 const { command } = await import('../../src/server/api')
-const { createNotebook, listNotebooks, readPage, savePage, pageText } = await import('../../src/server/notebooks')
+const { createNotebook, listNotebooks, readPage, savePage, pageText, pageVersions, searchPages, restorePage } = await import('../../src/server/notebooks')
 
 function setup() {
   const owner = id(), editor = id(), viewer = id()
@@ -30,7 +30,15 @@ test('two members share versioned JSON pages without losing a colliding edit', (
     .toThrow('Page changed')
   expect(pageText(readPage(editor, space, first.id, 1).tree)).toBe('Hello')
   expect(pageText(readPage(editor, space, first.id).tree)).toBe('Owner edit')
-  expect(one('SELECT COUNT(*) n FROM notebook_revisions WHERE page=?', first.id).n).toBe(2)
+  expect(pageVersions(viewer, space, first.id).map((r: any) => r.version)).toEqual([2, 1])
+  expect(searchPages(viewer, space, 'Owner edit')[0].id).toBe(first.id)
+  expect(searchPages(viewer, space, 'Hello')).toEqual([])
+  const restored = restorePage(editor, space, 1, first.id, 1, 2, id())
+  expect(restored.version).toBe(3)
+  expect(pageText(readPage(viewer, space, first.id).tree)).toBe('Hello')
+  expect(searchPages(viewer, space, 'Hello')[0].id).toBe(first.id)
+  expect(searchPages(viewer, space, 'Owner edit')).toEqual([])
+  expect(one('SELECT COUNT(*) n FROM notebook_revisions WHERE page=?', first.id).n).toBe(3)
 })
 
 test('viewer, removed member and stale epoch cannot write or replay an edit', () => {
