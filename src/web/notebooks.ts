@@ -80,16 +80,15 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
           <div class="page-paper">
             <header class="page-head">
               @if (titleEditing && canEditPage) {
-                <h1 class="page-signpost">Write:<input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (ngModelChange)="syncPresence()" (blur)="titleEditing=false" /></h1>
+                <h1 class="page-signpost"><input #titleInput class="page-title" aria-label="Page title" placeholder="Untitled page" [(ngModel)]="title" (ngModelChange)="syncPresence()" (blur)="titleEditing=false" /></h1>
               } @else {
-                <h1 class="page-signpost">
-                  @if (canEditPage) {<button aria-label="Rename page" (click)="editTitle()">Write: {{title||'Untitled page'}}</button>}
-                  @else {Write: {{title||'Untitled page'}}}
+                <h1 class="page-signpost" [attr.aria-label]="'Write: '+(title||'Untitled page')">
+                  @if (canEditPage) {<button aria-label="Rename page" (click)="editTitle()">{{title||'Untitled page'}}</button>}
+                  @else {<span>{{title||'Untitled page'}}</span>}
                 </h1>
               }
               <p class="page-state" [class.unsaved]="dirty" role="status" [attr.aria-label]="dirty?'Unsaved changes':page.id?'Saved revision '+page.version+' of '+page.head:'Saved'">{{dirty?'Unsaved changes':'Saved'}}</p>
-              @if(page.id && !historical && !page.removed){<button class="pill" [disabled]="dirty || offline" (click)="askPage.emit({id:page.id,head:page.head,title})">Ask about saved page text</button>}
-              @if (peerEditors.length) {<p role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
+              @if (peerEditors.length) {<p class="page-presence" role="status">{{peerEditors.join(', ')}} {{peerEditors.length===1?'is':'are'}} editing</p>}
             </header>
             @if (page.source_document) {<p role="status">Imported from Documents · Read-only during migration</p>}
             @if (page.why?.verified) {<p role="status">Verified transfer · {{page.why.count}} approved {{page.why.count===1?'item':'items'}} · saved by {{page.why.savedBy}}</p>}
@@ -119,6 +118,7 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
           </div>
         </div>
         <div class="page-foot">
+          <div class="toolbar-wrap">
           @if(showStyles){<div #styleMenu class="style-menu" role="menu" aria-label="Text style" (keydown)="styleKey($event)" (keydown.escape)="closeStyles($event)">
             @for(style of textStyles;track style.id){<button role="menuitemradio" [attr.aria-checked]="currentStyle===style.id" (mousedown)="$event.preventDefault()" (click)="chooseStyle(style.id)">{{style.label}}</button>}
           </div>}
@@ -138,7 +138,13 @@ const Underline = Mark.create({ name: 'underline', parseHTML: () => [{ tag: 'u' 
             </div>
             @if (!historical && !page.source_document) {<button class="save-page" aria-label="Save page" [disabled]="!canEditPage || !device || busy || !title.trim() || !!latest" (click)="save()">{{busy?'Saving…':'Save'}}</button>}
           </div>
+          </div>
         </div>
+        @if(page.id && !historical && !page.removed){
+          <button class="page-ask" aria-label="Ask about saved page text" title="Ask about saved page text" [disabled]="dirty || offline" (click)="askPage.emit({id:page.id,head:page.head,title})">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3v-14Z" /></svg>
+          </button>
+        }
       </section>
     }
   `,
