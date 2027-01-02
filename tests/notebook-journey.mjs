@@ -55,9 +55,17 @@ try {
   await page.getByLabel('Page title').fill('First page')
   await page.getByRole('textbox', { name: 'Notebook page body' }).fill('A shared idea')
   const writing = page.getByRole('textbox', { name: 'Notebook page body' })
-  await writing.press('End')
   await writing.press('Enter')
   await writing.type('Second paragraph')
+  if (process.env.JM_NOTEBOOK_PAGE_DESKTOP_SCREENSHOT || process.env.JM_NOTEBOOK_PAGE_PHONE_SCREENSHOT) {
+    await writing.evaluate((element) => element.blur())
+    if (process.env.JM_NOTEBOOK_PAGE_DESKTOP_SCREENSHOT) await page.screenshot({ path: process.env.JM_NOTEBOOK_PAGE_DESKTOP_SCREENSHOT })
+    if (process.env.JM_NOTEBOOK_PAGE_PHONE_SCREENSHOT) {
+      await page.setViewportSize({ width: 393, height: 852 })
+      await page.screenshot({ path: process.env.JM_NOTEBOOK_PAGE_PHONE_SCREENSHOT })
+      await page.setViewportSize({ width: 1280, height: 800 })
+    }
+  }
   await writing.getByText('A shared idea').click()
   await page.getByRole('button', { name: 'Text style' }).click()
   await page.getByRole('menuitemradio', { name: 'Heading 2' }).click()
@@ -72,6 +80,7 @@ try {
   await page.waitForFunction(rhythmAligned, undefined, { timeout: 5000 })
   await page.setViewportSize({ width: 393, height: 852 })
   await page.waitForFunction(rhythmAligned, undefined, { timeout: 5000 })
+  assert.equal(await page.locator('.page-scroll').evaluate((element) => element.scrollTop), 0, 'the title stays visible while editing a short phone page')
   await page.getByRole('button', { name: 'Text style' }).click()
   await page.getByRole('menu', { name: 'Text style' }).waitFor()
   if (process.env.JM_NOTEBOOK_STYLE_MENU_SCREENSHOT)
