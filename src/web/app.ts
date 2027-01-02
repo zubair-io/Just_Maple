@@ -287,7 +287,8 @@ class JustMaple extends DocumentEditor {
   @HostListener('window:resize') resized() {
     this.width = innerWidth
   }
-  @HostListener('window:keydown.escape') escape() {
+  @HostListener('window:keydown.escape', ['$event']) escape(event: Event) {
+    if (event.defaultPrevented || document.querySelector('.page-shell')) return
     if (this.doc) this.closeDocument()
     else {
       const last = this.trail.pop()
