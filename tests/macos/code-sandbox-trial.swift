@@ -31,6 +31,12 @@ import Foundation
         let original = "The original checkout stays unchanged.\n"
         try original.write(to: source.appendingPathComponent("README.md"),
                            atomically: true, encoding: .utf8)
+        try #"{"name":"fixture","version":"1.0.0"}"#.write(
+            to: source.appendingPathComponent("package.json"),
+            atomically: true, encoding: .utf8)
+        try #"{"name":"fixture","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"fixture","version":"1.0.0"}}}"#.write(
+            to: source.appendingPathComponent("package-lock.json"),
+            atomically: true, encoding: .utf8)
         try "plugins/ignored/\n".write(to: source.appendingPathComponent(".gitignore"),
             atomically: true, encoding: .utf8)
         try FileManager.default.createDirectory(at: source.appendingPathComponent("src"),
@@ -59,11 +65,15 @@ import Foundation
         test('tests cannot read untracked files from the original checkout', () => {
           expect(existsSync('/source/.env.local')).toBe(false)
         })
+        test('the offline dependency mount is read only', () => {
+          expect(existsSync('node_modules')).toBe(true)
+          expect(() => require('node:fs').writeFileSync('node_modules/escape', 'unsafe')).toThrow()
+        })
         """
         try fixture.write(to: source.appendingPathComponent("README.test.ts"),
                           atomically: true, encoding: .utf8)
         _ = try git(source, ["add", "README.md", "README.test.ts", "src", ".env.local",
-                              ".gitignore"])
+                              ".gitignore", "package.json", "package-lock.json"])
         _ = try git(source, ["commit", "-q", "-m", "Fixture"])
         _ = try git(source, ["remote", "add", "origin",
                              "https://github.com/zubair-io/Maple.git"])
@@ -80,7 +90,8 @@ import Foundation
         let rootItems = (try JSONSerialization.jsonObject(with: Data(rootListing.utf8))
             as? [String: Any])?["entries"] as? [[String: String]] ?? []
         guard Set(rootItems.compactMap { $0["name"] }) ==
-                Set([".gitignore", "README.md", "README.test.ts", "src"]) else {
+                Set([".gitignore", "README.md", "README.test.ts", "src",
+                     "package.json", "package-lock.json"]) else {
             throw NSError(domain: "CodingSandboxTrial", code: 18)
         }
         let sourceListing = try MacCodeSandbox.listFiles(root: canonical.root,

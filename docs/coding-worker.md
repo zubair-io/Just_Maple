@@ -101,8 +101,9 @@ pinned local image, so it cannot repeat the live container step.
 
 ## Fixed Bun test profile (#191)
 
-The Mac can run `bun test` with fixed arguments inside the same isolated,
-network-disabled job worktree. The model cannot supply a command, script name,
+The Mac can run the committed repository's simple `bun test …` script with
+fixed, validated arguments inside the same isolated, network-disabled job
+worktree. The model cannot supply a command, script name,
 working directory, network access or environment variables. The signed result
 includes the source base revision, current diff fingerprint, exit status and
 bounded output. A failed test remains failed; an edit after a passing test or
@@ -176,10 +177,12 @@ selected repository and a new per-job worktree. It excludes the user's home,
 Keychain, SSH agent, other Spaces and unrelated repositories.
 
 The default coding profile runs in Apple container with a pinned image, no
-network and no inherited credentials. Clone and checkout happen inside that
-profile so repository hooks, filters and attributes cannot run on the Mac
-host. The source mount is read-only; the job volume is the only writable
-repository path. A Mac-specific build such as Xcode requires a
+network and no inherited credentials. A fixed host Git command makes a local
+bare clone from committed source data, with hooks and fsmonitor disabled. This
+also works when the selected folder is a Git worktree. The container creates
+the detached job worktree from that clone. The source folder is never mounted
+into the container; the job volume is the only writable repository path. A
+Mac-specific build such as Xcode requires a
 separately reviewed host operation with a path-restricted profile and explicit
 development-signing decision. No fallback to an unrestricted host shell is
 allowed when a sandbox is unavailable. Installation on a phone, publishing,
@@ -190,6 +193,15 @@ first such command the job names the repository, dependency source, command,
 execution profile and intended files for approval. A recorded approval is
 scoped to that job and command profile; it cannot be reused after a source or
 profile change.
+
+For a public npm lockfile, the built-in dependency profile is narrower: it
+reads `package.json` and `package-lock.json` from the committed source HEAD,
+accepts only integrity-pinned registry packages, and runs `npm ci --offline
+--ignore-scripts` against this Mac's existing npm cache. No network or install
+script runs. A digest-keyed snapshot is mounted read-only at the job's
+`node_modules`. A missing package in the cache blocks the job visibly. The
+model cannot modify the lockfile used for the current snapshot or choose a
+different install command. Other package managers still need a reviewed profile.
 
 ## Model and tool loop
 
