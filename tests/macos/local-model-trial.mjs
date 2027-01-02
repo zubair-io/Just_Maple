@@ -6,8 +6,9 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../..')
 const cancel = process.argv.includes('--cancel')
+const stream = process.argv.includes('--stream')
 let model = 'test-local'
-if (!cancel) {
+if (!cancel && !stream) {
   const catalog = await fetch('http://127.0.0.1:11434/v1/models', { signal: AbortSignal.timeout(5000) })
   if (!catalog.ok) throw Error('Start local Ollama before this Mac trial')
   model = (await catalog.json()).data?.[0]?.id
@@ -23,13 +24,33 @@ const compile = spawnSync('swiftc', ['-DDEBUG', '-o', binary,
 if (compile.status !== 0) throw Error(compile.stderr || 'Swift trial did not compile')
 
 let device, key, nonce = new Set(), ready = false, stage = 0, done = false, failed = false
-let chatStarted = 0, localCancelled = false
+let chatStarted = 0, localCancelled = false, streamEnd = false, earlyChunk = false
+const chunks = []
 const events = []
 const ids = ['models-' + crypto.randomUUID(), 'chat-' + crypto.randomUUID()]
 const leases = [crypto.randomUUID(), crypto.randomUUID()]
 const trial = Bun.serve({ hostname: 'localhost', port: 0, async fetch(req) {
   const path = new URL(req.url).pathname
-  if (cancel && path === '/v1/models') return Response.json({ data: [{ id: model }] })
+  if ((cancel || stream) && path === '/v1/models') return Response.json({ data: [{ id: model }] })
+  if (stream && path === '/v1/chat/completions') {
+    if ((await req.json()).stream !== true) {
+      failed = true
+      return new Response('Streaming was not requested', { status: 400 })
+    }
+    const packet = (value) => 'data: ' + JSON.stringify(value) + '\n\n'
+    const response = new ReadableStream({ start(controller) {
+      controller.enqueue(packet({ choices: [{ delta: { content: 'A'.repeat(1200) } }] }))
+      setTimeout(() => {
+        streamEnd = true
+        controller.enqueue(packet({ choices: [{ delta: { content: 'B'.repeat(1200) },
+          finish_reason: 'stop' }] }))
+        controller.enqueue(packet({ choices: [], usage: { prompt_tokens: 9, completion_tokens: 15 } }))
+        controller.enqueue('data: [DONE]\n\n')
+        controller.close()
+      }, 1200)
+    } })
+    return new Response(response, { headers: { 'Content-Type': 'text/event-stream' } })
+  }
   if (cancel && path === '/v1/chat/completions') {
     chatStarted = Date.now()
     await new Promise((resolve) => {
@@ -85,6 +106,18 @@ const trial = Bun.serve({ hostname: 'localhost', port: 0, async fetch(req) {
       leases[ids.indexOf(check.id)] === check.lease && !done && !failed &&
       (!cancel || check.id !== ids[1] || !chatStarted || Date.now() - chatStarted < 1500) })
   }
+  if (path === '/device/chunk') {
+    const chunk = JSON.parse(body.toString())
+    if (chunk.id !== ids[1] || chunk.lease !== leases[1] ||
+        chunk.sequence !== chunks.length || !chunk.text ||
+        Buffer.byteLength(chunk.text) > 2048 || cancel) {
+      failed = true
+      return Response.json({ error: 'Unexpected model chunk' }, { status: 409 })
+    }
+    chunks.push(chunk.text)
+    if (stream && !streamEnd) earlyChunk = true
+    return Response.json({ accepted: true })
+  }
   if (path === '/device/receipt') {
     const receipt = JSON.parse(body.toString())
     events.push('receipt ' + receipt.id + (receipt.error ? ' error' : ' result'))
@@ -97,7 +130,8 @@ const trial = Bun.serve({ hostname: 'localhost', port: 0, async fetch(req) {
       return Response.json({ accepted: true })
     }
     if (receipt.id === ids[1] && receipt.lease === leases[1] &&
-        receipt.result?.choices?.[0]?.message?.content?.trim()) {
+        receipt.result?.choices?.[0]?.message?.content?.trim() &&
+        receipt.result.choices[0].message.content === chunks.join('')) {
       done = true
       return Response.json({ accepted: true })
     }
@@ -113,7 +147,7 @@ const trial = Bun.serve({ hostname: 'localhost', port: 0, async fetch(req) {
 
 try {
   const child = spawn(binary, [trial.url.origin,
-    cancel ? trial.url.origin + '/v1' : 'http://127.0.0.1:11434/v1'],
+    cancel || stream ? trial.url.origin + '/v1' : 'http://127.0.0.1:11434/v1'],
     { stdio: ['ignore', 'pipe', 'pipe'] })
   let output = '', error = ''
   child.stdout.on('data', (chunk) => { output += chunk })
@@ -126,9 +160,9 @@ try {
       reject(Error('Mac model trial timed out'))
     }, 105000) }),
   ]).finally(() => clearTimeout(timer))
-  if (status !== 0 || !done || (cancel && !localCancelled)) throw Error((error || output || 'Mac model trial failed') +
+  if (status !== 0 || !done || (cancel && !localCancelled) || (stream && !earlyChunk)) throw Error((error || output || 'Mac model trial failed') +
     '\nTrial events: ' + events.join(', '))
-  process.stdout.write(`${output.trim()} · ${cancel ? 'cancelled local request' : model}\n`)
+  process.stdout.write(`${output.trim()} · ${cancel ? 'cancelled local request' : stream ? 'early streamed chunk' : model}\n`)
 } finally {
   trial.stop(true)
   rmSync(temporary, { recursive: true, force: true })

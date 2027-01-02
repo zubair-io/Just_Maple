@@ -32,6 +32,7 @@ import {
 import { ask, checkReader, applyPatch, decline, share, stop, controllers } from './work'
 import { reconcile } from './inference'
 import { installNotebookForSpace, notebookHost } from './notebook-plugin'
+import { streamedAnswer } from './device-work'
 
 const publicPeople = (space: string) =>
   all('SELECT p.id,p.name,m.role FROM people p JOIN members m ON m.person=p.id WHERE m.space=?', space)
@@ -116,6 +117,8 @@ export function snapshot(me: any, selected?: Set<string>) {
       .filter((j) => allowed.includes(j.source) && (!j.target || allowed.includes(j.target)))
       .map(({ inputs, attempt, selected, ...j }) => ({
         ...j,
+        stream: j.state === 'running' && j.kind !== 'review' && attempt
+          ? streamedAnswer(attempt) : '',
         reviewScope: j.kind === 'review' && j.scope === actor && inputs ? reviewScope(inputs) : undefined,
         decision: reviewDecision(j, actor),
         ...assessments(j),

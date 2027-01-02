@@ -221,6 +221,74 @@ struct AgentIdentity: Codable {
         return active
     }
 
+    private func localStream(at endpoint: URL, body: Data, id: String,
+                             lease: String) async throws -> [String: Any] {
+        guard var payload = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            throw URLError(.badServerResponse)
+        }
+        payload["stream"] = true
+        payload["stream_options"] = ["include_usage": true]
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 120
+        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: endpoint.appendingPathComponent("chat/completions"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == request.url,
+              http.statusCode == 200 else { throw URLError(.badServerResponse) }
+        var answer = ""
+        var pending = ""
+        var sequence = 0
+        var finish: String?
+        var usage: [String: Any] = [:]
+        func flush(_ force: Bool) async throws {
+            while pending.utf8.count >= 1024 || (force && !pending.isEmpty) {
+                var chunk = ""
+                for character in pending {
+                    if chunk.utf8.count + String(character).utf8.count > 1024 { break }
+                    chunk.append(character)
+                }
+                guard !chunk.isEmpty else { throw URLError(.dataLengthExceedsMaximum) }
+                pending.removeFirst(chunk.count)
+                let packet = try JSONSerialization.data(withJSONObject: [
+                    "id": id, "lease": lease, "sequence": sequence, "text": chunk])
+                _ = try await self.request("/device/chunk", body: packet)
+                sequence += 1
+            }
+        }
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard line.hasPrefix("data:") else { continue }
+            let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if data == "[DONE]" { break }
+            guard let message = try JSONSerialization.jsonObject(with: Data(data.utf8))
+                    as? [String: Any], message["error"] == nil else {
+                throw URLError(.badServerResponse)
+            }
+            if let value = message["usage"] as? [String: Any] { usage = value }
+            guard let choice = (message["choices"] as? [[String: Any]])?.first else { continue }
+            if let reason = choice["finish_reason"] as? String { finish = reason }
+            if let delta = choice["delta"] as? [String: Any],
+               let content = delta["content"] as? String {
+                guard answer.utf8.count + content.utf8.count <= 65536 else {
+                    throw URLError(.dataLengthExceedsMaximum)
+                }
+                answer += content
+                pending += content
+                try await flush(false)
+            }
+        }
+        try await flush(true)
+        guard finish == "stop", !answer.isEmpty else { throw URLError(.badServerResponse) }
+        return ["choices": [["message": ["content": answer], "finish_reason": finish!]],
+                "usage": usage]
+    }
+
     private func checkedLocal(_ purpose: String, at endpoint: URL, body: Data?,
                               id: String, lease: String) async throws -> [String: Any] {
         let check = try JSONSerialization.data(withJSONObject: ["id": id, "lease": lease])
@@ -229,7 +297,7 @@ struct AgentIdentity: Codable {
             group.addTask {
                 if purpose == "models" { return try await self.localModels(at: endpoint) }
                 guard let body else { throw URLError(.badServerResponse) }
-                return try await self.local("chat/completions", at: endpoint, body: body)
+                return try await self.localStream(at: endpoint, body: body, id: id, lease: lease)
             }
             group.addTask {
                 while true {
