@@ -6,6 +6,7 @@ import { api } from './delivery'
 import { NotebookInkCanvas, blankInk, inkRules, mergedInk, pageInk, type PageInk } from './notebook-ink'
 import { combinePage, readablePage } from './notebook-merge'
 import { NotebookPresence } from './notebook-presence'
+import { PaperRhythm } from './notebook-paper-rhythm'
 
 const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 
@@ -20,11 +21,11 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .preview strong{display:block;font:300 28px/34px Lato,Arial,sans-serif;margin-bottom:20px}
     .preview small{font:400 17px/26px Lato,Arial,sans-serif;color:var(--i2)}
     .page-shell{position:fixed;inset:0;z-index:110;background:var(--base);color:var(--ink);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:104px 0 108px;scrollbar-width:none}
-    .page-paper{position:relative;width:min(800px,100%);min-height:100%;margin:auto;padding:0 24px;border-inline:1px solid color-mix(in srgb,var(--ink) 5%,transparent)}
+    .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:32px 0 108px;scrollbar-width:none}
+    .page-paper{position:relative;width:min(800px,100%);min-height:100%;margin:auto;padding:0 24px}
     .ink-canvas{position:absolute;top:0;left:0;z-index:2;pointer-events:none}
     .page-head{min-height:26px;padding:0 0 0;background:transparent}
-    .page-signpost{color:var(--ink);font:300 28px/26px Lato,Arial,sans-serif;overflow-wrap:anywhere}
+    .page-signpost{color:var(--ink);font:300 40px/44px Lato,Arial,sans-serif;overflow-wrap:anywhere}
     .page-signpost button{display:block;width:100%;min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit}
     .page-title{display:block;width:100%;min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit}
     .page-title:focus-visible,.page-signpost button:focus-visible,.surface:focus-within{outline:2px solid var(--active);outline-offset:2px}
@@ -59,7 +60,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
     .collision h3{font:700 13px/16px Lato,Arial,sans-serif;margin-bottom:8px}
     .collision pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;padding:12px;background:var(--side);font:400 15px/21px Lato,Arial,sans-serif}
     @media(max-width:699px){.collision{grid-template-columns:1fr}}
-    @media(max-width:560px){.page-scroll{padding-top:66px}.page-paper{width:calc(100% - 40px);padding:0 16px}.page-foot{justify-content:flex-start}.page-head{padding-right:104px}}
+    @media(max-width:560px){.page-scroll{padding-top:16px}.page-paper{width:100%;padding:0 16px}.page-foot{justify-content:flex-start}.page-head{padding-right:104px}}
   `],
   template: `
     @if (problem) {<p role="alert">{{problem}}</p>}
@@ -142,7 +143,7 @@ const empty = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
               <button class="pill" (click)="confirmDiscard=false">Keep editing</button>
               <button class="pill" (click)="closePage(true)">Discard draft</button>
             }
-            <div #surface class="surface"></div>
+            <div #surface class="surface" data-paper="lined"></div>
             <canvas #inkCanvas class="ink-canvas" aria-label="Notebook ink canvas"></canvas>
           </div>
         </div>
@@ -171,7 +172,7 @@ export class Notebooks implements OnChanges, OnDestroy {
     if (this.editor) return
     this.editor = new Editor({
       element: host.nativeElement,
-      extensions: [StarterKit],
+      extensions: [StarterKit, PaperRhythm],
       content: this.page?.tree?.doc ?? empty(),
       editable: this.canEditPage,
       onUpdate: () => { this.syncPresence(); this.cd.markForCheck() },
@@ -323,12 +324,13 @@ export class Notebooks implements OnChanges, OnDestroy {
     if (!this.canWrite || !this.device || this.busy) return
     this.busy = true
     try {
+      const title = this.newBookTitle
       const result = await api('notebooks', { action: 'create', scope: this.here.id, epoch: this.here.epoch,
-        title: this.newBookTitle, device: this.device, key: this.key ||= crypto.randomUUID() })
+        title, device: this.device, key: this.key ||= crypto.randomUUID() })
       this.key = ''
       this.newBookTitle = ''
+      this.openBook({ id: result.id, title, pages: [] })
       await this.load()
-      this.openBook(this.books.find((b) => b.id === result.id))
     } catch (error) { this.fail(error) }
     finally { this.busy = false; this.cd.markForCheck() }
   }
@@ -389,7 +391,7 @@ export class Notebooks implements OnChanges, OnDestroy {
         device: this.device, key: this.key ||= crypto.randomUUID() })
       this.key = ''
       await this.load()
-      this.book = this.books.find((b) => b.id === this.book.id)
+      this.book = this.books.find((b) => b.id === this.book.id) ?? this.book
       await this.openPage({ id: result.id })
     } catch (error) {
       this.fail(error)
